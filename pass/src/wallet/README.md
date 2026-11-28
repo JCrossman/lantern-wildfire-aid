@@ -37,6 +37,9 @@ added, so the pass shows the new balance. Balances always come from `getPassView
 no ledger of its own. Apple is sent a push that asks the iPhone to refresh the pass, and delivery is up to Apple and the device,
 so do not promise it is instant. Google is updated through the Wallet Objects API. The web link on the pass is always current.
 
+If `getPassView` **throws** (the live ledger is not available), the download routes and Apple's pass fetch answer `503 balance_unavailable`
+with `Retry-After: 30`. Wallet keeps the pass it already has, and nothing is built from stale funds. Returning `null` means no such pass (404).
+
 `router.availability()` also returns fixed `problems` reason codes (for example `certificate_missing`), never values.
 
 ## Configuration (all `WALLET_*`, Lantern's own)

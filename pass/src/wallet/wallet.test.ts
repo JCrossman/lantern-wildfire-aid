@@ -297,6 +297,27 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     expect((await request(app).post("/api/wallet/apple/v1/log").send({ logs: ["anything"] })).status).toBe(200);
   });
 
+  it("answers 503 (not 404, not stale funds) while the live ledger is unavailable, so Wallet keeps the pass it has", async () => {
+    let live = true;
+    const app = appOf(deps({
+      env: appleEnv,
+      getPassView: async (id) => {
+        if (!live) throw new Error("ledger down");
+        return id === "hh_known" ? view : null;
+      },
+    }));
+    const pass = await download(app);
+    live = false;
+    const device = await request(app).get(`/api/wallet/apple/v1/passes/${pass.passTypeIdentifier}/hh_known`).set(auth(pass.authenticationToken));
+    expect(device.status).toBe(503);
+    expect(device.headers["retry-after"]).toBe("30");
+    const fresh = await request(app).get("/api/wallet/apple/hh_known.pkpass");
+    expect(fresh.status).toBe(503);
+    expect(fresh.body).toEqual({ error: "balance_unavailable" });
+    live = true;
+    expect((await request(app).get("/api/wallet/apple/nobody.pkpass")).status).toBe(404);
+  });
+
   it("forgets a device APNs says no longer holds the pass", async () => {
     const d = deps({ env: appleEnv, serviceSecret: secret, apns: { push: async () => "unregistered", close() {} } });
     const app = appOf(d);

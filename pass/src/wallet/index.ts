@@ -39,11 +39,15 @@ async function allowed(deps: WalletDeps, req: Request, householdId: string): Pro
   }
 }
 
-async function viewOf(deps: WalletDeps, householdId: string): Promise<PassView | null> {
+type ViewResult = { kind: "ok"; view: PassView } | { kind: "missing" } | { kind: "unavailable" };
+
+// A throwing getPassView means the live ledger is not available: say so (503) rather than "not found", and never build a pass from stale funds.
+async function viewOf(deps: WalletDeps, householdId: string): Promise<ViewResult> {
   try {
-    return await deps.getPassView(householdId);
+    const view = await deps.getPassView(householdId);
+    return view ? { kind: "ok", view } : { kind: "missing" };
   } catch {
-    return null;
+    return { kind: "unavailable" };
   }
 }
 
@@ -68,10 +72,11 @@ export function createWalletRouter(deps: WalletDeps): WalletRouter {
     if (!idPattern.test(householdId)) return void res.status(400).json({ error: "bad_household" });
     if (!(await allowed(deps, req, householdId))) return void res.status(403).json({ error: "forbidden" });
     if (!service.availability().apple) return void noStore(res).status(503).json({ error: "apple_wallet_unavailable" });
-    const view = await viewOf(deps, householdId);
-    if (!view) return void res.status(404).json({ error: "pass_not_found" });
+    const loaded = await viewOf(deps, householdId);
+    if (loaded.kind === "unavailable") return void noStore(res).set("Retry-After", "30").status(503).json({ error: "balance_unavailable" });
+    if (loaded.kind === "missing") return void res.status(404).json({ error: "pass_not_found" });
     try {
-      const pass = await service.applePass(view, householdId);
+      const pass = await service.applePass(loaded.view, householdId);
       if (!pass) return void noStore(res).status(503).json({ error: "apple_wallet_unavailable" });
       noStore(res).set("Content-Disposition", 'attachment; filename="lantern-pass.pkpass"').type(appleMediaType).send(pass);
     } catch {
@@ -84,10 +89,11 @@ export function createWalletRouter(deps: WalletDeps): WalletRouter {
     if (!idPattern.test(householdId)) return void res.status(400).json({ error: "bad_household" });
     if (!(await allowed(deps, req, householdId))) return void res.status(403).json({ error: "forbidden" });
     if (!service.availability().google) return void noStore(res).status(503).json({ error: "google_wallet_unavailable" });
-    const view = await viewOf(deps, householdId);
-    if (!view) return void res.status(404).json({ error: "pass_not_found" });
+    const loaded = await viewOf(deps, householdId);
+    if (loaded.kind === "unavailable") return void noStore(res).set("Retry-After", "30").status(503).json({ error: "balance_unavailable" });
+    if (loaded.kind === "missing") return void res.status(404).json({ error: "pass_not_found" });
     try {
-      const saveUrl = service.googleSaveUrl(view, householdId);
+      const saveUrl = service.googleSaveUrl(loaded.view, householdId);
       if (!saveUrl) return void noStore(res).status(503).json({ error: "google_wallet_unavailable" });
       if (req.query.redirect === "1") return void noStore(res).redirect(302, saveUrl);
       noStore(res).json({ save_url: saveUrl });
@@ -144,10 +150,11 @@ export function createWalletRouter(deps: WalletDeps): WalletRouter {
     const updated = service.updatedAt(serial);
     const since = Date.parse(req.get("if-modified-since") ?? "");
     if (Number.isFinite(since) && since >= updated) return void res.status(304).end();
-    const view = await viewOf(deps, serial);
-    if (!view) return void res.status(404).end();
+    const loaded = await viewOf(deps, serial);
+    if (loaded.kind === "unavailable") return void res.set("Retry-After", "30").status(503).end();
+    if (loaded.kind === "missing") return void res.status(404).end();
     try {
-      const pass = await service.applePass(view, serial);
+      const pass = await service.applePass(loaded.view, serial);
       if (!pass) return void res.status(404).end();
       res.set("Last-Modified", new Date(updated).toUTCString()).type(appleMediaType).send(pass);
     } catch {

@@ -27,7 +27,12 @@ p { margin: 0 0 20px; max-width: 72ch; }
 .skip-link:focus { top: 10px; }
 .language-switch, .text-button { border: 0; background: transparent; color: #0066ad; text-decoration: underline; min-height: 44px; padding: 8px 12px; }
 .public-main { max-width: 784px; min-height: 520px; padding: 56px 32px 72px; margin: 0 auto; }
-goa-callout { display: block; margin-bottom: 24px; }
+.callout { padding: 20px; border: 1px solid #bfddec; border-radius: 4px; background: #f3fbff; margin-bottom: 24px; }
+.callout h2 { font-size: 1.125rem; margin: 0 0 10px; color: #18364a; }
+.callout > div { font-size: 17px; }
+.callout.important { background: #fff8e7; border-color: #e5d09a; }
+.callout.success { background: #f0f8f1; border-color: #afceba; }
+.callout.emergency { background: #fff0f0; border-color: #d9a0a0; }
 .lead { font-size: 1.35rem; line-height: 1.5; }
 .start-action { margin: 32px 0 44px; display: flex; align-items: flex-start; flex-direction: column; gap: 12px; }
 .start-action span, .muted { font-size: 16px; color: var(--lantern-muted); }
@@ -103,4 +108,5 @@ th { background: #f1f5f8; font-weight: 600; }
   .counters dt { font-size: 13px; }
   .counters dd { font-size: 26px; }
   .secondary-actions, .button-row { align-items: flex-start; flex-direction: column; }
+  .pass-nav { display: none; }
 }

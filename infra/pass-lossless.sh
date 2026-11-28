@@ -34,7 +34,7 @@ short() { awk '{print substr($1,1,12), $2}'; }
 
 api=2024-03-01
 to=$(command -v timeout || command -v gtimeout || true)
-# az containerapp exec needs a terminal and splits --command on spaces (no quoting), so commands stay simple.
+# az containerapp exec needs a terminal, is rate limited, and splits --command on spaces (no quoting), so commands stay simple.
 rexec() {
   if script --version >/dev/null 2>&1; then
     ${to:+$to 90} script -qec "az containerapp exec --subscription $subscription -g $group -n $app --revision $1 --command '$2'" /dev/null < <(sleep 60) 2>/dev/null | tr -d '\r' || true
@@ -44,10 +44,23 @@ rexec() {
 }
 # Prints "<sha256> <file>" for both state files on a revision, or fails.
 hashes() {
-  local out
-  out=$(rexec "$1" "sha256sum $dir/${files[0]} $dir/${files[1]}" | sed -nE "s#^([0-9a-f]{64})  $dir/([a-z.-]+)\$#\\1 \\2#p")
-  [[ $(wc -l <<<"$out") -eq 2 && -n "$out" ]] || die "could not read state hashes on $1"
+  local out="" try
+  for try in 1 2 3; do
+    out=$(rexec "$1" "sha256sum $dir/${files[0]} $dir/${files[1]}" | sed -nE "s#^([0-9a-f]{64})  $dir/([a-z.-]+)\$#\\1 \\2#p")
+    [[ -n "$out" && $(wc -l <<<"$out") -eq 2 ]] && break
+    sleep $((try * 30))  # Container Apps throttles exec sessions (HTTP 429)
+  done
+  [[ -n "$out" && $(wc -l <<<"$out") -eq 2 ]] || die "could not read state hashes on $1"
   echo "$out"
+}
+# Retries a check whose exec may be throttled; succeeds only if the output contains $3.
+rcheck() {
+  local out try
+  for try in 1 2 3; do
+    out=$(rexec "$1" "$2"); [[ "$out" == *"$3"* ]] && return 0
+    sleep $((try * 30))
+  done
+  return 1
 }
 expected() { [[ -s "$private/hashes.txt" ]] || die "no snapshot; run snapshot first"; cat "$private/hashes.txt"; }
 mode() { azl containerapp show -g "$group" -n "$app" --query properties.configuration.activeRevisionsMode -o tsv; }
@@ -58,7 +71,7 @@ incumbent() {
 }
 candidate() { [[ -s "$private/candidate.txt" ]] || die "no staged candidate"; cat "$private/candidate.txt"; }
 replicas() { azl containerapp replica list -g "$group" -n "$app" --revision "$1" --query '[].name' -o tsv | sort | tr '\n' ' '; }
-running() { azl containerapp revision show -g "$group" -n "$app" --revision "$1" --query '[properties.active,properties.runningState,properties.replicas]' -o tsv | tr '\t' ' '; }
+running() { azl containerapp revision show -g "$group" -n "$app" --revision "$1" --query '[properties.active,properties.runningState,properties.replicas]' -o tsv | tr '\t\n' '  ' | tr '[:upper:]' '[:lower:]' | sed 's/ *$//'; }
 
 cmd=${1:-status}
 case "$cmd" in
@@ -173,7 +186,7 @@ SH
   [[ $(incumbent) == "$inc" ]] || die "traffic moved off $inc"
   for _ in {1..60}; do
     state=$(running "$cand" || true)
-    [[ "$state" == "True Running 1" || "$state" == "True RunningAtMaxScale 1" ]] && break
+    [[ "$state" == "true running 1" || "$state" == "true runningatmaxscale 1" ]] && break
     sleep 5
   done
   echo "Candidate $cand: ${state:-unknown}; traffic still 100% on $inc."
@@ -185,17 +198,17 @@ verify)
   echo "candidate:"; short <<<"$c"
   echo "incumbent:"; short <<<"$i"
   [[ "$c" == "$exp" ]] || die "candidate state differs from the snapshot"
-  out=$(rexec "$cand" "wget -qO- http://127.0.0.1:$port/healthz"); [[ "$out" == *'"ok":true'* ]] || die "candidate healthz failed"
-  out=$(rexec "$cand" "wget -qO- http://127.0.0.1:$port/api/wallet/availability"); [[ "$out" == *'"apple":true'* ]] || die "candidate Apple Wallet unavailable"
+  rcheck "$cand" "wget -qO- http://127.0.0.1:$port/healthz" '"ok":true' || die "candidate healthz failed"
+  rcheck "$cand" "wget -qO- http://127.0.0.1:$port/api/wallet/availability" '"apple":true' || die "candidate Apple Wallet unavailable"
   canonical=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
-  out=$(rexec "$cand" "wget -qO- --header=Host:$canonical http://127.0.0.1:$port/"); [[ "$out" == *'<html'* ]] || die "candidate does not serve the canonical host"
+  rcheck "$cand" "wget -qO- --header=Host:$canonical http://127.0.0.1:$port/" '<html' || die "candidate does not serve the canonical host"
   fqdn=$(azl containerapp revision show -g "$group" -n "$app" --revision "$cand" --query properties.fqdn -o tsv)
   guard=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/")
   write=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' -d '{}' "https://$fqdn/api/internal/activity")
   health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/healthz")
   [[ "$guard" == 421 && "$write" == 421 && "$health" == 200 ]] || die "candidate revision hostname is not blocked (/ $guard, write $write, healthz $health)"
   [[ $(hashes "$cand") == "$exp" ]] || die "candidate state changed during verification"
-  echo "Candidate healthy, apple:true, serves the canonical host; its revision hostname returns 421 for pages and writes."
+  echo "Candidate healthy, apple:true, serves the canonical host; its revision hostname returns / $guard, write $write, healthz $health."
   if [[ "$i" == "$exp" ]]; then echo "Incumbent unchanged since snapshot: promote can proceed under a pause."
   else echo "Incumbent has newer writes: under a pause run snapshot, arm, restage, verify."; fi
   ;;
@@ -203,7 +216,7 @@ restage)
   cand=$(candidate)
   azl containerapp revision restart -g "$group" -n "$app" --revision "$cand" -o none
   sleep 20
-  for _ in {1..60}; do state=$(running "$cand" || true); [[ "$state" == "True Running 1" || "$state" == "True RunningAtMaxScale 1" ]] && break; sleep 5; done
+  for _ in {1..60}; do state=$(running "$cand" || true); [[ "$state" == "true running 1" || "$state" == "true runningatmaxscale 1" ]] && break; sleep 5; done
   echo "Candidate $cand restarted: ${state:-unknown}. Run verify."
   ;;
 promote)

@@ -29,6 +29,7 @@ An unshipped service intentionally responds **503** to page requests and marks `
 5. `stage IMAGE` creates a candidate at 0% traffic. Its start-up wrapper restores each file only if absent, refuses to start on a hash mismatch, and then runs the normal server. With `NODE_ENV=production` and `PASS_URL`, Pass answers **421** to any host but the main one (only `GET /healthz` and `/api/wallet/availability` are exempt), so the candidate's own revision address cannot take writes.
 6. `verify` checks candidate and incumbent hashes against the snapshot, health, `apple:true`, the main host, and the 421 guard.
 7. Pause every writer: residents, desk, cashiers and Pay top-ups (Pay calls Pass to resolve, verify PINs, log activity and refresh Wallet passes) and Wallet adds or removes. If the incumbent changed since the snapshot, run `snapshot`, `arm`, `restage`, `verify` inside the pause.
+Container Apps throttles `exec` (HTTP 429), so each in-container read can take 20–90 s; plan on a pause of about 10 minutes.
 8. `LANTERN_PAUSE_CONFIRMED=yes ... promote` re-checks both hashes, switches traffic, drains 45 s and checks both again. It never overwrites or rolls back automatically: any mismatch stops for an operator decision.
 9. `disarm` afterwards, so an unexpected replica restart fails closed instead of silently restoring an older snapshot.
 

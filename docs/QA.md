@@ -14,6 +14,8 @@
 
 **12:57 update:** real app revision `ra5f851050087-ee9a2a` passed all three read-only checks, including phone intake, coordinator login, the authenticated coordinator board and the ordinary 404 response. Previous callout findings cleared. The post-fix credentials gate passed across 66 reachable commits, 500 objects and 116 publishable files.
 
+**13:03 update:** real Pass revision from `e5dba5a` cleared the fallback accessibility defect. All five Pass smoke checks passed, including signed-in Marguerite, mobile overflow, axe, and the ordinary/error access paths. A separate reception browser then decoded the resident's rendered QR from a camera video frame and verified the same pass. No code, PIN or camera frame was saved. Pay was not yet deployed, so these checks do not prove a purchase or top-up.
+
 ## Run the checks
 
 From `e2e/`: `npm ci && npx playwright install chromium && npm run smoke`. Uses the three deployed URLs by default. Override `APP_URL`, `PASS_URL`, `PAY_URL` for an isolated local stack. The read-only smoke tests check actual service health, visible disclaimer, heading, language, phone overflow, JavaScript errors, axe results and ordinary error responses. Browser traces, screenshots and video are off so test artifacts do not record pass codes, PINs or cookies.

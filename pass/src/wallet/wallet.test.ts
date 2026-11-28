@@ -239,6 +239,8 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
       res.on("data", (c) => chunks.push(c));
       res.on("end", () => cb(null, Buffer.concat(chunks)));
     });
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toBe("application/vnd.apple.pkpass");
     return JSON.parse(unzip(response.body as Buffer)["pass.json"]!.toString()) as { authenticationToken: string; passTypeIdentifier: string };
   };
   const auth = (token: string) => ({ Authorization: `ApplePass ${token}` });
@@ -246,7 +248,8 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
   it("registers a device, pushes after a charge, and serves the updated pass", async () => {
     const push = vi.fn(async (_token: string) => "sent" as "sent" | "unregistered");
     let balance = 20000;
-    let clock = new Date("2026-11-28T19:00:00Z");
+    // Fixture certificates are valid from "now", so the clock starts at the real time and only moves forward.
+    let clock = new Date();
     const d = deps({
       env: appleEnv,
       serviceSecret: secret,
@@ -273,7 +276,7 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     expect((await request(app).get(`${registrations}?passesUpdatedSince=${first.body.lastUpdated}`)).status).toBe(204);
 
     balance = 17550;
-    clock = new Date("2026-11-28T19:05:00Z");
+    clock = new Date(clock.getTime() + 5 * 60_000);
     const refreshed = await request(app).post("/api/wallet/refresh").set("x-lantern-service-secret", secret).send({ household_id: "hh_known" });
     expect(refreshed.status).toBe(200);
     expect(refreshed.body).toEqual({ apple: { devices: 1, pushed: 1 }, google: "skipped" });

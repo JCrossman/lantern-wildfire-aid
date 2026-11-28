@@ -44,11 +44,11 @@ const households = [
       lodging: { note: "Ground-floor suite with a ramp in Edmonton (host: Dale). Confirmed." },
       pharmacy: { note: "The pharmacist helps with the blood-pressure refill. Your medication list is shared only if you choose." },
       pets: { status: "ready", note: "Biscuit (small dog) is welcome at the suite." },
-      safe_checkin: { note: "Tell Priya and Luc that you are safe." },
+      safe_checkin: { note: "Tell Priya that you are safe." },
       groceries: { note: "$200.00 grocery allowance (simulated)." },
     }),
     medication_list: [med("Metoprolol 50 mg tablets (blood pressure)"), med("Levothyroxine 75 mcg tablets (thyroid)")],
-    safe_checkin: { consented: true, audience: ["Priya", "Luc"], region: "edmonton" },
+    safe_checkin: { consented: true, audience: ["Priya"], region: "edmonton" },
     activity_log: [],
   },
   {

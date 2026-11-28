@@ -71,7 +71,7 @@
         "consented_to_roles": [
           "tracing"
         ],
-        "note": "Tell Priya and Luc that you are safe."
+        "note": "Tell Priya that you are safe."
       },
       {
         "service": "info",
@@ -103,8 +103,7 @@
     "safe_checkin": {
       "consented": true,
       "audience": [
-        "Priya",
-        "Luc"
+        "Priya"
       ],
       "region": "edmonton"
     },

@@ -23,7 +23,7 @@ Supporting cast (in `posts.json`): Louis (French, insulin), Amrit's family (Punj
 | Fri 20:00 | Dale posts his suite in three places (p05 to p07). | Dale lists the suite once. Lantern knows it is step-free and takes one pet. |
 | Fri 20:40 | Priya texts the hotline (p03): explanation #2. | The board suggests Dale's suite and skips the earlier third-floor walk-up. Both sides consent before any contact details are shared. |
 | Sat 07:30 | Dale asks Reddit which channel is real (p09). | Dale already has one request with a clear "why this match". |
-| Sat 08:20 | Priya emails reception (p04): explanation #3. | Priya signs in with Alberta.ca (simulated), adds the Lantern Pass to Apple Wallet or Google Wallet. |
+| Sat 08:20 | Priya emails reception (p04): explanation #3. | Priya signs in with Alberta.ca (simulated) and opens the Lantern Pass (web pass tonight; the native Wallet version is designed but not yet signed). |
 | Sat 09:00 | At reception, Aisha re-types everything into a form: explanation #4. The funding desk, the pharmacy and the kitchen will ask again. | Aisha scans the pass. Household, accessibility, lodging status and entitlements show on one screen. Nothing to re-type. |
 | Sat 10:30 | Groceries: Priya pays out of pocket, keeps receipts and hopes to be reimbursed later. | Northfield Market cashier scans the pass. $43.18 is approved. $156.82 is left. |
 
@@ -35,7 +35,7 @@ Supporting cast (in `posts.json`): Louis (French, insulin), Amrit's family (Punj
 | Reception / registration | 2 | scan |
 | Funding / supports desk | 3 | scan |
 | Pharmacy (refill) | 4 | scan, plus the pharmacist's own professional check |
-| Tracing / "is Mom OK?" calls | often a 5th | consented "Safe check-in" to Priya and her brother Luc |
+| Tracing / "is Mom OK?" calls | often a 5th | consented "I'm safe" check-in, shared with Priya only |
 
 **4 or more times becomes 1.** The other desks see only what they need, and only after a scan.
 
@@ -52,17 +52,26 @@ Supporting cast (in `posts.json`): Louis (French, insulin), Amrit's family (Punj
    * Show the wheelchair-van gap. Lantern makes the gap visible instead of hiding it.
 3. **Pass.** Sign in as **Priya T.** (demo identity `id_priya`, demo PIN `2468`).
    * Household `hh_marguerite`; the pass reference is `8MF`.
-   * Add to Wallet.
+   * Show the web pass. The native Apple/Google Wallet pass is still waiting for signing access, so do not claim a phone install or instant push delivery.
    * At reception, scan the QR. Aisha sees lodging confirmed and allowances ready.
 4. **Pay.** Use Northfield Market, Store #1 Edmonton West (`m_northfield_1`), cashier **Mei**.
    * Scan the pass, enter **$43.18** in groceries, and approve. Remaining: **$156.82**.
-   * Try **$190.00**. It is declined: "insufficient funds, up to $156.82 available". The cashier can offer to charge $156.82 instead.
+   * Try **$190.00**. It is declined with nothing debited: "insufficient funds, up to $156.82 available". The cashier can offer to charge $156.82 instead.
+   * Government top-up of **+$100** to groceries. The pass then shows **$256.82** for groceries plus **$50.00** for pharmacy.
    * Optional: a Riverbend Pharmacy charge against the separate $50 pharmacy allowance.
 5. **Government dashboard (`/gov`).** The redemption appears live.
    * Issued = redeemed + remaining + voided, per allowance and in total.
    * Settlement to the merchant is simulated.
 
-Starting balances (`allowances.json`): `al_marguerite_groceries` $200.00 and `al_marguerite_pharmacy` $50.00. No seeded redemption touches Marguerite's household, so the demo always starts fresh. Seeded totals: issued $3,600.00, redeemed $2,084.24 across 40 captured redemptions, remaining $1,515.76, voided $0.00.
+**Measured on the hosted demo (smoke test, Nov 28):**
+* $200.00 groceries, then a $43.18 purchase leaves $156.82;
+* a $190.00 charge is declined with no debit;
+* a +$100 top-up gives $256.82 groceries plus $50.00 pharmacy;
+* the web views updated within about 3 seconds.
+
+The shared demo is in its post-smoke state. Do not reset it for screenshots. These are prototype amounts, not verified facts.
+
+Starting balances in a fresh seed (`allowances.json`): `al_marguerite_groceries` $200.00 and `al_marguerite_pharmacy` $50.00. No seeded redemption touches Marguerite's household. Seeded totals: issued $3,600.00, redeemed $2,084.24 across 40 captured redemptions, remaining $1,515.76, voided $0.00.
 
 ## Demo identities (fictional)
 

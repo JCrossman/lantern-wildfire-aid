@@ -174,6 +174,16 @@ export class Ledger {
       this.redemptions.push(copy);
       this.byRedemptionId.set(copy.redemption_id, copy);
     }
+    // Keep the story believable whenever the demo runs: no seeded sale may be in the future.
+    const latest = Math.max(0, ...this.redemptions.map((r) => Date.parse(r.at) || 0));
+    const shift = latest > this.nowMs() ? latest - this.nowMs() + 5 * 60 * 1000 : 0;
+    if (shift) {
+      const move = (iso?: string) => (iso ? new Date(Date.parse(iso) - shift).toISOString() : iso);
+      for (const r of this.redemptions) {
+        r.at = move(r.at)!;
+        r.void_deadline = move(r.void_deadline);
+      }
+    }
     // Seed data is trusted only if it reconciles; otherwise derive remaining from captured spend.
     for (const a of this.allowances.values()) {
       const redeemed = this.redeemedFor(a.allowance_id);

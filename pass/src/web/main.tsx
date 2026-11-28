@@ -118,6 +118,7 @@ function YourPass({ householdId }: { householdId: string }) {
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
   const [wallet, setWallet] = useState({ apple: false, google: false });
+  const [walletError, setWalletError] = useState(false);
   const inFlight = useRef(false);
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -135,7 +136,13 @@ function YourPass({ householdId }: { householdId: string }) {
     const poll = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 3000);
     const visible = () => { if (document.visibilityState === "visible") void refresh(); };
     document.addEventListener("visibilitychange", visible);
-    api<{ apple: boolean; google: boolean }>("/api/wallet/availability").then(setWallet).catch(() => setWallet({ apple: false, google: false }));
+    api<{ apple: boolean; google: boolean }>("/api/wallet/availability").then(available => {
+      setWallet({ apple: available.apple === true, google: available.google === true });
+      setWalletError(false);
+    }).catch(() => {
+      setWallet({ apple: false, google: false });
+      setWalletError(true);
+    });
     return () => { clearInterval(poll); document.removeEventListener("visibilitychange", visible); };
   }, [refresh]);
   async function issue() {
@@ -178,11 +185,11 @@ function YourPass({ householdId }: { householdId: string }) {
         <h2>{t("Show this at the desk or checkout", "Présentez ceci au comptoir ou à la caisse")}</h2>
         <p>{t("Each helper sees only what they need. You can see every check in your activity below.", "Chaque personne voit seulement les renseignements nécessaires. Consultez les accès dans votre activité ci-dessous.")}</p>
         <div className="button-stack">
-          {wallet.apple ? <a className="wallet-link" href={`/api/wallet/apple/${encodeURIComponent(householdId)}.pkpass`}>Add to Apple Wallet</a> : <GoabButton type="secondary" disabled>Add to Apple Wallet</GoabButton>}
-          {wallet.google ? <a className="wallet-link" href={`/api/wallet/google/${encodeURIComponent(householdId)}?redirect=1`}>Add to Google Wallet</a> : <GoabButton type="secondary" disabled>Add to Google Wallet</GoabButton>}
+          {wallet.apple && <a className="wallet-link" href={`/api/wallet/apple/${encodeURIComponent(householdId)}.pkpass`}>Add to Apple Wallet</a>}
+          {wallet.google && <a className="wallet-link" href={`/api/wallet/google/${encodeURIComponent(householdId)}?redirect=1`}>Add to Google Wallet</a>}
           <GoabButton type="tertiary" onClick={() => window.print()}>{t("Print my pass", "Imprimer mon laissez-passer")}</GoabButton>
         </div>
-        {!wallet.apple && !wallet.google && <p className="small">{t("Wallet setup is in progress. Your web pass and printed pass work now.", "La configuration Wallet est en cours. Les versions Web et imprimée fonctionnent.")}</p>}
+        {!wallet.apple && !wallet.google && <p className="small" role="status">{walletError ? t("Wallet status is unavailable. Use your web pass or printed pass, or reload this page to try again.", "Le statut Wallet est indisponible. Utilisez votre laissez-passer Web ou imprimé, ou rechargez la page.") : t("Wallet setup is in progress. Your web pass and printed pass work now.", "La configuration Wallet est en cours. Les versions Web et imprimée fonctionnent.")}</p>}
         <details className="no-print"><summary>{t("Use your code without a camera", "Utiliser le code sans caméra")}</summary><p>{t("Ask the desk to enter your short code, or copy the full code.", "Demandez au personnel d'entrer votre code court ou copiez le code complet.")}</p><code className="full-code">{data.pass.code}</code><p><a href={`/p/${encodeURIComponent(data.pass.short_code)}`}>{t("Open printed-pass PIN page", "Ouvrir la page du NIP")}</a></p></details>
       </div>
     </section>}

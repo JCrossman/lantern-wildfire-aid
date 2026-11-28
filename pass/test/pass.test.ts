@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
 import { PassStore } from "../src/store.js";
+import { createWalletRouter } from "../src/wallet/index.js";
 import { roles, type Role } from "../src/types.js";
 
 const secret = "unit-test-only-service-secret";
@@ -152,6 +153,27 @@ describe("authorization and integrations", () => {
     expect(h.entitlements.map(e => e.service)).toEqual(["food", "info"]);
     await guest.post("/api/pass").send({ tier: "signed_in", household_id: h.household_id, pin: "1234" }).expect(403);
     await guest.get(`/api/pass/${householdId}`).expect(401);
+  });
+  it("guards native Wallet downloads by household without guarding Apple's device service", async () => {
+    const getPassView = vi.fn(async () => null);
+    const walletRouter = createWalletRouter({
+      baseUrl: "https://pass.example",
+      env: {},
+      getPassView,
+      authorize: (req, target) => wired.owner(req, target),
+    });
+    const wired = createApp({ store, serviceSecret: secret, fetcher: unavailable, walletRouter });
+    const resident = request.agent(wired.app);
+    await resident.post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200);
+    for (const route of [`apple/${householdId}.pkpass`, `google/${householdId}`]) {
+      await request(wired.app).get(`/api/wallet/${route}`).expect(403);
+      await resident.get(`/api/wallet/${route.replace(householdId, "hh_dale")}`).expect(403);
+      await resident.get(`/api/wallet/${route}`).expect(503);
+    }
+    expect(getPassView).not.toHaveBeenCalled();
+    await request(wired.app).post("/api/wallet/apple/v1/log").send({ logs: [] }).expect(200);
+    expect((await resident.get("/api/wallet/availability").expect(200)).body).toEqual({ apple: false, google: false });
+    expect((await resident.get("/api/config").expect(200)).body.wallet_available).toBe(false);
   });
   it("printed PIN session is read-only and the public code does not expose data", async () => {
     const printed = request.agent(api);

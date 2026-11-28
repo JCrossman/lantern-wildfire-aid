@@ -76,7 +76,9 @@ Ledger responses are never used to authorize spending. Pay does that. If Pay bec
 
 All five desks receive explicit allowlists, not a household object with fields removed. The pharmacy receives only verified-event status and consented patient-reported, unverified medication names. Tracing gets only the consented region-level check-in. Food never gets medication, funding or lodging data.
 
-Apple/Google Wallet integration is owned by `src/wallet/`. Native actions remain unavailable until that router reports the corresponding platform configured. Wallet download authorization is separate from Apple's token-authenticated device-update endpoints.
+Apple/Google Wallet integration is owned by `src/wallet/`. Native save actions are hidden unless that router reports the corresponding platform as `true`; a failed availability check leaves the web/printed pass usable with a retry message. Wallet download authorization is household-scoped and separate from Apple's token-authenticated device-update endpoints.
+
+When Apple availability is enabled, open `/signin` in iPhone Safari, select the simulated identity, open its pass, tap **Add to Apple Wallet**, then tap **Add** in Apple's preview. A signed download is not proof of installation: only the holder can confirm the pass was added on their phone. Funding and purchase updates use Pay's current ledger; native updates depend on Apple/device delivery, while the web pass refreshes independently.
 
 ## Government of Alberta design
 

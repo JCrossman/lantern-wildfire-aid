@@ -1,0 +1,41 @@
+[
+  {
+    "identity_id": "id_priya",
+    "display_name": "Priya T.",
+    "household_id": "hh_marguerite",
+    "sub": "sim-alberta-account-0001",
+    "given_name": "Priya",
+    "family_name": "T.",
+    "email": "priya.demo@example.org",
+    "preferred_language": "en",
+    "assurance": "simulated",
+    "demo_pin": "2468",
+    "note": "Fictional demo identity. Not an Alberta.ca Account. Priya adds the pass for her mother Marguerite (78, no smartphone). demo_pin is for the live demo only; in the product each person chooses a PIN at pass issue and only a salted hash is stored."
+  },
+  {
+    "identity_id": "id_dale",
+    "display_name": "Dale K.",
+    "household_id": "hh_dale",
+    "sub": "sim-alberta-account-0002",
+    "given_name": "Dale",
+    "family_name": "K.",
+    "email": "dale.demo@example.org",
+    "preferred_language": "en",
+    "assurance": "simulated",
+    "demo_pin": "1357",
+    "note": "Fictional demo identity. Dale is the host with a ground-floor suite and ramp in Edmonton."
+  },
+  {
+    "identity_id": "id_louis",
+    "display_name": "Louis B.",
+    "household_id": "hh_louis",
+    "sub": "sim-alberta-account-0003",
+    "given_name": "Louis",
+    "family_name": "B.",
+    "email": "louis.demo@example.org",
+    "preferred_language": "fr",
+    "assurance": "simulated",
+    "demo_pin": "8642",
+    "note": "Fictional demo identity. French-speaking evacuee with an insulin gap, used to show the pass in another language."
+  }
+]

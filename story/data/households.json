@@ -1,0 +1,1210 @@
+[
+  {
+    "household_id": "hh_marguerite",
+    "first_name": "Marguerite",
+    "lang": "en",
+    "size": 2,
+    "pets": 1,
+    "accessibility": [
+      "walker",
+      "no_stairs",
+      "ground_floor"
+    ],
+    "region_from": "jasper",
+    "region_to": "edmonton",
+    "pass_tier": "signed_in",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ],
+        "note": "Ground-floor suite with a ramp in Edmonton (host: Dale). Confirmed."
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ],
+        "note": "The pharmacist helps with the blood-pressure refill. Your medication list is shared only if you choose."
+      },
+      {
+        "service": "pets",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Biscuit (small dog) is welcome at the suite."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ],
+        "note": "Tell Priya and Luc that you are safe."
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$200.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [
+      {
+        "name": "Metoprolol 50 mg tablets (blood pressure)",
+        "source": "patient_reported",
+        "verified": false
+      },
+      {
+        "name": "Levothyroxine 75 mcg tablets (thyroid)",
+        "source": "patient_reported",
+        "verified": false
+      }
+    ],
+    "safe_checkin": {
+      "consented": true,
+      "audience": [
+        "Priya",
+        "Luc"
+      ],
+      "region": "edmonton"
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_dale",
+    "first_name": "Dale",
+    "lang": "en",
+    "size": 1,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "edmonton",
+    "region_to": "edmonton",
+    "pass_tier": "signed_in",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Host record. Dale offers a ground-floor suite with a ramp."
+      },
+      {
+        "service": "food",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Not an evacuee household."
+      },
+      {
+        "service": "funding",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Not an evacuee household."
+      },
+      {
+        "service": "pharmacy",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Not an evacuee household."
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Not an evacuee household."
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Not an evacuee household."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_louis",
+    "first_name": "Louis",
+    "lang": "fr",
+    "size": 1,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "edmonton",
+    "pass_tier": "signed_in",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "in_progress",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ],
+        "note": "Room being arranged in Edmonton."
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ],
+        "note": "The pharmacist helps with the insulin gap. Your medication list is shared only if you choose."
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$100.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [
+      {
+        "name": "Rapid-acting insulin pen",
+        "source": "patient_reported",
+        "verified": false
+      },
+      {
+        "name": "Insulin pen needles",
+        "source": "patient_reported",
+        "verified": false
+      }
+    ],
+    "safe_checkin": {
+      "consented": true,
+      "audience": [
+        "Sylvie"
+      ],
+      "region": "edmonton"
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_tomas",
+    "first_name": "Tomas",
+    "lang": "es",
+    "size": 2,
+    "pets": 2,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "edmonton",
+    "pass_tier": "guest",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "in_progress",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Pet boarding for 2 cats is being arranged."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$200.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_amrit",
+    "first_name": "Amrit",
+    "lang": "pa",
+    "size": 4,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "hinton",
+    "pass_tier": "desk_verified",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "done",
+        "claimed_count": 1,
+        "consented_to_roles": [
+          "reception"
+        ],
+        "note": "Checked in at the Hinton church hall."
+      },
+      {
+        "service": "food",
+        "status": "done",
+        "claimed_count": 2,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$400.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": true,
+      "audience": [
+        "Jaspreet"
+      ],
+      "region": "hinton"
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_joy",
+    "first_name": "Joy",
+    "lang": "tl",
+    "size": 1,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "edmonton",
+    "pass_tier": "signed_in",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "in_progress",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Ride from Hinton to Edmonton is being arranged."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$100.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": true,
+      "audience": [
+        "Marites"
+      ],
+      "region": "edmonton"
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_nadia",
+    "first_name": "Nadia",
+    "lang": "ar",
+    "size": 4,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "hinton",
+    "pass_tier": "guest",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "done",
+        "claimed_count": 1,
+        "consented_to_roles": [
+          "reception"
+        ],
+        "note": "Checked in at the Hinton church hall."
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$400.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_wren",
+    "first_name": "Wren",
+    "lang": "en",
+    "size": 1,
+    "pets": 1,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "edson",
+    "pass_tier": "guest",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Pet-friendly farm stay near Edson."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$100.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_linda",
+    "first_name": "Linda",
+    "lang": "en",
+    "size": 2,
+    "pets": 0,
+    "accessibility": [
+      "oxygen"
+    ],
+    "region_from": "jasper",
+    "region_to": "edmonton",
+    "pass_tier": "signed_in",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ],
+        "note": "Medical items go to a person. Call 811 for health advice."
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$200.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_ines",
+    "first_name": "Ines",
+    "lang": "es",
+    "size": 3,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "edmonton",
+    "pass_tier": "guest",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$300.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_harpreet",
+    "first_name": "Harpreet",
+    "lang": "pa",
+    "size": 2,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "edmonton",
+    "pass_tier": "signed_in",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$200.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_ruth",
+    "first_name": "Ruth",
+    "lang": "en",
+    "size": 1,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "hinton",
+    "pass_tier": "guest",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$100.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  },
+  {
+    "household_id": "hh_kwame",
+    "first_name": "Kwame",
+    "lang": "en",
+    "size": 3,
+    "pets": 0,
+    "accessibility": [],
+    "region_from": "jasper",
+    "region_to": "hinton",
+    "pass_tier": "signed_in",
+    "entitlements": [
+      {
+        "service": "lodging",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "reception"
+        ]
+      },
+      {
+        "service": "food",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "food"
+        ],
+        "note": "Community kitchen. Tell them about any food needs."
+      },
+      {
+        "service": "funding",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "funding"
+        ],
+        "note": "Eligibility check passed (simulated)."
+      },
+      {
+        "service": "pharmacy",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "pharmacy"
+        ]
+      },
+      {
+        "service": "pets",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "No pets travelling with you."
+      },
+      {
+        "service": "transport",
+        "status": "not_eligible",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "Travelling by own vehicle."
+      },
+      {
+        "service": "safe_checkin",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [
+          "tracing"
+        ]
+      },
+      {
+        "service": "info",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "211 and 811 numbers, in your language."
+      },
+      {
+        "service": "groceries",
+        "status": "ready",
+        "claimed_count": 0,
+        "consented_to_roles": [],
+        "note": "$300.00 grocery allowance (simulated)."
+      }
+    ],
+    "medication_list": [],
+    "safe_checkin": {
+      "consented": false,
+      "audience": [],
+      "region": null
+    },
+    "activity_log": []
+  }
+]

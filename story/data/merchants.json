@@ -1,0 +1,90 @@
+[
+  {
+    "merchant_id": "m_northfield_1",
+    "name": "Northfield Market",
+    "category": "groceries",
+    "store": "Store #1, Edmonton West",
+    "region": "edmonton",
+    "status": "active",
+    "lat": 53.5412,
+    "lng": -113.6234,
+    "cashiers": ["Ravi", "Mei"]
+  },
+  {
+    "merchant_id": "m_northfield_2",
+    "name": "Northfield Market",
+    "category": "groceries",
+    "store": "Store #2, Edmonton South",
+    "region": "edmonton",
+    "status": "active",
+    "lat": 53.4561,
+    "lng": -113.5014,
+    "cashiers": ["Hannah", "Joel"]
+  },
+  {
+    "merchant_id": "m_northfield_3",
+    "name": "Northfield Market",
+    "category": "groceries",
+    "store": "Store #3, Hinton Main Street",
+    "region": "hinton",
+    "status": "active",
+    "lat": 53.4047,
+    "lng": -117.5855,
+    "cashiers": ["Kayla", "Ben"]
+  },
+  {
+    "merchant_id": "m_riverbend_1",
+    "name": "Riverbend Pharmacy",
+    "category": "pharmacy",
+    "store": "Edmonton Downtown",
+    "region": "edmonton",
+    "status": "active",
+    "lat": 53.5444,
+    "lng": -113.4909,
+    "cashiers": ["Ana", "Sam"]
+  },
+  {
+    "merchant_id": "m_riverbend_2",
+    "name": "Riverbend Pharmacy",
+    "category": "pharmacy",
+    "store": "Hinton Main Street",
+    "region": "hinton",
+    "status": "active",
+    "lat": 53.4039,
+    "lng": -117.5841,
+    "cashiers": ["Dev", "Lisa"]
+  },
+  {
+    "merchant_id": "m_prairiefuel_1",
+    "name": "Prairie Fuel",
+    "category": "fuel",
+    "store": "Hinton Highway 16",
+    "region": "hinton",
+    "status": "active",
+    "lat": 53.4103,
+    "lng": -117.5622,
+    "cashiers": ["Jo", "Marcus"]
+  },
+  {
+    "merchant_id": "m_prairiefuel_2",
+    "name": "Prairie Fuel",
+    "category": "fuel",
+    "store": "Edmonton Yellowhead Trail",
+    "region": "edmonton",
+    "status": "active",
+    "lat": 53.5694,
+    "lng": -113.5372,
+    "cashiers": ["Lee", "Tasha"]
+  },
+  {
+    "merchant_id": "m_prairiefuel_3",
+    "name": "Prairie Fuel",
+    "category": "fuel",
+    "store": "Edson Highway 16 (paused)",
+    "region": "edson",
+    "status": "paused",
+    "lat": 53.5811,
+    "lng": -116.4339,
+    "cashiers": ["Dan"]
+  }
+]

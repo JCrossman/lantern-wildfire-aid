@@ -20,13 +20,18 @@ test('intake asks only for the missing town and keeps people, pet and walker', a
     const page = await ctx.newPage();
     await answer(page, await start(page));
     const review = page.getByRole('region', { name: 'Does this look right?' });
-    await expect(review, 'no second follow-up for details already given').toBeVisible({ timeout: 35_000 });
-    for (const text of ['Edmonton', '2 people', '1 pet', 'Walker']) await expect(review).toContainText(text);
+    try {
+      await expect(review, 'no second follow-up for details already given').toBeVisible({ timeout: 35_000 });
+      for (const text of ['Edmonton', '2 people', '1 pet', 'Walker']) await expect(review).toContainText(text);
+    } catch (error) {
+      console.log(`intake transcript at failure: ${JSON.stringify(await page.getByRole('log').innerText().catch(() => '(no log)'))}`);
+      throw error;
+    }
   } finally { await ctx.close(); }
 });
 
+// Drafts stay private until confirmed, so only the final Confirm step is opt-in.
 test('intake follow-up, review, edit and confirmation states are accessible', async ({ browser, request }, testInfo) => {
-  test.skip(process.env.LANTERN_QA_MUTATE !== '1', 'Explicitly opt in: this submits a synthetic coordinator request.');
   await assertService(request, 'app');
   const ctx = await browser.newContext(phone);
   try {
@@ -47,6 +52,8 @@ test('intake follow-up, review, edit and confirmation states are accessible', as
     await expect(page.getByRole('textbox', { name: 'Correct the details, then send' })).toBeFocused();
     await checkPage(page, 'intake-edit', testInfo);
     await page.getByRole('button', { name: 'Cancel editing' }).click();
+    await expect(page.getByRole('button', { name: 'Confirm request' })).toBeVisible();
+    if (process.env.LANTERN_QA_MUTATE !== '1') return testInfo.annotations.push({ type: 'skipped', description: 'Confirm not pressed: it puts a synthetic request on the coordinator board. Set LANTERN_QA_MUTATE=1.' });
     await page.getByRole('button', { name: 'Confirm request' }).click();
     await expect(page.getByRole('log')).toContainText('No booking has been made.', { timeout: 35_000 });
     await checkPage(page, 'intake-confirmed', testInfo);

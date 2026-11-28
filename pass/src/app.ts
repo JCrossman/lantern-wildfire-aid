@@ -30,6 +30,7 @@ export function createApp(options: Options) {
   const sessions = new Map<string, Session>();
   const authCodes = new Map<string, { householdId: string; redirectUri: string; expires: number }>();
   const accessTokens = new Map<string, Session>();
+  const ledgerCache = new Map<string, { allowances: Allowance[]; recent: unknown[]; refreshed_at: string }>();
   const passUrl = options.passUrl ?? "http://localhost:4002";
   const fetcher = options.fetcher ?? fetch;
   app.disable("x-powered-by");
@@ -102,18 +103,23 @@ export function createApp(options: Options) {
       const value = await neighbour(`${options.payUrl ?? "http://localhost:4003"}/api/ledger/households/${encodeURIComponent(h.household_id)}/allowances`);
       if (!value || typeof value !== "object" || !("allowances" in value) || !Array.isArray(value.allowances)) throw new Error("Invalid ledger response");
       if (!value.allowances.every(a => a && typeof a === "object" && a.household_id === h.household_id && Number.isSafeInteger(a.amount_cents) && Number.isSafeInteger(a.remaining_cents) && a.remaining_cents >= 0 && a.remaining_cents <= a.amount_cents)) throw new Error("Invalid allowance values");
-      return { allowances: value.allowances as Allowance[], recent: "recent" in value && Array.isArray(value.recent) ? value.recent : [], source: "live" };
+      const snapshot = { allowances: value.allowances as Allowance[], recent: "recent" in value && Array.isArray(value.recent) ? value.recent : [], refreshed_at: new Date(store.now()).toISOString() };
+      ledgerCache.set(h.household_id, snapshot);
+      return { ...snapshot, source: "live" };
     } catch (error) {
       console.warn("Lantern Pass ledger unavailable:", error instanceof Error ? error.message : "Unknown upstream error");
+      const previous = ledgerCache.get(h.household_id);
+      if (previous) return { ...previous, source: "stale" };
       const file = options.seedDir ? resolve(options.seedDir, "allowances.json") : "";
       const seeded: Allowance[] = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
       const allowances = seeded.filter(a => a.household_id === h.household_id);
       if (!seeded.length && h.pass_tier !== "guest") allowances.push({ allowance_id: "illustrative-groceries", household_id: h.household_id, category: "groceries", amount_cents: 20000, remaining_cents: 20000, status: "active", valid_from: new Date(store.now()).toISOString(), valid_to: new Date(store.now() + 7 * 86400000).toISOString(), issued_by: "Government of Alberta (simulated)" });
-      return { allowances, recent: [], source: "demo_fallback" };
+      return { allowances, recent: [], source: "demo_fallback", refreshed_at: null };
     }
   }
 
   app.get("/healthz", (_req, res) => { res.json({ ok: true, service: "lantern-pass" }); });
+  app.get("/favicon.ico", (_req, res) => { res.status(204).end(); });
   app.get("/api/config", (_req, res) => { res.json({ simulated: true, demo_auth: options.demoAuth !== false, wallet_available: !!options.walletRouter, app_url: options.appUrl ?? "http://localhost:4001", pay_url: options.payUrl ?? "http://localhost:4003" }); });
   app.get("/api/auth/identities", (_req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated sign-in is turned off." }); return; }
@@ -282,12 +288,13 @@ export function createApp(options: Options) {
     res.status(201).json({ ok: true });
   });
   app.post("/api/admin/reset", serviceOnly, (_req, res) => {
-    store.reset(); sessions.clear(); authCodes.clear(); accessTokens.clear();
+    store.reset(); sessions.clear(); authCodes.clear(); accessTokens.clear(); ledgerCache.clear();
     res.json({ ok: true, simulated: true });
   });
   if (options.walletRouter) {
     app.use("/api/wallet", options.walletRouter);
   } else {
+    app.get("/api/wallet/availability", (_req, res) => { res.json({ apple: false, google: false, problems: [{ platform: "all", reason: "Wallet setup is in progress." }] }); });
     app.use("/api/wallet", (_req, res) => { res.status(503).json({ error: "Wallet setup is still in progress. Your web and printed pass work now.", configured: false }); });
   }
   app.use("/api", (_req, res) => { res.status(404).json({ error: "This endpoint was not found." }); });

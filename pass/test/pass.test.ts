@@ -175,6 +175,27 @@ describe("authorization and integrations", () => {
     expect(response.body.ledger.source).toBe("demo_fallback");
     expect(response.body.household.activity_log.at(-1).actor).toBe("Northfield Market");
   });
+  it("reflects top-ups and purchases and retains the last live balance with a stale timestamp", async () => {
+    let remaining = 20000;
+    let issued = 20000;
+    let offline = false;
+    const service = createApp({ store, serviceSecret: secret, fetcher: async input => {
+      if (offline) throw new Error("Ledger offline");
+      return new Response(JSON.stringify(String(input).includes("allowances") ? { allowances: [{ household_id: householdId, category: "groceries", amount_cents: issued, remaining_cents: remaining, status: "active" }], recent: [] } : { lodging: { status: "confirmed" } }));
+    } }).app;
+    const balance = async () => (await request(service).get(`/api/pass/${householdId}`).set("x-lantern-service-secret", secret).expect(200)).body.ledger;
+    expect((await balance()).allowances[0].remaining_cents).toBe(20000);
+    remaining += 5000; issued += 5000; clock += 3000;
+    expect((await balance()).allowances[0].remaining_cents).toBe(25000);
+    remaining -= 4318; clock += 3000;
+    const purchased = await balance();
+    expect(purchased.allowances[0].remaining_cents).toBe(20682);
+    offline = true; clock += 3000;
+    const stale = await balance();
+    expect(stale.source).toBe("stale");
+    expect(stale.allowances[0].remaining_cents).toBe(20682);
+    expect(stale.refreshed_at).toBe(purchased.refreshed_at);
+  });
   it("rejects cross-origin mutations", async () => {
     await request(api).post("/api/auth/demo").set("Origin", "https://untrusted.example").send({ identity_id: "demo-1" }).expect(403);
   });

@@ -66,7 +66,8 @@ Citizen side
 * `POST /api/pass` issue a pass `{household_id, tier, pin}` → `{code, short_code, household_id}`.
 * `POST /api/pass/:id/revoke`.
 * `GET /api/wallet/apple/:householdId.pkpass`, `GET /api/wallet/google/:householdId` → save URL.
-* `POST /api/wallet/refresh {household_id}` (service secret) → pushes a Wallet update (balance).
+* `POST /api/wallet/refresh {household_id}` (service secret) → pushes a Wallet update (balance). Call it after funds are added and after a charge is captured. Wallet only asks the phone to refresh; the web pass is always current.
+* `GET /api/wallet/availability` (public) → `{apple:boolean, google:boolean}`; show a native "Add to Wallet" button only when `true`. Download routes answer `503` while signing is not configured. Apple's PassKit web service lives at `/api/wallet/apple/v1/*` and must not sit behind the session guard. Env: `WALLET_*` (see `pass/src/wallet/README.md`); Google stays off unless `WALLET_GOOGLE_ENABLED=true`.
 Desk side (`/desk`, simulated role login: `reception`, `food`, `funding`, `pharmacy`, `tracing`)
 * `POST /api/desk/verify {code, role}` → role-scoped view (negative tests: no other role's fields).
 * `POST /api/desk/claim {code, role, item}` double-claim blocked; scans go to `activity_log`.

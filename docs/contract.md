@@ -41,6 +41,7 @@ interface Household {
 interface Allowance {
   allowance_id: string; household_id: string; category: "groceries"|"pharmacy"|"fuel";
   amount_cents: number; remaining_cents: number; valid_from: string; valid_to: string;
+  voided_cents?: number; // Unspent funds cancelled on revocation; a voided sale instead restores remaining.
   issued_by: "Government of Alberta (simulated)"; status: "active"|"paused"|"revoked"|"expired";
 }
 interface Merchant { merchant_id: string; name: string; category: "groceries"|"pharmacy"|"fuel"; store: string; region: string; status: "active"|"paused"; lat?: number; lng?: number }
@@ -109,6 +110,13 @@ Service-to-service
 * `GET /api/ledger/households/:id/allowances` (service secret) → `{allowances: Allowance[], recent: Redemption[]}` for the pass page.
 * Pay calls `pass` `POST /api/internal/resolve`, `verify-pin`, `activity`, `wallet/refresh`.
 Rules: authorize → PIN → capture; idempotency keys; atomic balance updates (two simultaneous $120 charges vs $200 → exactly one succeeds); per-transaction cap (default $150, config); velocity rule (same pass at two merchants within 10 min, or 3 declines) → review flag; decline reasons `revoked|expired|paused_merchant|wrong_category|over_cap|pin_locked|bad_pin|unknown_pass|insufficient`. **No AI in the money path.** AI only writes the calm decline message and the one-line flag explanations.
+
+### Pay live balance and funding (additive)
+* `GET /api/merchant/merchants` lists fictional stores for sign-in; `GET /api/merchant/me` returns the signed-in store and `cap_cents`. `GET /api/merchant/scan/:id` refreshes a scanned balance without another scan. A decline includes cashier guidance (`say`, `next`); an explicit split tender sends `use_available:true`. Capture returns `redemption_id` for voiding.
+* `POST /api/gov/login {officer,passcode}` starts a simulated officer session, separate from merchant sessions. `POST /api/gov/lookup {code}` selects a pass and returns `lookup_id`; `GET /api/gov/lookup/:id` refreshes that officer's selected balances.
+* `POST /api/gov/fund {lookup_id,category,amount_cents,idempotency_key,reason?}` accepts 100–100000 integer cents; it increases issued and remaining equally. A new funding returns `201` with `{status:"funded",replayed:false,funding,allowance,totals}`. An identical retry returns `200` with `replayed:true`; key reuse with a changed request returns `409`. A new key for the same pass, category and amount within 60 seconds requires `confirm_duplicate:true`.
+* `GET /api/gov/fundings` lists the funding audit. `/api/gov/feed` returns JSON or an SSE stream (`hello`, `redemption`, `change`, `flag`). `POST /api/gov/merchants/:id/pause {paused:false}` resumes a store.
+* After capture, void or funding, Pay notifies Pass via `/api/internal/activity` (role `merchant` or `government`) and `/api/wallet/refresh`, best effort. Resident balances still come from the ledger endpoint.
 
 ## Seed data (`story/data/`, Session B owns; every service reads from `SEED_DIR`)
 `identities.json` (3 demo Alberta.ca identities incl. Priya for Marguerite's household), `households.json` (Household[]; Marguerite, Dale's host record, a few others), `allowances.json` (Allowance[]; Marguerite's household has **$200 groceries**, all amounts illustrative), `merchants.json` (Merchant[], fictional), `redemptions.json` (~40 seeded captured redemptions across merchants and hours so `/gov` is alive; the invariant holds), `posts.json` (41+ labelled messy posts, 5 channels, 4 languages, with ground-truth labels), `labels.json` (expected parse and clusters), `scenario.md` (story, personas, timeline). Until B ships, sessions create a minimal stub of the file they need and B's version replaces it (same shape).

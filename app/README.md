@@ -36,11 +36,27 @@ The script assembles a service-directory container context with `story/data` and
 - Browser dictation is opt-in and may use the browser vendor's speech service before text reaches Lantern. The UI warns users not to dictate personal information. Typed input works without it.
 - Six language codes are accepted. Azure restates text in the detected/supplied language. Local rules recognize some English, French, Spanish, Tagalog, Punjabi and Arabic cues, but preserve the redacted source text rather than claim reliable translation.
 - Drafts are private and cannot match until the holder confirms. A random intake token protects confirm/correct actions. Staff APIs require a same-site HttpOnly simulated-role cookie. Service summaries and reset require `x-lantern-service-secret`; missing configuration fails closed.
-- Health/medication, children, suspected fraud and instruction attacks require manual review. Instruction attacks never reach Azure. Every match is deterministic: service, destination, transport origin, people/pet capacity, hard step-free and other access requirements, urgency, then age. A reviewed safety flag is retained on the record.
+- Health/medication, children, suspected fraud and instruction attacks require manual review. Instruction attacks never reach Azure. Suspected fraud and instruction attacks stay held from matching even after review. Every match is deterministic: service, destination, transport origin, people/pet capacity, hard step-free and other access requirements, urgency, then age. A reviewed safety flag is retained on the record.
+- Step-free access (walker, wheelchair, ground floor, ramp) is always required for lodging and transport, and for any in-person service. It is waived only when local rules find the offer comes to the person (`no_visit_needed`, e.g. prescription drop-off); AI output can never set that tag. Pet capacity applies to lodging, transport and animal care; people capacity applies to every service.
+- Household follow-ups (same household, same direction, overlapping services) merge into one record by union: constraints are never loosened.
 - One need may request multiple services. Offers reserve capacity per service; suggestions never exceed that service's people or pet capacity. Accepted reservations survive later urgent arrivals. Declining releases capacity.
 - Both household and host consent must be recorded by the demo coordinator before a match is confirmed. An assisted-handoff override does **not** bypass consent or access constraints. No phone/address is stored, so the demo never reveals actual contact information.
 - Exact normalized reposts and high-similarity text with equal structured constraints collapse across channels. Known distinct households/first names stay separate. Counters are measured, not hardcoded to the narrative target; suggestions and confirmed matches are separate.
 - State is in-memory, single-replica and deliberately disposable on restart/reset. No production persistence or real identity authentication. Refreshing the intake page loses its in-memory holder token.
+
+## Scenario evaluation
+
+`npm run eval --prefix app` (add `--misses` for per-field errors) loads Story's 41 fictional posts with the rules parser (no AI) and compares against `story/data/labels.json`. Measured on this commit:
+
+| Measure | Result | Labels |
+|---|---|---|
+| Unique records | 24 | 23 |
+| Dedupe post pairs | precision 100%, recall 95.7% | |
+| Fields (per post) | direction 100%, aid_type 95.1%, urgency 92.7%, regions 97.6%, people 97.6%, pets 100%, safety flag 100% | |
+| Suggestions before manual checks | 6, all labelled | |
+| Suggestions after simulated manual checks | 16: all 14 labelled pairs, 0 unexpected, 0 forbidden | 14 |
+
+The one missed merge is p15, an English translation of p14 posted by a different person; it stays a separate record, so two labelled pairs are suggested twice. A coordinator would see and decline the repeat. `test/scenario.test.ts` fails if any forbidden or unlabelled pair appears.
 
 ## API additions
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { Router } from "express";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
@@ -209,6 +209,18 @@ describe("PIN and opaque pass lifecycle", () => {
       const restored = new PassStore("/missing-test-seeds", path, () => clock);
       expect(restored.verifyPin(householdId, "2468").locked).toBe(true);
       expect(restored.state.households[0].activity_log).toHaveLength(1);
+    } finally { rmSync(dir, { recursive: true }); }
+  });
+  it("loads an existing deployment snapshot without rewriting bytes or reseeding passes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lantern-pass-snapshot-"));
+    try {
+      const path = join(dir, "state.json");
+      const snapshot = `${JSON.stringify(store.state, null, 2)}\n`;
+      writeFileSync(path, snapshot, { mode: 0o600 });
+      const restored = new PassStore("/missing-test-seeds", path, () => clock);
+      expect(readFileSync(path, "utf8")).toBe(snapshot);
+      expect(restored.state).toEqual(store.state);
+      expect(restored.active(householdId)?.code).toBe(code);
     } finally { rmSync(dir, { recursive: true }); }
   });
 });

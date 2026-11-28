@@ -7,8 +7,9 @@ import type { Household, PassRecord, Role, State, Tier } from "./types.js";
 export class PassStore {
   state: State;
   constructor(private seedDir: string, private file?: string, public now = () => Date.now()) {
-    this.state = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : loadSeed(seedDir);
-    this.save();
+    const existing = file && existsSync(file);
+    this.state = existing ? JSON.parse(readFileSync(file, "utf8")) : loadSeed(seedDir);
+    if (!existing) this.save();
   }
   save() {
     if (!this.file) return;

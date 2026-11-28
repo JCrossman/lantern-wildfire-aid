@@ -79,6 +79,8 @@ Service-to-service (header `x-lantern-service-secret`)
 * `POST /api/internal/activity {household_id, role, actor, what}` append to the holder's activity log (Pay posts here after each capture/void).
 
 ### Pass browser sessions and live-balance metadata (additive)
+* `POST /api/wallet/install-transfers {household_id}` requires an owner browser session (not service-secret-only or printed read-only access); returns `{install_url,qr_svg,expires_at}` for a separate Apple installation QR. Its opaque bearer is in `/wallet/install#<token>`, never an HTTP path/query, expires after five minutes and is bound to the exact active pass.
+* The phone page exchanges the fragment using `POST /api/wallet/install/exchange {token}` for a short-lived, HTTP-only cookie scoped to `/api/wallet/install`, then opens `GET /api/wallet/install/apple.pkpass`. This delegates to the existing signed renderer with current ledger balances. Retries are allowed until expiry; revoke/reissue invalidates the transfer. It grants no household API, Google or ordinary native-download access. The permanent checkout/native QR remains unchanged `LP1.`.
 * `GET /api/auth/identities` → `{identities:[{identity_id,display_name,household_id}],simulated:true}`; `POST /api/auth/demo {identity_id}` creates the HTTP-only simulated resident session and returns `{household_id,redirect,simulated:true}`.
 * `POST /api/desk/login {role}` creates the simulated staff session. `/api/desk/verify` and `/api/desk/claim` reject a body `role` different from that session's role.
 * `POST /api/desk/upgrade {code,role:"reception"}` marks an active pass `desk_verified` after a simulated reception check. The code/PIN stay the same; it does not grant an entitlement or create funds.

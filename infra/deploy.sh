@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in app|pass|pay) service=$1 ;; *) echo "Usage: infra/deploy.sh app|pass|pay" >&2; exit 2 ;; esac
+[[ $# == 1 ]] || { echo "Expected exactly one service name." >&2; exit 2; }
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$root"
+group=rg-lantern-hackathon
+subscription=${AZURE_SUBSCRIPTION_ID:-$(az account show --query id -o tsv)}
+azl() { az "$@" --subscription "$subscription" --only-show-errors; }
+registry=$(azl acr list -g "$group" --query '[].name' -o tsv)
+[[ "$registry" =~ ^[a-z0-9]+$ ]] || { echo "Expected exactly one registry in $group in your subscription." >&2; exit 1; }
+login_server=$(azl acr show -g "$group" -n "$registry" --query loginServer -o tsv)
+app=lantern-$service
+fqdn=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
+[[ -n "$fqdn" ]] || { echo "No ingress for $app." >&2; exit 1; }
+git cat-file -e "HEAD:$service/Dockerfile" || { echo "Commit $service/Dockerfile before deploying." >&2; exit 1; }
+if [[ -n $(git status --porcelain -- "$service" story/data ui-kit) ]]; then
+  echo "Commit service, seed and kit changes before deploying; only committed files can be uploaded." >&2; exit 1
+fi
+
+# Assemble an allowlisted build context; never upload the worktree or local signing material.
+stage=$(mktemp -d "${TMPDIR:-/tmp}/lantern-build.XXXXXXXX")
+trap 'find "$stage" -depth -delete' EXIT
+git archive "HEAD:$service" | tar -xf - -C "$stage"
+mkdir -p "$stage/story/data" "$stage/ui-kit"
+git archive HEAD ui-kit | tar -xf - -C "$stage"
+if git cat-file -e HEAD:story/data 2>/dev/null; then
+  git archive HEAD story/data | tar -xf - -C "$stage"
+fi
+tag="$(git rev-parse --short=12 HEAD)-$(openssl rand -hex 3)"
+image="$login_server/lantern/$service:$tag"
+azl acr build -r "$registry" -t "lantern/$service:$tag" --platform linux/amd64 "$stage"
+revision=$(azl containerapp update -g "$group" -n "$app" --image "$image" --revision-suffix "r$tag" --query properties.latestRevisionName -o tsv)
+[[ "$revision" == "$app--r$tag" ]] || { echo "Unexpected revision: $revision" >&2; exit 1; }
+for _ in {1..60}; do
+  ready=$(azl containerapp show -g "$group" -n "$app" --query properties.latestReadyRevisionName -o tsv)
+  if [[ "$ready" == "$revision" ]] && [[ $(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "https://$fqdn/healthz" || true) == 200 ]]; then
+    printf '%s is ready: https://%s\n' "$revision" "$fqdn"; exit 0
+  fi
+  sleep 3
+done
+echo "Health check timed out for $revision. Inspect this revision's Container Apps logs." >&2
+exit 1

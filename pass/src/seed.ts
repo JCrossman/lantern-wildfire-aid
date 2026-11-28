@@ -16,9 +16,9 @@ const defaultEntitlements: Household["entitlements"] = [
 
 export function fallbackHouseholds(): Household[] {
   return [
-    { household_id: "hh-marguerite", first_name: "Marguerite", size: 2, pets: 1, accessibility: ["ground_floor", "walker"], lang: "en", region_from: "jasper", region_to: "edmonton", pass_tier: "signed_in", entitlements: structuredClone(defaultEntitlements), medication_list: [{ name: "Demo medication - ask the pharmacist", source: "patient_reported", verified: false }], safe_checkin: { consented: true, audience: ["Priya"], region: "edmonton" }, activity_log: [] },
-    { household_id: "hh-dale", first_name: "Dale", size: 1, pets: 0, accessibility: [], lang: "en", region_from: "edmonton", region_to: "edmonton", pass_tier: "guest", entitlements: structuredClone(defaultEntitlements).map(e => ({ ...e, status: e.service === "funding" || e.service === "groceries" ? "not_eligible" : e.status })), medication_list: [], safe_checkin: { consented: false, audience: [], region: null }, activity_log: [] },
-    { household_id: "hh-samira", first_name: "Samira", size: 3, pets: 0, accessibility: [], lang: "fr", region_from: "jasper", region_to: "edmonton", pass_tier: "signed_in", entitlements: structuredClone(defaultEntitlements), medication_list: [], safe_checkin: { consented: false, audience: [], region: null }, activity_log: [] },
+    { household_id: "hh_marguerite", first_name: "Marguerite", size: 2, pets: 1, accessibility: ["ground_floor", "walker"], lang: "en", region_from: "jasper", region_to: "edmonton", pass_tier: "signed_in", entitlements: structuredClone(defaultEntitlements), medication_list: [{ name: "Demo medication - ask the pharmacist", source: "patient_reported", verified: false }], safe_checkin: { consented: true, audience: ["Priya"], region: "edmonton" }, activity_log: [] },
+    { household_id: "hh_dale", first_name: "Dale", size: 1, pets: 0, accessibility: [], lang: "en", region_from: "edmonton", region_to: "edmonton", pass_tier: "guest", entitlements: structuredClone(defaultEntitlements).map(e => ({ ...e, status: e.service === "funding" || e.service === "groceries" ? "not_eligible" : e.status })), medication_list: [], safe_checkin: { consented: false, audience: [], region: null }, activity_log: [] },
+    { household_id: "hh_louis", first_name: "Louis", size: 3, pets: 0, accessibility: [], lang: "fr", region_from: "jasper", region_to: "edmonton", pass_tier: "signed_in", entitlements: structuredClone(defaultEntitlements), medication_list: [], safe_checkin: { consented: false, audience: [], region: null }, activity_log: [] },
   ];
 }
 
@@ -30,7 +30,7 @@ export function loadSeed(seedDir: string): State {
     : fallbackHouseholds();
   const identities: Identity[] = existsSync(identitiesPath)
     ? JSON.parse(readFileSync(identitiesPath, "utf8"))
-    : households.map((h, i) => ({ identity_id: `demo-${i + 1}`, display_name: i === 0 ? "Priya, helping Marguerite" : h.first_name, household_id: h.household_id }));
+    : households.slice(0, 3).map((h, i) => ({ identity_id: ["id_priya", "id_dale", "id_louis"][i], display_name: i === 0 ? "Priya, helping Marguerite" : h.first_name, household_id: h.household_id }));
   if (!existsSync(householdsPath)) console.warn("Lantern Pass: story seed unavailable; using labelled fictional fallback households.");
-  return { households, identities, passes: [], pins: {}, claims: [] };
+  return { households, identities: identities.map(({ identity_id, display_name, household_id }) => ({ identity_id, display_name, household_id })), passes: [], pins: {}, claims: [] };
 }

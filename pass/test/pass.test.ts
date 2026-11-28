@@ -140,7 +140,7 @@ describe("authorization and integrations", () => {
     await request(api).get(`/api/pass/${householdId}`).expect(401);
     await request(api).post(`/api/pass/${id}/revoke`).expect(403);
     const agent = request.agent(api);
-    await agent.post("/api/auth/demo").send({ identity_id: "demo-1" }).expect(200);
+    await agent.post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200);
     await agent.post("/api/pass").send({ household_id: householdId, pin: "2468", tier: "desk_verified" }).expect(403);
     const reception = await desk("reception");
     await reception.post("/api/pass").send({ household_id: householdId, pin: "2468", tier: "desk_verified" }).expect(201);
@@ -197,11 +197,11 @@ describe("authorization and integrations", () => {
     expect(stale.refreshed_at).toBe(purchased.refreshed_at);
   });
   it("rejects cross-origin mutations", async () => {
-    await request(api).post("/api/auth/demo").set("Origin", "https://untrusted.example").send({ identity_id: "demo-1" }).expect(403);
+    await request(api).post("/api/auth/demo").set("Origin", "https://untrusted.example").send({ identity_id: "id_priya" }).expect(403);
   });
   it("exchanges one-time simulated OIDC codes and rejects off-site redirects", async () => {
     const agent = request.agent(api);
-    await agent.post("/api/auth/demo").send({ identity_id: "demo-1" });
+    await agent.post("/api/auth/demo").send({ identity_id: "id_priya" });
     await agent.get("/oidc/authorize?response_type=code&redirect_uri=https://evil.example").expect(400);
     const redirectUri = "http://localhost:4002/oidc/callback";
     const authorization = await agent.get(`/oidc/authorize?response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&state=demo`).expect(302);

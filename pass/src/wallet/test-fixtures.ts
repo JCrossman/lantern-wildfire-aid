@@ -2,6 +2,7 @@
 // for a made-up pass type. Nothing here is, or imitates, a real credential, and passing a test with them is NOT a device
 // install: only a pass signed with the operator's real Lantern certificate and added on a phone is.
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,7 +54,7 @@ export function makeFixtures(): Fixtures {
       type: "service_account",
       client_email: "lantern-fixture@lantern-fixture.iam.gserviceaccount.com",
       private_key: otherKeyPem,
-      private_key_id: "0123456789abcdef0123456789abcdef01234567",
+      private_key_id: randomBytes(20).toString("hex"),
     }),
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };

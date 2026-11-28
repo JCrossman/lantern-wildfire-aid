@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import express from "express";
@@ -56,6 +57,9 @@ afterEach(() => {
   expect(JSON.stringify(logs)).not.toMatch(/LP1\.|Amira|ABCD-2345|PRIVATE KEY|CERTIFICATE/);
   vi.restoreAllMocks();
 });
+
+// A freshly generated fake device token; no real device value is ever used.
+const pushToken = randomBytes(32).toString("hex");
 
 const deps = (extra: Partial<WalletDeps> = {}): WalletDeps => ({
   baseUrl,
@@ -254,13 +258,13 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     const pass = await download(app);
     const registrations = `/api/wallet/apple/v1/devices/dev123/registrations/${pass.passTypeIdentifier}`;
 
-    expect((await request(app).post(`${registrations}/hh_known`).send({ pushToken: "abcdef0123456789" })).status).toBe(401);
-    expect((await request(app).post(`${registrations}/hh_known`).set(auth("x".repeat(43))).send({ pushToken: "abcdef0123456789" })).status).toBe(401);
-    expect((await request(app).post(`${registrations}/hh_other`).set(auth(pass.authenticationToken)).send({ pushToken: "abcdef0123456789" })).status).toBe(401);
-    expect((await request(app).post(`${registrations}/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken: "abcdef0123456789" })).status).toBe(201);
-    expect((await request(app).post(`${registrations}/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken: "abcdef0123456789" })).status).toBe(200);
+    expect((await request(app).post(`${registrations}/hh_known`).send({ pushToken })).status).toBe(401);
+    expect((await request(app).post(`${registrations}/hh_known`).set(auth("x".repeat(43))).send({ pushToken })).status).toBe(401);
+    expect((await request(app).post(`${registrations}/hh_other`).set(auth(pass.authenticationToken)).send({ pushToken })).status).toBe(401);
+    expect((await request(app).post(`${registrations}/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken })).status).toBe(201);
+    expect((await request(app).post(`${registrations}/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken })).status).toBe(200);
     expect((await request(app).post(`${registrations}/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken: "not hex!" })).status).toBe(400);
-    expect((await request(app).post(`/api/wallet/apple/v1/devices/dev123/registrations/pass.someone.else/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken: "abcdef0123456789" })).status).toBe(404);
+    expect((await request(app).post(`/api/wallet/apple/v1/devices/dev123/registrations/pass.someone.else/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken })).status).toBe(404);
 
     // The pass's own "updated" tag moves only when a charge refreshes it.
     const first = await request(app).get(registrations);
@@ -273,7 +277,7 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     const refreshed = await request(app).post("/api/wallet/refresh").set("x-lantern-service-secret", secret).send({ household_id: "hh_known" });
     expect(refreshed.status).toBe(200);
     expect(refreshed.body).toEqual({ apple: { devices: 1, pushed: 1 }, google: "skipped" });
-    expect(push).toHaveBeenCalledWith("abcdef0123456789");
+    expect(push).toHaveBeenCalledWith(pushToken);
 
     const changed = await request(app).get(`${registrations}?passesUpdatedSince=${first.body.lastUpdated}`);
     expect(changed.status).toBe(200);
@@ -323,7 +327,7 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     const app = appOf(d);
     const pass = await download(app);
     const registrations = `/api/wallet/apple/v1/devices/dev9/registrations/${pass.passTypeIdentifier}`;
-    await request(app).post(`${registrations}/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken: "abcdef0123456789" });
+    await request(app).post(`${registrations}/hh_known`).set(auth(pass.authenticationToken)).send({ pushToken });
     const refreshed = await request(app).post("/api/wallet/refresh").set("x-lantern-service-secret", secret).send({ household_id: "hh_known" });
     expect(refreshed.body.apple).toEqual({ devices: 1, pushed: 0 });
     expect((await request(app).get(registrations)).status).toBe(204);

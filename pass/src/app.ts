@@ -41,6 +41,17 @@ export function createApp(options: Options) {
   const fetcher = options.fetcher ?? fetch;
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
+  if (process.env.NODE_ENV === "production" && process.env.PASS_URL) {
+    const canonicalHost = new URL(process.env.PASS_URL).host;
+    app.use((req, res, next) => {
+      const healthCheck = req.method === "GET" && ["/healthz", "/api/wallet/availability"].includes(req.path);
+      if (!healthCheck && req.get("host") !== canonicalHost) {
+        res.status(421).set("Cache-Control", "no-store").json({ error: "Use the main Lantern Pass address." });
+        return;
+      }
+      next();
+    });
+  }
   app.use(express.json({ limit: "16kb" }));
   app.use(express.urlencoded({ extended: false, limit: "16kb" }));
   app.use((req, res, next) => {

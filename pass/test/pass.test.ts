@@ -34,6 +34,35 @@ async function desk(role: Role) {
   return agent;
 }
 
+describe("production canonical host", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it("blocks revision-host requests before all routes and body parsing, ignoring forwarded host", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PASS_URL", "https://pass.example");
+    const guarded = createApp({ store, serviceSecret: secret, fetcher: unavailable }).app;
+    const before = structuredClone(store.state);
+    for (const path of ["/api/auth/demo", "/api/internal/verify-pin", "/api/wallet/apple/v1/devices/device/registrations/type/serial", "/api/wallet/install/exchange", "/api/admin/reset"]) {
+      await request(guarded).post(path).set("Host", "candidate.example").set("X-Forwarded-Host", "pass.example")
+        .set("x-lantern-service-secret", secret).set("Content-Type", "application/json").send("{").expect(421);
+    }
+    await request(guarded).get("/api/config").set("Host", "candidate.example").expect(421);
+    for (const path of ["/healthz", "/api/wallet/availability"]) {
+      await request(guarded).get(path).set("Host", "localhost:4002").expect(200);
+      await request(guarded).head(path).set("Host", "localhost:4002").expect(421);
+      await request(guarded).post(path).set("Host", "localhost:4002").expect(421);
+    }
+    expect(store.state).toEqual(before);
+    await request(guarded).post("/api/auth/demo").set("Host", "pass.example").set("X-Forwarded-Host", "candidate.example")
+      .send({ identity_id: "id_priya" }).expect(200);
+  });
+  it.each([["development", "https://pass.example"], ["production", ""]])("keeps local access when NODE_ENV=%s and PASS_URL=%s", async (environment, passUrl) => {
+    vi.stubEnv("NODE_ENV", environment);
+    vi.stubEnv("PASS_URL", passUrl);
+    const local = createApp({ store, fetcher: unavailable }).app;
+    await request(local).get("/api/config").set("Host", "localhost:4002").expect(200);
+  });
+});
+
 describe("role-scoped scans", () => {
   const fields: Record<Role, string[]> = {
     reception: ["size", "accessibility", "lodging"],

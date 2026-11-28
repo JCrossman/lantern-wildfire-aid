@@ -42,6 +42,8 @@ Set environment variables outside version control; never commit `.env` files, ke
 
 Session cookies are HTTP-only, same-site and expire after 12 hours. Cross-origin browser writes are rejected. Simulated sign-in is intentionally a public role/identity chooser, **not production authentication**. Never load real personal information.
 
+With `NODE_ENV=production` and `PASS_URL` configured, requests must use that URL's exact `Host` header; other hosts receive HTTP 421 before any route or body parsing. `X-Forwarded-Host` cannot bypass this guard. Only `GET /healthz` and `GET /api/wallet/availability` allow alternate hosts, so a zero-traffic revision can be checked without exposing its write routes through its revision hostname.
+
 The state file is atomically replaced with private permissions. It stores salted scrypt PIN hashes, opaque passes, lockout state, claims and activity, not clear-text PINs. Three failed attempts lock all PIN entry paths for that household for 10 minutes. Issuing a replacement pass revokes every previous code without clearing already-recorded claims.
 
 Use **one process / one replica** for this JSON-backed hackathon service. A mounted durable volume is required to survive container replacement; without one, redeployment resets the demonstration. Sessions and OIDC codes are in memory. This is not a production distributed datastore.

@@ -1,14 +1,15 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  GoabAppHeader, GoabButton, GoabFormItem,
-  GoabTextArea, GoabWorkspaceLayout,
+  GoabAppHeader, GoabButton, GoabWorkspaceLayout,
 } from "@abgov/react-components";
 import "@abgov/web-components";
 import "@abgov/web-components/index.css";
 import "./style.css";
 import type { AidRecord, AidType, Match } from "../server/model";
 import type { Store } from "../server/store";
+import { redact } from "../server/privacy";
+import { followUpCopy, nextMissingField, type MissingField } from "./conversation";
 
 type Config = { ai_mode: "azure" | "rules"; pass_url: string; pay_url: string };
 type BoardData = ReturnType<Store["board"]>;
@@ -97,30 +98,51 @@ type SpeechWindow = Window & { SpeechRecognition?: new () => SpeechInstance; web
 
 function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
   const w = words[lang];
-  const [step, setStep] = useState<"start" | "question" | "review" | "result">("start");
   const [text, setText] = useState("");
   const [record, setRecord] = useState<Intake>();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [messages, setMessages] = useState<{ id: number; role: "you" | "automated"; text?: string; field?: MissingField; kind?: "ready" | "confirmed" | "edited" }[]>([]);
   const [listening, setListening] = useState(false);
   const speech = useRef<SpeechInstance | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (step !== "start") { heading.current?.focus(); window.scrollTo(0, 0); } }, [step]);
+  const end = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const missing = record ? nextMissingField(record) : null;
+  useEffect(() => { if (messages.length) end.current?.scrollIntoView({ block: "nearest" }); }, [messages.length]);
   useEffect(() => () => speech.current?.stop(), []);
-  async function review() {
+  async function send(reply = text) {
+    if (!reply.trim() || busy) return;
     setBusy(true); setError("");
     try {
-      const result = await api<Intake>(record ? `/api/intake/${record.id}/correct` : "/api/intake", { text, lang, channel: "web" }, token);
+      const combined = record && !editing ? `${record.redacted_text}\n${reply.trim()}` : reply.trim();
+      if (combined.length > 6000) throw new Error(lang === "fr" ? "Raccourcissez votre message à 6 000 caractères." : "Please keep the complete message under 6,000 characters.");
+      const result = await api<Intake>(record ? `/api/intake/${record.id}/correct` : "/api/intake", { text: combined, lang, channel: "web" }, token);
       setRecord(result); if (result.intake_token) setToken(result.intake_token);
-      setText(result.redacted_text); setStep("review");
+      const next = nextMissingField(result);
+      setMessages(previous => [...previous,
+        { id: previous.length, role: "you", text: redact(reply).text, ...(editing ? { kind: "edited" as const } : {}) },
+        { id: previous.length + 1, role: "automated", ...(next ? { field: next } : { kind: "ready" as const }) },
+      ]);
+      setText(""); setEditing(false);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
   async function confirm() {
     if (!record) return;
     setBusy(true); setError("");
-    try { await api(`/api/intake/${record.id}/confirm`, {}, token); setStep("result"); }
+    try {
+      await api(`/api/intake/${record.id}/confirm`, {}, token);
+      setConfirmed(true);
+      setMessages(previous => [...previous, { id: previous.length, role: "automated", kind: "confirmed" }]);
+    }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  function edit() {
+    if (!record) return;
+    setEditing(true); setText(record.redacted_text); setError("");
+    requestAnimationFrame(() => composer.current?.focus());
   }
   function voice() {
     if (listening) { speech.current?.stop(); return; }
@@ -134,47 +156,43 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
     recognizer.onend = () => setListening(false);
     setListening(true); recognizer.start();
   }
-  return <main id="main" className="public-main">
-    {step !== "start" && step !== "result" && <div className="form-progress">{lang === "fr" ? "Votre demande" : "Your request"} <span>{step === "question" ? "1" : "2"} / 2</span></div>}
-    <h1 ref={heading} tabIndex={-1}>{step === "start" ? w.title : step === "question" ? w.question : step === "review" ? w.reviewTitle : w.result}</h1>
-    {error && <div className="error-box" role="alert">{error}</div>}
-    {(config?.ai_mode === "rules" || record?.parser_mode === "rules") && step !== "start" && <Callout type="information" emphasis="low" heading={w.rules}>{w.rulesBody}</Callout>}
-    {step === "start" && <>
-      <p className="lead">{w.lead}</p>
-      <div className="start-action"><GoabButton onClick={() => setStep("question")}>{w.start}</GoabButton><span>{lang === "fr" ? "Environ 2 minutes. Vous pouvez arrêter à tout moment." : "About 2 minutes. You can stop at any time."}</span></div>
-      <section className="explanation"><h2>{w.intro}</h2><p>{w.introBody}</p><h2>{w.consent}</h2><p>{w.consentBody}</p></section>
-      <Callout type="information" heading={w.privacy}>{w.privacyBody}</Callout>
+  return <main id="main" className="public-main conversation-main">
+    <h1>{lang === "fr" ? "Parlons de ce qu'il vous faut." : "Let's find your next step."}</h1>
+    <p className="conversation-intro">{lang === "fr" ? "Un message à la fois. Réponses automatisées, pas une personne." : "One message at a time. Automated replies, not a person."}</p>
+    <p className="privacy-note">{lang === "fr" ? "Détails fictifs seulement. Évitez les noms complets, téléphones et adresses." : "Fictional details only. Leave out full names, phone numbers and addresses."}</p>
+    {(config?.ai_mode === "rules" || record?.parser_mode === "rules") && <p className="mode-note">{w.rules}</p>}
+    <div className="conversation-log" role="log" aria-label={lang === "fr" ? "Votre conversation" : "Your conversation"} aria-live="polite" aria-relevant="additions text">
+      <div className="message automated"><span className="message-author">Lantern · {lang === "fr" ? "automatisé" : "automated"}</span><p>{lang === "fr" ? "Bonjour. Dites-moi ce dont vous avez besoin, ou ce que vous pouvez offrir. Vous pouvez écrire comme dans un texto." : "Hi. Tell me what you need, or what you can offer. Write it just like a text message."}</p></div>
+      {messages.map(message => <div className={`message ${message.role === "you" ? "outgoing" : "automated"}`} key={message.id}>
+        <span className="message-author">{message.role === "you" ? lang === "fr" ? "Vous" : "You" : `Lantern · ${lang === "fr" ? "automatisé" : "automated"}`}{message.kind === "edited" ? lang === "fr" ? " · détails corrigés" : " · corrected details" : ""}</span>
+        <p>{message.text ?? (message.field ? followUpCopy[lang][message.field].question : message.kind === "confirmed" ? lang === "fr" ? "C'est noté. Votre demande est dans la liste du coordonnateur. Vous pouvez arrêter ici. Aucune réservation n'est faite." : "You're all set for now. Your request is on the coordinator's board. You can stop here. No booking has been made." : lang === "fr" ? "J'ai les détails essentiels. Vérifiez ce résumé avant de confirmer." : "I have the key details. Check this short summary before you confirm.")}</p>
+      </div>)}
+      {busy && <p className="reply-status">{lang === "fr" ? "Lantern vérifie les détails…" : "Lantern is checking the details…"}</p>}
+    </div>
+    {record && !missing && !editing && !confirmed && <section className="chat-confirmation" aria-labelledby="confirmation-title">
+      <h2 id="confirmation-title">{lang === "fr" ? "Est-ce exact ?" : "Does this look right?"}</h2>
+      <p className="confirmation-service"><strong>{record.aid_types.map(a => aidName(a, lang)).join(" · ")}</strong><br />{region(record.region_to ?? record.region_from, lang)} · {record.quantity.people} {lang === "fr" ? "personne(s)" : record.quantity.people === 1 ? "person" : "people"} · {record.quantity.pets} {lang === "fr" ? "animal/animaux" : record.quantity.pets === 1 ? "pet" : "pets"}</p>
+      <p className="confirmation-access">{record.accessibility.length ? record.accessibility.map(a => ({ ground_floor: lang === "fr" ? "Sans escalier" : "Step-free access", walker: lang === "fr" ? "Déambulateur" : "Walker", ramp: lang === "fr" ? "Rampe" : "Ramp", wheelchair: lang === "fr" ? "Fauteuil roulant" : "Wheelchair" }[a] ?? a)).join(" · ") : lang === "fr" ? "Aucun besoin d'accès indiqué" : "No access needs stated"}{record.time_window ? ` · ${record.time_window}` : ""}</p>
+      {record.needs_human_review && <p className="human-check-note"><strong>{w.safety}</strong> {w.safetyBody}</p>}
+      <p className="muted">{lang === "fr" ? "Rien n'est envoyé au tableau avant votre confirmation." : "Nothing goes on the board until you confirm."}</p>
+      <div className="button-row"><GoabButton onClick={confirm} disabled={busy}>{busy ? w.working : lang === "fr" ? "Confirmer la demande" : "Confirm request"}</GoabButton><GoabButton type="tertiary" onClick={edit} disabled={busy}>{lang === "fr" ? "Modifier les détails" : "Edit details"}</GoabButton></div>
+    </section>}
+    {error && <div className="error-box" role="alert">{error} {lang === "fr" ? "Votre brouillon est conservé." : "Your draft is still here."}</div>}
+    {!confirmed && <>
+      {!record && <div className="quick-replies" aria-label={lang === "fr" ? "Exemples fictifs" : "Fictional examples"}>
+        <button disabled={busy} onClick={() => setText(lang === "fr" ? "Je cherche une chambre pour deux personnes et un chien ce soir. Il faut un accès sans escalier." : "I need a room tonight for 2 people and 1 dog. My mother uses a walker.")}>{lang === "fr" ? "Essayer un exemple fictif" : "Try a fictional example"}</button>
+      </div>}
+      {missing && !editing && <div className="quick-replies" aria-label={lang === "fr" ? "Réponses rapides" : "Quick replies"}>{followUpCopy[lang][missing].replies.map(reply => <button key={reply} disabled={busy} onClick={() => send(reply)}>{reply}</button>)}<button disabled={busy} onClick={edit}>{lang === "fr" ? "Corriger les détails" : "Correct earlier details"}</button></div>}
+      {(missing || !record || editing) && <form className="message-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+        <label htmlFor="message-input">{editing ? lang === "fr" ? "Corrigez les détails, puis envoyez" : "Correct the details, then send" : lang === "fr" ? "Votre message" : "Your message"}</label>
+        <div className="composer-input-row"><textarea id="message-input" ref={composer} value={text} rows={editing ? 5 : 2} maxLength={6000} placeholder={lang === "fr" ? "Écrivez votre message…" : "Type your message…"} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} /><button className="send-message" type="submit" disabled={busy || text.trim().length < 1}>{busy ? lang === "fr" ? "Envoi…" : "Sending…" : lang === "fr" ? "Envoyer" : "Send"}</button></div>
+        <div className="composer-options"><span>{lang === "fr" ? "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne" : "Enter to send · Shift+Enter for a new line"}</span><button type="button" className="text-button" onClick={voice} disabled={busy}>{listening ? w.listening : lang === "fr" ? "Dicter" : "Use voice"}</button></div>
+        {editing && <button className="text-button" type="button" onClick={() => { setEditing(false); setText(""); }}>{lang === "fr" ? "Annuler la modification" : "Cancel editing"}</button>}
+        <details><summary>{lang === "fr" ? "Confidentialité de la dictée" : "Voice privacy"}</summary><p>{w.speechNotice}</p></details>
+      </form>}
     </>}
-    {step === "question" && <>
-      <p>{w.help}</p>
-      <GoabFormItem label={w.field} helpText={lang === "fr" ? "Maximum de 6 000 caractères. Détails fictifs seulement." : "Up to 6,000 characters. Fictional details only."}>
-        <GoabTextArea name="message" value={text} rows={7} width="100%" maxWidth="100%" ariaLabel={w.field} maxCount={6000} countBy="character" onChange={e => setText(e.value)} />
-      </GoabFormItem>
-      <div className="secondary-actions"><GoabButton type="tertiary" onClick={() => setText(lang === "fr" ? "Ma mère et moi avons besoin d'une chambre à Edmonton ce soir pour deux personnes et un chien. Elle utilise un déambulateur. Il faut un accès sans escalier." : "My mother and I need a room in Edmonton tonight for 2 people and 1 small dog. She uses a walker, so we need ground-floor access and no stairs.")}>{w.example}</GoabButton><GoabButton type="tertiary" onClick={voice}>{listening ? w.listening : w.microphone}</GoabButton></div>
-      <p className="muted">{w.speechNotice}</p>
-      <div className="button-row"><GoabButton disabled={busy || text.trim().length < 3 || text.length > 6000} onClick={review}>{busy ? w.reviewing : w.review}</GoabButton><GoabButton type="tertiary" onClick={() => setStep("start")}>{w.back}</GoabButton></div>
-    </>}
-    {step === "review" && record && <>
-      <blockquote className="understood-summary" dir={record.lang === "ar" ? "rtl" : undefined}>{record.summary_plain}</blockquote>
-      <dl className="review-list">
-        <div><dt>{lang === "fr" ? "Type de message" : "Message type"}</dt><dd>{record.direction === "need" ? lang === "fr" ? "Demande d'aide" : "Asking for help" : record.direction === "offer" ? lang === "fr" ? "Offre d'aide" : "Offering help" : lang === "fr" ? "Information" : "Information"}</dd></div>
-        <div><dt>{lang === "fr" ? "Soutien" : "Support"}</dt><dd>{record.aid_types.map(a => aidName(a, lang)).join(", ")}</dd></div>
-        <div><dt>{lang === "fr" ? "Lieu" : "Place"}</dt><dd>{region(record.region_to ?? record.region_from, lang)}</dd></div>
-        <div><dt>{lang === "fr" ? "Personnes et animaux" : "People and pets"}</dt><dd>{record.quantity.people} {lang === "fr" ? "personne(s)" : record.quantity.people === 1 ? "person" : "people"} · {record.quantity.pets} {lang === "fr" ? "animal/animaux" : record.quantity.pets === 1 ? "pet" : "pets"}</dd></div>
-        <div><dt>{lang === "fr" ? "Accès" : "Access needs"}</dt><dd>{record.accessibility.length ? record.accessibility.map(a => ({ ground_floor: lang === "fr" ? "Sans escalier" : "Step-free access", walker: lang === "fr" ? "Déambulateur" : "Walker", ramp: lang === "fr" ? "Rampe" : "Ramp", wheelchair: lang === "fr" ? "Fauteuil roulant" : "Wheelchair" }[a] ?? a)).join(", ") : lang === "fr" ? "Aucun besoin indiqué" : "None mentioned"}</dd></div>
-        <div><dt>{lang === "fr" ? "Quand" : "When"}</dt><dd>{record.time_window ?? (record.urgency === "immediate" ? lang === "fr" ? "Dès que possible" : "As soon as possible" : lang === "fr" ? "À préciser" : "Please confirm")}</dd></div>
-      </dl>
-      {record.needs_human_review && <Callout type="important" heading={w.safety}>{w.safetyBody}</Callout>}
-      <p className="muted">{w.consentBody}</p>
-      <div className="button-row"><GoabButton onClick={confirm} disabled={busy}>{busy ? w.working : w.send}</GoabButton><GoabButton type="secondary" onClick={() => setStep("question")}>{w.edit}</GoabButton></div>
-    </>}
-    {step === "result" && <>
-      <p className="lead">{w.resultLead}</p>
-      <Callout type="success" heading={lang === "fr" ? "Demande reçue (simulation)" : "Request received (simulated)"}>{record?.needs_human_review ? w.safetyBody : w.consentBody}</Callout>
-      <h2>{lang === "fr" ? "La prochaine étape" : "What happens next"}</h2><p>{lang === "fr" ? "Un coordonnateur vérifie les offres possibles. Vous pouvez arrêter ici." : "A coordinator checks suitable offers and asks each person to agree. You can stop here."}</p>
-      {config && <a className="primary-link" href={`${config.pass_url}/signin`}>{w.continue}</a>}
-      <p className="muted">{lang === "fr" ? "Le laissez-passer est une démonstration distincte avec des ménages fictifs. Aucun compte n'est créé à partir de votre message." : "The pass is a separate demonstration with fictional households. This message does not create a pass account."}</p>
-    </>}
+    {confirmed && <div className="conversation-next"><p>{record?.needs_human_review ? w.safetyBody : w.consentBody}</p>{config && <a href={`${config.pass_url}/signin`}>{w.continue}</a>}<p className="muted">{lang === "fr" ? "Le laissez-passer est une démo distincte avec des ménages fictifs." : "The pass is a separate demo with fictional households; no pass account was created."}</p></div>}
+    <div ref={end} />
   </main>;
 }
 

@@ -12,7 +12,7 @@ npm run build --prefix app
 npm start --prefix app
 ```
 
-Open `http://localhost:4001/` for the English/French public intake and `/board` for the simulated coordinator workspace. The coordinator login deliberately grants an open **demo** role; it is not production identity verification. Only fictional data belongs here. The same Express server serves the UI and API.
+Open `http://localhost:4001/` for the English/French conversational intake and `/board` for the simulated coordinator workspace. Resident intake is a message transcript with clearly labelled automated replies, a composer, relevant missing-fact questions, quick replies and an editable confirmation. It is not a general chatbot. Enter sends; Shift+Enter adds a line; errors preserve the draft. The coordinator login deliberately grants an open **demo** role; it is not production identity verification. Only fictional data belongs here. The same Express server serves the UI and API.
 
 `npm test --prefix app` runs the privacy, parser, dedupe, matching, auth and consent tests. `npm run dev:ui --prefix app` starts Vite with an API proxy to port 4001; run `npm run dev --prefix app` alongside it.
 

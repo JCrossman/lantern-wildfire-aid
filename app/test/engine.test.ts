@@ -44,13 +44,14 @@ describe("local privacy and safety boundary", () => {
   });
   it("keeps locally detected access needs, capacity and region when AI omits them", async () => {
     const text = "I need a room tonight for 2 people and 1 dog. My mother uses a walker.";
-    const aiOmits = { ...parseRules(text), accessibility: [], quantity: { people: 1, pets: 0 }, region_from: null, region_to: null };
+    const aiOmits = { ...parseRules(text), aid_types: ["accommodation", "animal_care", "mobility_disability_support"], accessibility: [], quantity: { people: 1, pets: 0 }, region_from: null, region_to: null };
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(aiOmits) } }] }), { status: 200 }));
     const result = await parseIntake(`${text}\nIn Edmonton`, "en", { endpoint: "https://example.openai.azure.com", key: "test", deployment: "test" });
     expect(result.mode).toBe("azure");
     expect(result.parsed.accessibility).toContain("walker");
     expect(result.parsed.quantity).toEqual({ people: 2, pets: 1 });
     expect(result.parsed.region_to).toBe("edmonton");
+    expect(result.parsed.aid_types).toEqual(["accommodation"]);
   });
   it("falls back visibly when Azure fails", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Unavailable", { status: 503 }));

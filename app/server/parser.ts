@@ -44,6 +44,16 @@ export function detectLanguage(text: string): Language {
   return "en";
 }
 
+function pruneConstraintAids(aids: AidType[], text: string): AidType[] {
+  const kept = aids.filter(aid => {
+    if (aid === "animal_care" && aids.includes("accommodation") && !/board|pet.?care|animal.?care/i.test(text)) return false;
+    if (aid === "mobility_disability_support" && aids.some(a => ["accommodation", "transportation", "accessible_transport"].includes(a)) && !/need.{0,10}(?:a |new )?(?:walker|wheelchair)|spare walker/i.test(text)) return false;
+    if (aid === "transportation" && aids.includes("accessible_transport")) return false;
+    return true;
+  });
+  return kept.length ? kept : aids;
+}
+
 export function parseRules(redactedText: string, lang = detectLanguage(redactedText)): Parsed {
   const text = redactedText;
   const need = /need|looking for|seeking|besoin|cherche|necesit|kailangan|ਚਾਹੀਦ|أحتاج|نحتاج/i.test(text);
@@ -52,12 +62,7 @@ export function parseRules(redactedText: string, lang = detectLanguage(redactedT
   const aids = rules.filter(([, pattern]) => pattern.test(text)).map(([aid]) => aid);
   if (!aids.length) aids.push("other");
   // Mentioning a pet or walker in a room request describes capacity, not a second service.
-  const aid_types = aids.filter(aid => {
-    if (aid === "animal_care" && aids.includes("accommodation") && !/board|pet.?care|animal.?care/i.test(text)) return false;
-    if (aid === "mobility_disability_support" && aids.some(a => ["accommodation", "transportation", "accessible_transport"].includes(a)) && !/need.{0,10}(?:a |new )?(?:walker|wheelchair)|spare walker/i.test(text)) return false;
-    if (aid === "transportation" && aids.includes("accessible_transport")) return false;
-    return true;
-  });
+  const aid_types = pruneConstraintAids(aids, text);
   const foundRegions = regions.flatMap(region => {
     const index = text.toLowerCase().indexOf(region);
     return index < 0 ? [] : [{ id: region.replaceAll(" ", "_"), index }];
@@ -131,6 +136,8 @@ export async function parseIntake(raw: string, lang: Language | undefined, ai: A
     if (fallback.safety_flag !== "none") parsed.safety_flag = fallback.safety_flag;
     parsed.needs_human_review ||= parsed.safety_flag !== "none" || parsed.confidence < 0.7;
     if (!parsed.aid_types.includes(parsed.aid_type)) parsed.aid_types.unshift(parsed.aid_type);
+    parsed.aid_types = pruneConstraintAids(parsed.aid_types, redacted.text);
+    if (!parsed.aid_types.includes(parsed.aid_type)) parsed.aid_type = parsed.aid_types[0];
     return { parsed, redacted, mode: "azure" as const };
   } catch (error) {
     console.warn("Azure parsing unavailable; using local rules.", error instanceof Error ? error.name : "Unknown error");

@@ -134,14 +134,14 @@ function WalletInstallQr({ householdId }: { householdId: string }) {
   return <section className="install-panel no-print" aria-labelledby="install-qr-title">
     <h3 id="install-qr-title">{t("Add on your iPhone", "Ajouter sur votre iPhone")}</h3>
     <p className="small">{t("Using a computer? Show a separate installation QR, then scan it with your iPhone Camera. No second sign-in or PIN is needed.", "Sur ordinateur? Affichez un QR d'installation, puis scannez-le avec l'appareil photo de votre iPhone. Aucune autre connexion ni aucun NIP requis.")}</p>
-    <GoabButton type="secondary" disabled={busy} onClick={generate}>{busy ? t("Creating installation QR...", "Création du QR...") : transfer ? t("Create a new installation QR", "Créer un nouveau QR d'installation") : t("Show QR to add to Apple Wallet", "Afficher le QR pour Apple Wallet")}</GoabButton>
+    <GoabButton type="secondary" disabled={busy} onClick={generate}>{busy ? t("Creating QR...", "Création du QR...") : transfer ? t("New installation QR", "Nouveau QR") : t("Show installation QR", "Afficher le QR")}</GoabButton>
     <ErrorNotice message={error} />
     {transfer && !expired && <div className="install-qr">
       <h3>{t("Scan to add to Apple Wallet", "Scanner pour ajouter à Apple Wallet")}</h3>
       <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(transfer.qr_svg)}`} alt={t("Temporary QR to add this pass to Apple Wallet on your iPhone.", "QR temporaire pour ajouter ce laissez-passer à Apple Wallet sur votre iPhone.")} />
       <p>{t("Scan with Camera, open the link, then tap Add in Apple's preview.", "Scannez avec l'appareil photo, ouvrez le lien, puis touchez Ajouter dans l'aperçu Apple.")}</p>
       <p className="small">{t("Keep this QR private: anyone with it can add your pass. It expires at", "Gardez ce QR privé : toute personne qui le possède peut ajouter votre laissez-passer. Il expire à")} <time dateTime={transfer.expires_at}>{new Date(transfer.expires_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time>. {t("It is not for checkout.", "Il ne sert pas à la caisse.")}</p>
-      <GoabButton type="tertiary" onClick={() => setTransfer(null)}>{t("Hide installation QR", "Masquer le QR d'installation")}</GoabButton>
+      <GoabButton type="tertiary" onClick={() => setTransfer(null)}>{t("Hide QR", "Masquer le QR")}</GoabButton>
     </div>}
     {expired && <p role="status">{t("This installation QR expired. Create a new one. Your checkout QR still works.", "Ce QR d'installation a expiré. Créez-en un nouveau. Votre QR de caisse fonctionne toujours.")}</p>}
   </section>;

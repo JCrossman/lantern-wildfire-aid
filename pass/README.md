@@ -82,7 +82,7 @@ When Apple availability is enabled, open `/signin` in iPhone Safari, select the 
 
 ### Scan from a computer to add on iPhone
 
-On the signed-in owner's pass page, choose **Show QR to add to Apple Wallet** under **Add on your iPhone**. Scan that **installation QR** with iPhone Camera, open its link, then confirm **Add** in Apple's pass preview. The phone does not repeat sign-in or enter the PIN. The permanent **Desk and checkout QR** remains an opaque `LP1.` code and does not install Wallet.
+On the signed-in owner's pass page, choose **Show installation QR** under **Add on your iPhone**. Scan that **installation QR** with iPhone Camera, open its link, then confirm **Add** in Apple's pass preview. The phone does not repeat sign-in or enter the PIN. The permanent **Desk and checkout QR** remains an opaque `LP1.` code and does not install Wallet.
 
 Installation authorization lasts five minutes and is bound to the exact active pass. It permits retries during that window, but expiry, revocation or pass replacement invalidates it. Only an owner browser session may create it; a service secret or printed read-only session cannot. Treat the temporary QR as private.
 

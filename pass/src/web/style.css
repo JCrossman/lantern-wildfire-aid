@@ -46,7 +46,7 @@ goa-form-item { display: block; margin-bottom: 24px; }
 .qr-panel img { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 8px; }
 .qr-panel .small { margin-bottom: 0; }
 .short-code { font-size: 28px; font-weight: 700; letter-spacing: 2px; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
-.pass-actions { padding: 30px; }
+.pass-actions { padding: 30px; min-width: 0; }
 .pass-actions h2 { font-size: 26px; }
 .pass-actions .small { margin-top: 20px; }
 .button-stack { gap: 12px; }
@@ -116,7 +116,7 @@ video { display: block; width: min(100%, 480px); max-height: 360px; background: 
   .public-page { padding: 32px 20px 48px; }
   .page-title { display: block; }
   .page-title goa-badge { display: inline-block; margin-top: 8px; }
-  .pass-strip { grid-template-columns: 1fr; }
+  .pass-strip { grid-template-columns: minmax(0, 1fr); }
   .pass-actions { padding: 24px 20px; }
   .qr-panel { padding: 20px; }
   .support-row { flex-direction: column; gap: 16px; }

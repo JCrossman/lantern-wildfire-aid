@@ -1,0 +1,428 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { WorkspaceShell } from "@lantern/ui-kit";
+import {
+  GoabBadge, GoabButton, GoabCallout, GoabDropdown, GoabDropdownItem, GoabFormItem, GoabInput,
+  GoabWorkSideMenu, GoabWorkSideMenuItem,
+} from "@abgov/react-components";
+import { api, ApiError, categoryLabel, fmt, newKey, time } from "../lib";
+import { Scanner } from "../Scanner";
+import { Keypad } from "../Keypad";
+
+type Me = { merchant_id: string; name: string; store: string; category: string; status: string; cashier: string; cap_cents: number };
+type Ctx = { redemption_context_id: string; first_name: string; verified: true; category: string; available_cents: number; tier: string };
+type Decline = { declined?: true; status?: "declined"; reason: string; message: string; say: string; next: string; available_cents?: number; attempts_remaining?: number; cap_cents?: number };
+type Captured = { status: "captured"; redemption_id: string; covered_cents: number; remaining_cents: number; pay_other_cents: number; receipt_no: string; void_deadline: string; at: string };
+type Tx = { redemption_id: string; status: string; amount_cents: number; requested_cents?: number; decline_reason?: string; cashier?: string; at: string; receipt_no?: string; pass_ref: string; can_void: boolean };
+
+const ROUTES = [
+  { path: "/", label: "Scan a pass", icon: "qr-code" },
+  { path: "/payable", label: "Payable to you (simulated)", icon: "cash" },
+  { path: "/transactions", label: "Transactions", icon: "list" },
+];
+
+function useRoute(): [string, (p: string) => void] {
+  const [path, setPath] = useState(location.pathname);
+  useEffect(() => {
+    const h = () => setPath(location.pathname);
+    window.addEventListener("popstate", h);
+    return () => window.removeEventListener("popstate", h);
+  }, []);
+  const go = useCallback((p: string) => {
+    const clean = new URL(p, location.origin).pathname;
+    if (clean !== location.pathname) history.pushState(null, "", clean);
+    setPath(clean);
+    document.getElementById("lantern-main")?.focus();
+  }, []);
+  return [path, go];
+}
+
+export function MerchantApp() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [path, go] = useRoute();
+  const loadMe = useCallback(() => api<Me>("/api/merchant/me").then(setMe, () => setMe(null)), []);
+  useEffect(() => { loadMe(); }, [loadMe]);
+
+  const signOut = async () => {
+    await api("/api/merchant/logout", { body: {} }).catch(() => {});
+    setMe(null);
+    go("/");
+  };
+
+  const sideMenu = me ? (
+    <GoabWorkSideMenu
+      heading="Lantern Pay"
+      url="/"
+      userName={me.cashier}
+      userSecondaryText={`${me.name}, ${me.store}`}
+      onNavigate={(p) => (p.endsWith("/signout") ? signOut() : go(p))}
+      primaryContent={<>{ROUTES.map((r) => <GoabWorkSideMenuItem key={r.path} label={r.label} url={r.path} icon={r.icon} current={path === r.path} />)}</>}
+      accountContent={<GoabWorkSideMenuItem label="Sign out" icon="log-out" url="/signout" />}
+    />
+  ) : undefined;
+
+  let body;
+  if (me === undefined) body = <p>Loading…</p>;
+  else if (me === null) body = <Login onDone={loadMe} />;
+  else if (path === "/payable") body = <Payable />;
+  else if (path === "/transactions") body = <Transactions />;
+  else if (path === "/signout") { signOut(); body = <p>Signing out…</p>; }
+  else body = <Checkout me={me} />;
+
+  return (
+    <WorkspaceShell serviceName="Lantern Pay for merchants" homeUrl="/" sideMenu={sideMenu}>
+      <div className="lp-max">
+        {body}
+        {me && (
+          <nav className="lp-section lp-row" aria-label="Merchant pages">
+            {ROUTES.filter((r) => r.path !== path).map((r) => (
+              <a key={r.path} href={r.path} onClick={(e) => { e.preventDefault(); go(r.path); }}>{r.label}</a>
+            ))}
+            <a href="/" onClick={(e) => { e.preventDefault(); signOut(); }}>Sign out</a>
+          </nav>
+        )}
+      </div>
+    </WorkspaceShell>
+  );
+}
+
+function Login({ onDone }: { onDone: () => void }) {
+  const [merchants, setMerchants] = useState<{ merchant_id: string; name: string; store: string; category: string }[]>([]);
+  const [merchant, setMerchant] = useState("");
+  const [cashier, setCashier] = useState("");
+  const [passcode, setPasscode] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<{ merchants: typeof merchants }>("/api/merchant/merchants").then((d) => {
+      setMerchants(d.merchants);
+      setMerchant((m) => m || d.merchants.find((x) => x.category === "groceries")?.merchant_id || d.merchants[0]?.merchant_id || "");
+    }, () => setErr("We couldn't load the store list. Please refresh the page."));
+  }, []);
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!merchant || !cashier.trim() || !passcode) return setErr("Choose your store and enter your name and the passcode.");
+    setBusy(true);
+    setErr("");
+    try {
+      await api("/api/merchant/login", { body: { merchant_id: merchant, cashier: cashier.trim(), passcode } });
+      onDone();
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={submit} className="lp-stack" noValidate>
+      <h1>Cashier sign in</h1>
+      <p>Use this at the till to accept a Lantern pass for an evacuee allowance. All amounts are simulated. No real money moves.</p>
+      <GoabFormItem label="Store">
+        <GoabDropdown name="merchant" value={merchant} onChange={(d) => setMerchant(String(d.value ?? ""))} width="100%" testId="merchant-store">
+          {merchants.map((m) => <GoabDropdownItem key={m.merchant_id} value={m.merchant_id} label={`${m.name}, ${m.store} (${categoryLabel[m.category] ?? m.category})`} />)}
+        </GoabDropdown>
+      </GoabFormItem>
+      <GoabFormItem label="Your first name" helpText="Shown on receipts and the store's transaction list.">
+        <GoabInput name="cashier" value={cashier} onChange={(d) => setCashier(d.value)} width="100%" testId="merchant-cashier" autoComplete="given-name" />
+      </GoabFormItem>
+      <GoabFormItem label="Store passcode" helpText="Demo passcode: 2468 (simulated).">
+        <GoabInput name="passcode" type="password" value={passcode} onChange={(d) => setPasscode(d.value)} width="12rem" testId="merchant-passcode" onKeyPress={(d) => d.key === "Enter" && submit()} />
+      </GoabFormItem>
+      {err && <GoabCallout type="important" heading="Can't sign in yet" ariaLive="assertive">{err}</GoabCallout>}
+      <div className="lp-actions">
+        <GoabButton type="primary" onClick={() => submit()} disabled={busy} testId="merchant-signin">Sign in</GoabButton>
+      </div>
+    </form>
+  );
+}
+
+type Step =
+  | { s: "scan"; error?: string }
+  | { s: "declined"; d: Decline; ctx?: Ctx; total?: number }
+  | { s: "ready"; ctx: Ctx }
+  | { s: "total"; ctx: Ctx }
+  | { s: "pin"; ctx: Ctx; total: number; useAvailable: boolean }
+  | { s: "approved"; ctx: Ctx; total: number; r: Captured; voided?: number };
+
+function Checkout({ me }: { me: Me }) {
+  const [step, setStep] = useState<Step>({ s: "scan" });
+  const [manual, setManual] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [digits, setDigits] = useState("");
+  const [pin, setPin] = useState("");
+  const pendingKey = useRef<string | null>(null);
+  const reset = () => { setStep({ s: "scan" }); setManual(""); setDigits(""); setPin(""); pendingKey.current = null; };
+
+  const scan = useCallback(async (code: string) => {
+    if (!code.trim()) return;
+    setBusy(true);
+    try {
+      const r = await api<Ctx | Decline>("/api/merchant/scan", { body: { code: code.trim() } });
+      if ("declined" in r && r.declined) setStep({ s: "declined", d: r });
+      else setStep({ s: "ready", ctx: r as Ctx });
+    } catch (x) {
+      setStep({ s: "scan", error: (x as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  // Keep the available amount live while the cashier has this pass open.
+  const ctxId = "ctx" in step && step.ctx && (step.s === "ready" || step.s === "total") ? step.ctx.redemption_context_id : null;
+  useEffect(() => {
+    if (!ctxId) return;
+    const t = setInterval(async () => {
+      try {
+        const c = await api<Ctx>(`/api/merchant/scan/${encodeURIComponent(ctxId)}`);
+        setStep((st) => ("ctx" in st && st.ctx && st.ctx.redemption_context_id === c.redemption_context_id && (st.s === "ready" || st.s === "total") ? { ...st, ctx: c } : st));
+      } catch (x) {
+        if (x instanceof ApiError && x.status === 404) setStep({ s: "scan", error: "That pass session timed out. Please scan the pass again." });
+      }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [ctxId]);
+
+  const charge = async (ctx: Ctx, total: number, useAvailable: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    pendingKey.current ??= newKey("chg");
+    try {
+      const r = await api<Captured | (Decline & { status: "declined" })>("/api/merchant/charge", {
+        body: { redemption_context_id: ctx.redemption_context_id, total_cents: total, idempotency_key: pendingKey.current, pin, use_available: useAvailable },
+      });
+      pendingKey.current = null;
+      setPin("");
+      if (r.status === "captured") setStep({ s: "approved", ctx, total, r });
+      else setStep({ s: "declined", d: r, ctx, total });
+    } catch (x) {
+      if (x instanceof ApiError) {
+        pendingKey.current = null;
+        setPin("");
+        if (x.status === 404) setStep({ s: "scan", error: "That pass session timed out. Please scan the pass again." });
+        else setStep({ s: "declined", d: { reason: x.code, message: x.message, say: "Sorry, one moment please.", next: "Try again, or take another form of payment." }, ctx, total });
+      } else {
+        setStep({ s: "declined", d: { reason: "network", message: "We couldn't reach Lantern Pay. Nothing was charged yet.", say: "Sorry, the connection dropped. One moment please.", next: "Check the connection, then tap Try again. The same request is reused, so it can't charge twice." }, ctx, total });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const voidSale = async (st: Extract<Step, { s: "approved" }>) => {
+    setBusy(true);
+    try {
+      const v = await api<{ remaining_cents: number }>("/api/merchant/void", { body: { redemption_id: st.r.redemption_id } });
+      setStep({ ...st, voided: v.remaining_cents });
+    } catch (x) {
+      alert((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  switch (step.s) {
+    case "scan":
+      return (
+        <section className="lp-stack" aria-labelledby="scan-h">
+          <h1 id="scan-h">Scan a Lantern pass</h1>
+          <p className="lp-sim">{me.name}, {me.store}. Accepts {categoryLabel[me.category]?.toLowerCase() ?? me.category} allowances.</p>
+          {step.error && <GoabCallout type="important" heading="Please scan again" ariaLive="assertive">{step.error}</GoabCallout>}
+          {me.status === "paused" && <GoabCallout type="important" heading="Your store is paused (simulated)">The program office has paused this store. Passes will be declined until it is resumed.</GoabCallout>}
+          <Scanner onCode={scan} />
+          <form onSubmit={(e) => { e.preventDefault(); scan(manual); }} className="lp-stack">
+            <GoabFormItem label="Or type the code under the QR" helpText="For example ABCD-2345. Letters are not case-sensitive.">
+              <GoabInput name="code" value={manual} onChange={(d) => setManual(d.value)} width="100%" testId="merchant-code" autoCapitalize="characters" onKeyPress={(d) => d.key === "Enter" && scan(String(d.value))} />
+            </GoabFormItem>
+            <div className="lp-actions"><GoabButton type="primary" onClick={() => scan(manual)} disabled={busy || !manual.trim()} testId="merchant-check">Check pass</GoabButton></div>
+          </form>
+        </section>
+      );
+    case "ready":
+      return (
+        <section className="lp-stack" aria-labelledby="ready-h">
+          <h1 id="ready-h">{step.ctx.first_name}</h1>
+          <GoabBadge type="success" content="Verified evacuee (simulated)" icon />
+          <div className="lp-card">
+            <h2>{categoryLabel[step.ctx.category] ?? step.ctx.category} allowance available</h2>
+            <p className="lp-big" data-testid="merchant-available" aria-live="polite">{fmt(step.ctx.available_cents)}</p>
+            <p className="lp-help">Updates live. Up to {fmt(me.cap_cents)} per sale.</p>
+          </div>
+          <div className="lp-actions">
+            <GoabButton type="primary" onClick={() => { setDigits(""); setStep({ s: "total", ctx: step.ctx }); }} disabled={step.ctx.available_cents <= 0} testId="merchant-enter-total">Enter the total</GoabButton>
+            <GoabButton type="tertiary" onClick={reset}>Cancel</GoabButton>
+          </div>
+        </section>
+      );
+    case "total": {
+      const total = Number(digits || "0");
+      return (
+        <section className="lp-stack" aria-labelledby="total-h">
+          <h1 id="total-h">Enter the total</h1>
+          <p>Enter the eligible {categoryLabel[step.ctx.category]?.toLowerCase()} total from your till.</p>
+          <p className="lp-help">Available for {step.ctx.first_name}: <strong className="lp-money" data-testid="merchant-available">{fmt(step.ctx.available_cents)}</strong></p>
+          <output className="lp-amount" aria-live="polite" aria-label="Total" data-testid="merchant-total">{fmt(total)}</output>
+          <Keypad label="Total keypad" onDigit={(d) => setDigits((x) => (x + d).replace(/^0+/, "").slice(0, 7))} onBack={() => setDigits((x) => x.slice(0, -1))} />
+          <div className="lp-actions">
+            <GoabButton type="primary" disabled={total <= 0} onClick={() => { setPin(""); pendingKey.current = null; setStep({ s: "pin", ctx: step.ctx, total, useAvailable: false }); }} testId="merchant-continue">Continue to PIN</GoabButton>
+            <GoabButton type="tertiary" onClick={reset}>Cancel</GoabButton>
+          </div>
+        </section>
+      );
+    }
+    case "pin": {
+      const covers = step.useAvailable ? Math.min(step.total, step.ctx.available_cents, me.cap_cents) : step.total;
+      return (
+        <section className="lp-stack" aria-labelledby="pin-h">
+          <h1 id="pin-h">Hand the device to {step.ctx.first_name}</h1>
+          <p>
+            {step.ctx.first_name}, enter your 4-digit pass PIN to use <strong className="lp-money">{fmt(covers)}</strong> from your {categoryLabel[step.ctx.category]?.toLowerCase()} allowance
+            {step.useAvailable && step.total > covers ? <> The other <strong className="lp-money">{fmt(step.total - covers)}</strong> is paid another way.</> : "."}
+          </p>
+          <div className="lp-pin" aria-label={`${pin.length} of 4 digits entered`} role="img">
+            {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? "on" : ""} />)}
+          </div>
+          <Keypad label="PIN keypad" onDigit={(d) => setPin((p) => (p + d).slice(0, 6))} onBack={() => setPin((p) => p.slice(0, -1))} />
+          <div className="lp-actions">
+            <GoabButton type="primary" disabled={pin.length < 4 || busy} onClick={() => charge(step.ctx, step.total, step.useAvailable)} testId="merchant-confirm">Confirm</GoabButton>
+            <GoabButton type="tertiary" onClick={reset}>Cancel</GoabButton>
+          </div>
+          <p className="lp-help">The cashier never sees the PIN.</p>
+        </section>
+      );
+    }
+    case "approved":
+      return <Approved st={step} busy={busy} onVoid={() => voidSale(step)} onNext={reset} />;
+    case "declined": {
+      const d = step.d;
+      const canSplit = !!step.ctx && !!step.total && (d.reason === "insufficient" || d.reason === "over_cap") && (d.available_cents ?? 1) > 0;
+      const retryPin = step.ctx && step.total && d.reason === "bad_pin";
+      const retryNet = step.ctx && step.total && d.reason === "network";
+      return (
+        <section className="lp-stack" aria-labelledby="dec-h">
+          <h1 id="dec-h">Not approved</h1>
+          <GoabCallout type="important" heading={d.message} ariaLive="assertive" testId="decline-message">
+            <p><strong>You can say:</strong> “{d.say}”</p>
+            <p><strong>What to do:</strong> {d.next}</p>
+            {d.attempts_remaining !== undefined && <p>{d.attempts_remaining} PIN {d.attempts_remaining === 1 ? "try" : "tries"} left.</p>}
+          </GoabCallout>
+          <div className="lp-actions">
+            {canSplit && step.ctx && step.total && (
+              <GoabButton type="primary" testId="merchant-use-available" onClick={() => { setPin(""); setStep({ s: "pin", ctx: { ...step.ctx!, available_cents: d.available_cents ?? step.ctx!.available_cents }, total: step.total!, useAvailable: true }); }}>
+                Use {fmt(Math.min(d.available_cents ?? step.total, d.cap_cents ?? me.cap_cents, step.total))}, rest paid another way
+              </GoabButton>
+            )}
+            {retryPin && <GoabButton type="primary" onClick={() => { setPin(""); setStep({ s: "pin", ctx: step.ctx!, total: step.total!, useAvailable: false }); }}>Try the PIN again</GoabButton>}
+            {retryNet && <GoabButton type="primary" disabled={busy} onClick={() => charge(step.ctx!, step.total!, false)}>Try again</GoabButton>}
+            <GoabButton type={canSplit || retryPin || retryNet ? "secondary" : "primary"} onClick={reset} testId="merchant-next">Next customer</GoabButton>
+          </div>
+        </section>
+      );
+    }
+  }
+}
+
+function Approved({ st, busy, onVoid, onNext }: { st: Extract<Step, { s: "approved" }>; busy: boolean; onVoid: () => void; onNext: () => void }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const left = Math.max(0, Date.parse(st.r.void_deadline) - now);
+  const mm = Math.floor(left / 60000), ss = String(Math.floor((left % 60000) / 1000)).padStart(2, "0");
+  const cat = categoryLabel[st.ctx.category]?.toLowerCase() ?? st.ctx.category;
+  if (st.voided !== undefined) {
+    return (
+      <section className="lp-stack" aria-labelledby="void-h">
+        <h1 id="void-h">Sale voided (simulated)</h1>
+        <GoabCallout type="information" heading={`${fmt(st.r.covered_cents)} went back to ${st.ctx.first_name}'s allowance`} ariaLive="polite">
+          Receipt {st.r.receipt_no} is cancelled. {fmt(st.voided)} is now available for {cat}.
+        </GoabCallout>
+        <div className="lp-actions"><GoabButton type="primary" onClick={onNext}>Next customer</GoabButton></div>
+      </section>
+    );
+  }
+  return (
+    <section className="lp-stack" aria-labelledby="ok-h">
+      <h1 id="ok-h">Approved (simulated)</h1>
+      <GoabCallout type="success" heading={`${fmt(st.r.covered_cents)} covered by the ${cat} allowance`} ariaLive="polite" testId="merchant-approved">
+        {st.r.pay_other_cents > 0 ? <>Collect <strong>{fmt(st.r.pay_other_cents)}</strong> another way.</> : "Nothing else to collect for this total."}
+      </GoabCallout>
+      <dl className="lp-dl">
+        <dt>Total</dt><dd>{fmt(st.total)}</dd>
+        <dt>Allowance covered</dt><dd data-testid="merchant-covered">{fmt(st.r.covered_cents)}</dd>
+        <dt>Customer pays another way</dt><dd>{fmt(st.r.pay_other_cents)}</dd>
+        <dt>Left on {st.ctx.first_name}'s {cat} allowance</dt><dd data-testid="merchant-remaining">{fmt(st.r.remaining_cents)}</dd>
+        <dt>Receipt</dt><dd data-testid="merchant-receipt">{st.r.receipt_no}</dd>
+        <dt>Time</dt><dd>{time(st.r.at)}</dd>
+      </dl>
+      <p className="lp-help">The store is paid by the program in a later settlement batch (simulated).</p>
+      <div className="lp-actions">
+        <GoabButton type="primary" onClick={onNext} testId="merchant-next">Next customer</GoabButton>
+        {left > 0 && <GoabButton type="secondary" variant="destructive" disabled={busy} onClick={onVoid} testId="merchant-void">Void this sale ({mm}:{ss} left)</GoabButton>}
+      </div>
+    </section>
+  );
+}
+
+function usePolled<T>(url: string, ms: number): [T | null, string, () => void] {
+  const [data, setData] = useState<T | null>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => api<T>(url).then((d) => { setData(d); setErr(""); }, (x) => setErr((x as Error).message)), [url]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, ms);
+    return () => clearInterval(t);
+  }, [load, ms]);
+  return [data, err, load];
+}
+
+function Payable() {
+  const [d, err] = usePolled<{ payable_cents: number; paid_cents: number; captured_cents: number; batches: { batch_id: string; total_cents: number; status: string; reference: string; created_at: string; redemption_ids: string[] }[] }>("/api/merchant/payable", 5000);
+  return (
+    <section className="lp-stack" aria-labelledby="pay-h">
+      <h1 id="pay-h">Payable to you (simulated)</h1>
+      <p>What the program owes your store for approved allowance sales. No real money moves in this prototype.</p>
+      {err && <GoabCallout type="important" heading="Couldn't refresh">{err}</GoabCallout>}
+      {d && (
+        <>
+          <div className="lp-cards">
+            <div className="lp-card"><h2>Payable now</h2><p className="lp-big" data-testid="merchant-payable">{fmt(d.payable_cents)}</p></div>
+            <div className="lp-card"><h2>Paid to date</h2><p className="lp-big">{fmt(d.paid_cents)}</p></div>
+          </div>
+          <h2>Settlement batches (simulated)</h2>
+          {d.batches.length === 0 ? <p>No batches yet. The program office runs settlement.</p> : (
+            <ul>{d.batches.map((b) => <li key={b.batch_id}>{b.reference}: {fmt(b.total_cents)}, {b.redemption_ids.length} sales, {b.status}</li>)}</ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Transactions() {
+  const [d, err, reload] = usePolled<{ transactions: Tx[] }>("/api/merchant/transactions", 5000);
+  const voidTx = async (id: string) => {
+    if (!confirm("Void this sale? The amount goes back to the customer's allowance.")) return;
+    try { await api("/api/merchant/void", { body: { redemption_id: id } }); reload(); } catch (x) { alert((x as Error).message); }
+  };
+  const label: Record<string, string> = { captured: "Approved", declined: "Not approved", voided: "Voided" };
+  return (
+    <section className="lp-stack" aria-labelledby="tx-h">
+      <h1 id="tx-h">Transactions</h1>
+      <p className="lp-sim">Your store's allowance sales (simulated). Pass references are pseudonymous.</p>
+      {err && <GoabCallout type="important" heading="Couldn't refresh">{err}</GoabCallout>}
+      <div className="lp-table-wrap">
+        <table className="lp-table" data-testid="merchant-transactions">
+          <thead><tr><th scope="col">Time</th><th scope="col">Result</th><th scope="col">Amount</th><th scope="col">Receipt</th><th scope="col"><span className="lp-visually-hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {d?.transactions.map((t) => (
+              <tr key={t.redemption_id}>
+                <td>{time(t.at)}</td>
+                <td>{label[t.status] ?? t.status}{t.decline_reason ? ` (${t.decline_reason.replace(/_/g, " ")})` : ""}</td>
+                <td className="lp-money">{t.status === "declined" ? fmt(t.requested_cents ?? 0) : fmt(t.amount_cents)}</td>
+                <td>{t.receipt_no ?? "—"}</td>
+                <td>{t.can_void && <button type="button" className="lp-link-btn" onClick={() => voidTx(t.redemption_id)}>Void</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

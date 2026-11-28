@@ -1,0 +1,234 @@
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  GoabAppHeader, GoabButton, GoabCallout, GoabFormItem, GoabMicrositeHeader,
+  GoabTextArea, GoabWorkspaceLayout,
+} from "@abgov/react-components";
+import "@abgov/web-components";
+import "@abgov/web-components/index.css";
+import "./style.css";
+import type { AidRecord, AidType, Match } from "../server/model";
+import type { Store } from "../server/store";
+
+type Config = { ai_mode: "azure" | "rules"; pass_url: string; pay_url: string };
+type BoardData = ReturnType<Store["board"]>;
+type Intake = AidRecord & { intake_token: string; understood_card: { title: string; summary: string } };
+type Locale = "en" | "fr";
+const words = {
+  en: {
+    title: "Tell us what you need. Or how you can help.", lead: "One message is enough to start. We will help you make sense of the next step.",
+    start: "Get started", question: "What would make things easier right now?", help: "Tell us the town, how many people and pets, and any access needs. Leave out names, phone numbers and addresses.",
+    field: "Your message", example: "Use a fictional example", review: "Check what we understood", send: "Yes, this is right", edit: "Change my message", back: "Back",
+    reviewing: "Reading your message...", working: "Saving...", result: "You have told us enough to start.", resultLead: "Your request is on the coordinator's board. You do not need to repeat it here.",
+    reviewTitle: "Here is what we understood. Is this right?", safety: "A person will check this with you.", safetyBody: "This request includes details that need a human check. We will not match it automatically.",
+    privacy: "Your contact details stay private", privacyBody: "We remove contact details before AI reads the text. The prototype keeps only the redacted message. Please use fictional details.",
+    rules: "AI is off, using simple rules", rulesBody: "Please check the details carefully. You can change anything that is not right.",
+    continue: "Continue to your pass (simulated)", intro: "No account needed. No long form.", introBody: "Ask for a place to stay, a ride, food or other help. Offers of help are welcome too.",
+    consent: "You stay in control", consentBody: "A suggestion is not a booking. Both people must agree before a handoff. No contact details are stored in this demo.",
+    microphone: "Speak instead of typing", listening: "Stop listening", speechNotice: "Optional: your browser may use its speech provider. Do not say personal details.", speechFailed: "Voice is not available. Please type your message instead.",
+  },
+  fr: {
+    title: "Dites-nous ce qu'il vous faut. Ou comment vous pouvez aider.", lead: "Un message suffit pour commencer. Nous vous aidons à trouver la prochaine étape.",
+    start: "Commencer", question: "De quoi avez-vous besoin en ce moment ?", help: "Indiquez la ville, le nombre de personnes et d'animaux, et les besoins d'accès. Ne donnez ni nom complet, ni téléphone, ni adresse.",
+    field: "Votre message", example: "Utiliser un exemple fictif", review: "Vérifier le résumé", send: "Oui, c'est exact", edit: "Modifier mon message", back: "Retour",
+    reviewing: "Lecture de votre message...", working: "Enregistrement...", result: "Vous nous en avez dit assez pour commencer.", resultLead: "Votre demande est dans la liste du coordonnateur. Vous n'avez pas besoin de la répéter ici.",
+    reviewTitle: "Voici ce que nous avons compris. Est-ce exact ?", safety: "Une personne vérifiera ces détails avec vous.", safetyBody: "Cette demande doit être vérifiée par une personne. Aucun jumelage ne sera fait automatiquement.",
+    privacy: "Vos coordonnées restent privées", privacyBody: "Nous retirons les coordonnées avant la lecture par l'IA. Ce prototype garde seulement le message masqué. Utilisez des détails fictifs.",
+    rules: "L'IA est désactivée. Des règles simples sont utilisées.", rulesBody: "Vérifiez bien les détails. Vous pouvez corriger les erreurs.",
+    continue: "Voir votre laissez-passer (simulation)", intro: "Sans compte. Sans long formulaire.", introBody: "Demandez un hébergement, un trajet, de la nourriture ou de l'aide. Vous pouvez aussi offrir votre aide.",
+    consent: "Vous gardez le contrôle", consentBody: "Une suggestion n'est pas une réservation. Les deux personnes doivent accepter. Aucune coordonnée n'est conservée dans cette démo.",
+    microphone: "Dicter votre message", listening: "Arrêter la dictée", speechNotice: "Facultatif : votre navigateur peut utiliser son service vocal. Ne dictez aucun renseignement personnel.", speechFailed: "La dictée n'est pas disponible. Veuillez écrire votre message.",
+  },
+};
+const aidNames: Record<AidType, [string, string]> = {
+  accommodation: ["A place to stay", "Un hébergement"], transportation: ["A ride", "Un trajet"], accessible_transport: ["An accessible ride", "Un transport adapté"],
+  food_water: ["Food and water", "Nourriture et eau"], supplies_goods: ["Everyday supplies", "Produits essentiels"], financial_donation: ["Financial donation", "Don financier"],
+  in_kind_donation: ["Donated items", "Dons de biens"], volunteer_labour: ["Volunteer help", "Aide bénévole"], animal_care: ["Pet care", "Soins aux animaux"],
+  childcare: ["Child care", "Garde d'enfants"], employment: ["Work", "Emploi"], information_navigation: ["Information", "Information"],
+  emotional_social_support: ["Someone to talk to", "Une personne à qui parler"], medical_health: ["Health support", "Soutien en santé"],
+  chronic_care_medication: ["Prescription support", "Aide pour les médicaments"], mobility_disability_support: ["Mobility support", "Aide à la mobilité"],
+  equipment_tools: ["Equipment and tools", "Équipement et outils"], other: ["Other support", "Autre soutien"],
+};
+function aidName(aid: AidType, lang: Locale = "en") { return aidNames[aid]?.[lang === "fr" ? 1 : 0] ?? aid; }
+function region(value: string | null, lang: Locale = "en") { return value ? value.replaceAll("_", " ").replace(/\b\w/g, s => s.toUpperCase()) : lang === "fr" ? "À préciser" : "Please confirm"; }
+async function api<T>(url: string, body?: object, token?: string): Promise<T> {
+  const response = await fetch(url, {
+    method: body ? "POST" : "GET", credentials: "same-origin",
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { "x-lantern-intake-token": token } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? "That step did not work. Please try again.");
+  return result as T;
+}
+
+function App() {
+  const [lang, setLang] = useState<Locale>("en");
+  const [config, setConfig] = useState<Config>();
+  const [error, setError] = useState("");
+  const boardPage = location.pathname.startsWith("/board");
+  useEffect(() => { api<Config>("/api/config").then(setConfig).catch(e => setError(String(e.message))); }, []);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  return <>
+    <a className="skip-link" href="#main">Skip to content / Aller au contenu</a>
+    <div className="prototype-banner">Prototype for a hackathon. Simulated data. Not a Government of Alberta service.</div>
+    <GoabMicrositeHeader type="alpha" version="Lantern prototype" />
+    <GoabAppHeader heading="Lantern" secondaryText={lang === "fr" ? "Soutien lors des évacuations" : "Wildfire evacuation support"}
+      url="/" maxContentWidth="1200px" utilities={<button className="language-switch" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "Français" : "English"}</button>}
+      navigation={<><a href="/" aria-current={!boardPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a><a href="/board" aria-current={boardPage ? "page" : undefined}>Coordinator (simulated)</a>{config && <a href={`${config.pass_url}/signin`}>{lang === "fr" ? "Votre laissez-passer" : "Your pass"} (simulated)</a>}</>}
+    />
+    {error ? <main id="main" className="public-main"><GoabCallout type="emergency" heading="We could not load Lantern">{error} <a href="/">Try again</a></GoabCallout></main>
+      : boardPage ? <Board /> : <Citizen lang={lang} config={config} />}
+    <footer className="site-footer"><strong>Lantern</strong><span>Say it once. Carry it everywhere.</span><p>{lang === "fr" ? "En cas de danger immédiat, appelez le 911. Pour des conseils de santé en Alberta, appelez le 811." : "For immediate danger, call 911. For health advice in Alberta, call 811."}</p><small>{lang === "fr" ? "Démonstration seulement. Aucun service, réservation ou paiement réel." : "Demonstration only. No real service, booking or payment."}</small></footer>
+  </>;
+}
+interface SpeechResult { results: { [index: number]: { [index: number]: { transcript: string } } } }
+interface SpeechInstance {
+  lang: string; continuous: boolean; interimResults: boolean;
+  onresult: ((event: SpeechResult) => void) | null;
+  onerror: (() => void) | null; onend: (() => void) | null;
+  start(): void; stop(): void;
+}
+type SpeechWindow = Window & { SpeechRecognition?: new () => SpeechInstance; webkitSpeechRecognition?: new () => SpeechInstance };
+
+function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
+  const w = words[lang];
+  const [step, setStep] = useState<"start" | "question" | "review" | "result">("start");
+  const [text, setText] = useState("");
+  const [record, setRecord] = useState<Intake>();
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [listening, setListening] = useState(false);
+  const speech = useRef<SpeechInstance | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (step !== "start") { heading.current?.focus(); window.scrollTo(0, 0); } }, [step]);
+  useEffect(() => () => speech.current?.stop(), []);
+  async function review() {
+    setBusy(true); setError("");
+    try {
+      const result = await api<Intake>(record ? `/api/intake/${record.id}/correct` : "/api/intake", { text, lang, channel: "web" }, token);
+      setRecord(result); if (result.intake_token) setToken(result.intake_token);
+      setText(result.redacted_text); setStep("review");
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  async function confirm() {
+    if (!record) return;
+    setBusy(true); setError("");
+    try { await api(`/api/intake/${record.id}/confirm`, {}, token); setStep("result"); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  function voice() {
+    if (listening) { speech.current?.stop(); return; }
+    const win = window as SpeechWindow;
+    const Recognition = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!Recognition) { setError(w.speechFailed); return; }
+    const recognizer = new Recognition();
+    speech.current = recognizer; recognizer.lang = lang === "fr" ? "fr-CA" : "en-CA"; recognizer.continuous = false; recognizer.interimResults = false;
+    recognizer.onresult = e => setText(previous => `${previous} ${e.results[0][0].transcript}`.trim());
+    recognizer.onerror = () => { setListening(false); setError(w.speechFailed); };
+    recognizer.onend = () => setListening(false);
+    setListening(true); recognizer.start();
+  }
+  return <main id="main" className="public-main">
+    {step !== "start" && step !== "result" && <div className="form-progress">{lang === "fr" ? "Votre demande" : "Your request"} <span>{step === "question" ? "1" : "2"} / 2</span></div>}
+    <h1 ref={heading} tabIndex={-1}>{step === "start" ? w.title : step === "question" ? w.question : step === "review" ? w.reviewTitle : w.result}</h1>
+    {error && <div className="error-box" role="alert">{error}</div>}
+    {(config?.ai_mode === "rules" || record?.parser_mode === "rules") && step !== "start" && <GoabCallout type="information" emphasis="low" heading={w.rules}>{w.rulesBody}</GoabCallout>}
+    {step === "start" && <>
+      <p className="lead">{w.lead}</p>
+      <div className="start-action"><GoabButton onClick={() => setStep("question")}>{w.start}</GoabButton><span>{lang === "fr" ? "Environ 2 minutes. Vous pouvez arrêter à tout moment." : "About 2 minutes. You can stop at any time."}</span></div>
+      <section className="explanation"><h2>{w.intro}</h2><p>{w.introBody}</p><h2>{w.consent}</h2><p>{w.consentBody}</p></section>
+      <GoabCallout type="information" heading={w.privacy}>{w.privacyBody}</GoabCallout>
+    </>}
+    {step === "question" && <>
+      <p>{w.help}</p>
+      <GoabFormItem label={w.field} helpText={lang === "fr" ? "Maximum de 6 000 caractères. Détails fictifs seulement." : "Up to 6,000 characters. Fictional details only."}>
+        <GoabTextArea name="message" value={text} rows={7} width="100%" maxWidth="100%" ariaLabel={w.field} maxCount={6000} countBy="character" onChange={e => setText(e.value)} />
+      </GoabFormItem>
+      <div className="secondary-actions"><GoabButton type="tertiary" onClick={() => setText(lang === "fr" ? "Ma mère et moi avons besoin d'une chambre à Edmonton ce soir pour deux personnes et un chien. Elle utilise un déambulateur. Il faut un accès sans escalier." : "My mother and I need a room in Edmonton tonight for 2 people and 1 small dog. She uses a walker, so we need ground-floor access and no stairs.")}>{w.example}</GoabButton><GoabButton type="tertiary" onClick={voice}>{listening ? w.listening : w.microphone}</GoabButton></div>
+      <p className="muted">{w.speechNotice}</p>
+      <div className="button-row"><GoabButton disabled={busy || text.trim().length < 3 || text.length > 6000} onClick={review}>{busy ? w.reviewing : w.review}</GoabButton><GoabButton type="tertiary" onClick={() => setStep("start")}>{w.back}</GoabButton></div>
+    </>}
+    {step === "review" && record && <>
+      <blockquote className="understood-summary" dir={record.lang === "ar" ? "rtl" : undefined}>{record.summary_plain}</blockquote>
+      <dl className="review-list">
+        <div><dt>{lang === "fr" ? "Type de message" : "Message type"}</dt><dd>{record.direction === "need" ? lang === "fr" ? "Demande d'aide" : "Asking for help" : record.direction === "offer" ? lang === "fr" ? "Offre d'aide" : "Offering help" : lang === "fr" ? "Information" : "Information"}</dd></div>
+        <div><dt>{lang === "fr" ? "Soutien" : "Support"}</dt><dd>{record.aid_types.map(a => aidName(a, lang)).join(", ")}</dd></div>
+        <div><dt>{lang === "fr" ? "Lieu" : "Place"}</dt><dd>{region(record.region_to ?? record.region_from, lang)}</dd></div>
+        <div><dt>{lang === "fr" ? "Personnes et animaux" : "People and pets"}</dt><dd>{record.quantity.people} {lang === "fr" ? "personne(s)" : "people"} · {record.quantity.pets} {lang === "fr" ? "animal/animaux" : "pets"}</dd></div>
+        <div><dt>{lang === "fr" ? "Accès" : "Access needs"}</dt><dd>{record.accessibility.length ? record.accessibility.map(a => ({ ground_floor: lang === "fr" ? "Sans escalier" : "Step-free access", walker: lang === "fr" ? "Déambulateur" : "Walker", ramp: lang === "fr" ? "Rampe" : "Ramp", wheelchair: lang === "fr" ? "Fauteuil roulant" : "Wheelchair" }[a] ?? a)).join(", ") : lang === "fr" ? "Aucun besoin indiqué" : "None mentioned"}</dd></div>
+        <div><dt>{lang === "fr" ? "Quand" : "When"}</dt><dd>{record.time_window ?? (record.urgency === "immediate" ? lang === "fr" ? "Dès que possible" : "As soon as possible" : lang === "fr" ? "À préciser" : "Please confirm")}</dd></div>
+      </dl>
+      {record.needs_human_review && <GoabCallout type="important" heading={w.safety}>{w.safetyBody}</GoabCallout>}
+      <p className="muted">{w.consentBody}</p>
+      <div className="button-row"><GoabButton onClick={confirm} disabled={busy}>{busy ? w.working : w.send}</GoabButton><GoabButton type="secondary" onClick={() => setStep("question")}>{w.edit}</GoabButton></div>
+    </>}
+    {step === "result" && <>
+      <p className="lead">{w.resultLead}</p>
+      <GoabCallout type="success" heading={lang === "fr" ? "Demande reçue (simulation)" : "Request received (simulated)"}>{record?.needs_human_review ? w.safetyBody : w.consentBody}</GoabCallout>
+      <h2>{lang === "fr" ? "La prochaine étape" : "What happens next"}</h2><p>{lang === "fr" ? "Un coordonnateur vérifie les offres possibles. Vous pouvez arrêter ici." : "A coordinator checks suitable offers and asks each person to agree. You can stop here."}</p>
+      {config && <a className="primary-link" href={`${config.pass_url}/signin`}>{w.continue}</a>}
+      <p className="muted">{lang === "fr" ? "Le laissez-passer est une démonstration distincte avec des ménages fictifs. Aucun compte n'est créé à partir de votre message." : "The pass is a separate demonstration with fictional households. This message does not create a pass account."}</p>
+    </>}
+  </main>;
+}
+
+function Board() {
+  const [data, setData] = useState<BoardData>();
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState("all");
+  const [accessOnly, setAccessOnly] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function refresh() { setData(await api<BoardData>("/api/board")); }
+  useEffect(() => { api<BoardData>("/api/board").then(value => { setData(value); setLoggedIn(true); }).catch(() => setLoggedIn(false)); }, []);
+  async function action(url: string, body: object, message: string) {
+    setBusy(true); setError(""); setNotice("");
+    try { await api(url, body); await refresh(); setLoggedIn(true); setNotice(message); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  if (!loggedIn) return <main id="main" className="public-main"><h1>Coordinator workspace</h1><p className="lead">One clear list. Fewer repeated messages.</p><GoabCallout type="important" heading="Simulated coordinator access">This is an open demo, not real staff authentication. All records are fictional. Never enter real personal details.</GoabCallout>{error && <p role="alert">{error}</p>}<div className="button-row"><GoabButton disabled={busy} onClick={() => action("/api/coordinator/login", {}, "Demo coordinator session started.")}>{busy ? "Opening..." : "Enter as demo coordinator"}</GoabButton></div></main>;
+  const records = data?.records ?? [];
+  const shown = records.filter(r => (filter === "all" || r.direction === filter || (filter === "review" && r.needs_human_review && !r.human_reviewed)) && (!accessOnly || r.accessibility.length > 0));
+  const matches = data?.matches.filter(m => m.status !== "declined" && (filter === "all" || shown.some(r => r.id === m.need_id || r.id === m.offer_id)) && (!accessOnly || records.some(r => r.id === m.need_id && r.accessibility.length))) ?? [];
+  const reviewRecords = shown.filter(r => r.needs_human_review && !r.human_reviewed);
+  const unmatched = shown.filter(r => r.direction === "need" && !(r.needs_human_review && !r.human_reviewed) && !data?.matches.some(m => m.need_id === r.id && m.status !== "declined"));
+  return <GoabWorkspaceLayout
+    sideMenu={<nav className="board-nav" aria-label="Workspace"><strong>Coordination</strong><a href="#main">Next actions</a><a href="#records">All records</a><a href="/">Citizen intake</a><p>Demo coordinator<br /><span>Simulated role</span></p></nav>}
+    pageHeader={<div className="board-heading"><div><h1>Next actions</h1><p>Help people move forward, one step at a time.</p></div><GoabButton type="secondary" disabled={busy} onClick={() => action("/api/ingest/seed", {}, "Scenario reloaded. Consent starts fresh.")}>{busy ? "Loading..." : "Reload fictional scenario"}</GoabButton></div>}
+    pageFooter={<p className="board-footer">No automatic placements. No contact details stored. Human checks and both consents are required.</p>}
+  ><main id="main" className="board-main">
+    {error && <div role="alert" className="error-box">{error}</div>}
+    {notice && <p role="status" className="notice">{notice}</p>}
+    <p className="muted">{data?.seed_source}. Live counts from this demo, not real-world outcomes.</p>
+    <dl className="counters">
+      {[
+        ["Posts", data?.counters.posts_received], ["Unique records", data?.counters.unique_records], ["Duplicates collapsed", data?.counters.duplicates_collapsed],
+        ["Suggestions", data?.counters.suggested_matches], ["Confirmed", data?.counters.confirmed_matches], ["Human checks", data?.counters.needs_human_review],
+      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>)}
+    </dl>
+    {data?.ai_mode === "rules" && <GoabCallout type="information" emphasis="low" heading="AI is off, using simple rules">Seed posts use the local parser so the demo is repeatable. Review uncertain details. Live intake uses Azure AI when available.</GoabCallout>}
+    <div className="filters"><label>Show <select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All records</option><option value="need">Needs</option><option value="offer">Offers</option><option value="review">Human checks</option></select></label><label className="checkbox"><input type="checkbox" checked={accessOnly} onChange={e => setAccessOnly(e.target.checked)} />Access needs only</label><button className="text-button" onClick={() => refresh().catch(e => setError(e.message))}>Refresh board</button></div>
+    {reviewRecords.length > 0 && <section aria-labelledby="review-heading"><h2 id="review-heading">Check with a person first <span className="count">{reviewRecords.length}</span></h2><p>Health, children, suspected scams and instruction attacks never enter automatic matching.</p><ol className="action-list">{reviewRecords.map(r => <li key={r.id}><div><span className="status review">{r.safety_flag === "none" ? "Unclear details" : r.safety_flag.replaceAll("_", " ")}</span><h3>{r.first_name ?? "Household"} · {aidName(r.aid_type)}</h3><p>{r.summary_plain}</p><p className="muted">Verify the details and arrange the right human support. This is not medical advice.</p></div><ReviewAction record={r} busy={busy} onReview={note => action(`/api/records/${r.id}/review`, { note }, "Manual check recorded. Access and capacity rules still apply.")} /></li>)}</ol></section>}
+    <section aria-labelledby="match-heading"><h2 id="match-heading">Suitable suggestions <span className="count">{matches.length}</span></h2><p>Ranked by urgency, then waiting time. A suggestion is not a confirmed booking.</p>
+      {matches.length === 0 ? <div className="empty-state"><h3>No suitable suggestion yet</h3><p>Check the records below. Never relax an access need just to make a match.</p></div> : <ol className="action-list">{matches.map(m => {
+        const need = records.find(r => r.id === m.need_id), offer = records.find(r => r.id === m.offer_id);
+        return <li key={m.id}><div><span className={`status ${m.status}`}>{m.status === "confirmed" ? "Both agreed" : m.status === "awaiting_consent" ? "Waiting for one person" : "Consent needed"}</span><h3>{need?.first_name ?? "Household"} → {offer?.first_name ?? "Host"} · {aidName(m.aid_type)}</h3><p>{m.reason}</p><p className="muted">{need?.urgency === "immediate" ? "Needed as soon as possible" : "Short-term need"} · {need?.source_ids.length} source message(s)</p>{m.status === "confirmed" && <p className="notice">Arrange a safe handoff outside this demo. No contact details have been shared.</p>}</div><div className="row-actions">
+          {!m.consent.need && <GoabButton type="secondary" disabled={busy} onClick={() => action(`/api/matches/${m.id}/accept`, { side: "need" }, "Household consent recorded (simulated).")}>Record household consent</GoabButton>}
+          {!m.consent.offer && <GoabButton type="secondary" disabled={busy} onClick={() => action(`/api/matches/${m.id}/accept`, { side: "offer" }, "Host consent recorded (simulated).")}>Record host consent</GoabButton>}
+          <GoabButton type="tertiary" disabled={busy} onClick={() => action(`/api/matches/${m.id}/decline`, {}, "Match declined. Other suitable offers can now be considered.")}>Decline match</GoabButton>
+        </div></li>;
+      })}</ol>}
+    </section>
+    {unmatched.length > 0 && <section><h2>Still looking for an offer <span className="count">{unmatched.length}</span></h2>{unmatched.map(r => <div className="unmatched-row" key={r.id}><strong>{aidName(r.aid_type)} · {region(r.region_to)}</strong><p>{r.summary_plain}</p></div>)}</section>}
+    <section id="records"><h2>All records <span className="count">{shown.length}</span></h2><div className="table-scroll"><table><caption>Redacted fictional needs and offers</caption><thead><tr><th>Type</th><th>Support</th><th>Region</th><th>People / pets</th><th>Access</th><th>Sources</th></tr></thead><tbody>{shown.map(r => <tr key={r.id}><td>{r.direction}</td><td>{aidName(r.aid_type)}</td><td>{region(r.region_to)}</td><td>{r.quantity.people} / {r.quantity.pets}</td><td>{r.accessibility.map(a => a.replaceAll("_", " ")).join(", ") || "Not stated"}</td><td>{r.source_ids.length} · {r.channels.join(", ")}</td></tr>)}</tbody></table></div></section>
+  </main></GoabWorkspaceLayout>;
+}
+function ReviewAction({ record, busy, onReview }: { record: AidRecord; busy: boolean; onReview: (note: string) => void }) {
+  const [checked, setChecked] = useState(false);
+  return <div className="row-actions"><label className="checkbox"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />I checked this fictional request and its safety flag with the right person.</label><GoabButton type="secondary" disabled={!checked || busy} onClick={() => onReview(`Manually checked the fictional ${record.safety_flag} request and verified service constraints.`)}>Record human check</GoabButton></div>;
+}
+
+createRoot(document.getElementById("root")!).render(<App />);

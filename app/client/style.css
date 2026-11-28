@@ -21,6 +21,11 @@ h2 { font-size: 1.55rem; margin: 40px 0 12px; }
 h3 { font-size: 1.2rem; margin: 12px 0; }
 p { margin: 0 0 20px; max-width: 72ch; }
 .prototype-banner { padding: 10px 24px; text-align: center; background: #fef1cf; color: #4c390b; font-size: 15px; font-weight: 600; }
+.site-nav { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 0 max(20px, calc((100vw - 1200px) / 2)); background: #fff; border-bottom: 1px solid #dcdcdc; font-size: 16px; }
+.site-nav a { display: inline-flex; align-items: center; min-height: 44px; color: #0066ad; text-decoration: none; border-bottom: 4px solid transparent; }
+.site-nav a:hover { text-decoration: underline; }
+.site-nav a[aria-current="page"] { color: #333; font-weight: 600; border-bottom-color: #0081a2; }
+.site-nav a:focus-visible { outline: 3px solid #feba35; outline-offset: 2px; }
 .microsite-bar { display: flex; gap: 16px; align-items: center; padding: 8px max(20px, calc((100vw - 1100px) / 2)); background: #f1f0ef; font-size: 14px; }
 .alpha-tag { background: #fbd727; color: #222; font-weight: 700; padding: 0 4px; }
 .skip-link { position: fixed; top: 10px; left: 20px; z-index: 30; background: #fff; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -148,7 +153,7 @@ th { background: #f1f5f8; font-weight: 600; }
   .counters dt { font-size: 13px; }
   .counters dd { font-size: 26px; }
   .secondary-actions, .button-row { align-items: flex-start; flex-direction: column; }
-  .pass-nav { display: none; }
+  .site-nav { gap: 0 16px; font-size: 15px; }
   .conversation-main { padding: 24px 16px 32px; }
   .conversation-main h1 { font-size: 1.75rem; }
   .conversation-intro { font-size: 16px; }

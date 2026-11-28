@@ -80,8 +80,12 @@ function App() {
     <div className="microsite-bar"><span className="alpha-tag">Alpha</span><span>{lang === "fr" ? "Prototype Lantern pour un hackathon" : "Lantern hackathon prototype"}</span></div>
     <GoabAppHeader heading="Lantern" secondaryText={lang === "fr" ? "Soutien lors des évacuations" : "Wildfire evacuation support"}
       url="/" maxContentWidth="1200px" utilities={<button className="language-switch" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "Français" : "English"}</button>}
-      navigation={<><a href="/" aria-current={!boardPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a><a href="/board" aria-current={boardPage ? "page" : undefined}>Coordinator (simulated)</a>{config && <a className="pass-nav" href={`${config.pass_url}/signin`}>{lang === "fr" ? "Votre laissez-passer" : "Your pass"} (simulated)</a>}</>}
     />
+    <nav className="site-nav" aria-label={lang === "fr" ? "Pages de Lantern" : "Lantern pages"}>
+      <a href="/" aria-current={!boardPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a>
+      <a href="/board" aria-current={boardPage ? "page" : undefined}>{lang === "fr" ? "Coordination (simulée)" : "Coordinator (simulated)"}</a>
+      {config && <a href={`${config.pass_url}/signin`}>{lang === "fr" ? "Votre laissez-passer (simulé)" : "Your pass (simulated)"}</a>}
+    </nav>
     {error ? <main id="main" className="public-main"><Callout type="emergency" heading="We could not load Lantern">{error} <a href="/">Try again</a></Callout></main>
       : boardPage ? <Board /> : <Citizen lang={lang} config={config} />}
     <footer className="site-footer"><strong>Lantern</strong><span>Say it once. Carry it everywhere.</span><p>{lang === "fr" ? "En cas de danger immédiat, appelez le 911. Pour des conseils de santé en Alberta, appelez le 811." : "For immediate danger, call 911. For health advice in Alberta, call 811."}</p><small>{lang === "fr" ? "Démonstration seulement. Aucun service, réservation ou paiement réel." : "Demonstration only. No real service, booking or payment."}</small></footer>
@@ -113,6 +117,8 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
   const missing = record ? nextMissingField(record) : null;
   useEffect(() => { if (messages.length) end.current?.scrollIntoView({ block: "nearest" }); }, [messages.length]);
   useEffect(() => () => speech.current?.stop(), []);
+  // Focus after React has rendered the edit composer; GoA button events can flush late.
+  useEffect(() => { if (editing) composer.current?.focus(); }, [editing]);
   async function send(reply = text) {
     if (!reply.trim() || busy) return;
     setBusy(true); setError("");
@@ -142,7 +148,6 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
   function edit() {
     if (!record) return;
     setEditing(true); setText(record.redacted_text); setError("");
-    requestAnimationFrame(() => composer.current?.focus());
   }
   function voice() {
     if (listening) { speech.current?.stop(); return; }

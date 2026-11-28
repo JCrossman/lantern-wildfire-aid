@@ -40,6 +40,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     next();
   };
   app.get("/healthz", (_req, res) => res.json({ ok: true, service: "lantern-app" }));
+  app.get("/favicon.ico", (_req, res) => res.status(204).end());
   app.get("/api/config", (_req, res) => res.json({
     ai_mode: config.ai?.endpoint && (config.ai?.key || config.ai?.clientId) && config.ai?.deployment ? "azure" : "rules",
     pass_url: config.passUrl ?? "http://localhost:4002", pay_url: config.payUrl ?? "http://localhost:4003",
@@ -136,7 +137,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint not found." }));
   const staticDir = fileURLToPath(new URL("../dist/client", import.meta.url));
   app.use(express.static(staticDir));
-  app.get("/{*path}", (_req, res) => res.sendFile(`${staticDir}/index.html`));
+  app.get("/{*path}", (_req, res) => res.sendFile("index.html", { root: staticDir }));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof z.ZodError) { res.status(400).json({ error: "Check the details and try again.", fields: error.issues.map(i => i.path.join(".")) }); return; }
     if (error instanceof SyntaxError) { res.status(400).json({ error: "Send a valid JSON request." }); return; }

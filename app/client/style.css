@@ -21,6 +21,8 @@ h2 { font-size: 1.55rem; margin: 40px 0 12px; }
 h3 { font-size: 1.2rem; margin: 12px 0; }
 p { margin: 0 0 20px; max-width: 72ch; }
 .prototype-banner { padding: 10px 24px; text-align: center; background: #fef1cf; color: #4c390b; font-size: 15px; font-weight: 600; }
+.microsite-bar { display: flex; gap: 16px; align-items: center; padding: 8px max(20px, calc((100vw - 1100px) / 2)); background: #f1f0ef; font-size: 14px; }
+.alpha-tag { background: #fbd727; color: #222; font-weight: 700; padding: 0 4px; }
 .skip-link { position: fixed; top: -100px; left: 20px; z-index: 30; background: #fff; padding: 12px; }
 .skip-link:focus { top: 10px; }
 .language-switch, .text-button { border: 0; background: transparent; color: #0066ad; text-decoration: underline; min-height: 44px; padding: 8px 12px; }

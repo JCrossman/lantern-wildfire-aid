@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  GoabAppHeader, GoabButton, GoabCallout, GoabFormItem, GoabMicrositeHeader,
+  GoabAppHeader, GoabButton, GoabCallout, GoabFormItem,
   GoabTextArea, GoabWorkspaceLayout,
 } from "@abgov/react-components";
 import "@abgov/web-components";
@@ -72,7 +72,7 @@ function App() {
   return <>
     <a className="skip-link" href="#main">Skip to content / Aller au contenu</a>
     <div className="prototype-banner">Prototype for a hackathon. Simulated data. Not a Government of Alberta service.</div>
-    <GoabMicrositeHeader type="alpha" version="Lantern prototype" />
+    <div className="microsite-bar"><span className="alpha-tag">Alpha</span><span>{lang === "fr" ? "Prototype Lantern pour un hackathon" : "Lantern hackathon prototype"}</span></div>
     <GoabAppHeader heading="Lantern" secondaryText={lang === "fr" ? "Soutien lors des évacuations" : "Wildfire evacuation support"}
       url="/" maxContentWidth="1200px" utilities={<button className="language-switch" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "Français" : "English"}</button>}
       navigation={<><a href="/" aria-current={!boardPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a><a href="/board" aria-current={boardPage ? "page" : undefined}>Coordinator (simulated)</a>{config && <a href={`${config.pass_url}/signin`}>{lang === "fr" ? "Votre laissez-passer" : "Your pass"} (simulated)</a>}</>}
@@ -156,7 +156,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
         <div><dt>{lang === "fr" ? "Type de message" : "Message type"}</dt><dd>{record.direction === "need" ? lang === "fr" ? "Demande d'aide" : "Asking for help" : record.direction === "offer" ? lang === "fr" ? "Offre d'aide" : "Offering help" : lang === "fr" ? "Information" : "Information"}</dd></div>
         <div><dt>{lang === "fr" ? "Soutien" : "Support"}</dt><dd>{record.aid_types.map(a => aidName(a, lang)).join(", ")}</dd></div>
         <div><dt>{lang === "fr" ? "Lieu" : "Place"}</dt><dd>{region(record.region_to ?? record.region_from, lang)}</dd></div>
-        <div><dt>{lang === "fr" ? "Personnes et animaux" : "People and pets"}</dt><dd>{record.quantity.people} {lang === "fr" ? "personne(s)" : "people"} · {record.quantity.pets} {lang === "fr" ? "animal/animaux" : "pets"}</dd></div>
+        <div><dt>{lang === "fr" ? "Personnes et animaux" : "People and pets"}</dt><dd>{record.quantity.people} {lang === "fr" ? "personne(s)" : record.quantity.people === 1 ? "person" : "people"} · {record.quantity.pets} {lang === "fr" ? "animal/animaux" : record.quantity.pets === 1 ? "pet" : "pets"}</dd></div>
         <div><dt>{lang === "fr" ? "Accès" : "Access needs"}</dt><dd>{record.accessibility.length ? record.accessibility.map(a => ({ ground_floor: lang === "fr" ? "Sans escalier" : "Step-free access", walker: lang === "fr" ? "Déambulateur" : "Walker", ramp: lang === "fr" ? "Rampe" : "Ramp", wheelchair: lang === "fr" ? "Fauteuil roulant" : "Wheelchair" }[a] ?? a)).join(", ") : lang === "fr" ? "Aucun besoin indiqué" : "None mentioned"}</dd></div>
         <div><dt>{lang === "fr" ? "Quand" : "When"}</dt><dd>{record.time_window ?? (record.urgency === "immediate" ? lang === "fr" ? "Dès que possible" : "As soon as possible" : lang === "fr" ? "À préciser" : "Please confirm")}</dd></div>
       </dl>

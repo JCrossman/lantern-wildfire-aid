@@ -1,8 +1,8 @@
 FROM node:24-alpine AS build
 WORKDIR /app
-COPY app/package*.json ./
+COPY package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY app/ ./
+COPY . ./
 RUN npm run build
 
 FROM node:24-alpine

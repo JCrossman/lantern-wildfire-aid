@@ -22,11 +22,13 @@ Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `S
 
 Azure uses `DefaultAzureCredential` with the user-assigned managed identity selected by `AZURE_CLIENT_ID`, including the Container Apps identity endpoint. API-key authentication is also supported for compatible development resources. Structured output is validated at runtime. Missing credentials, malformed output or a failed AI request switches to explicit local-rule mode. Seed loading always uses rules for a repeatable demonstration.
 
-Build the container **from the repository root**:
+Deploy from the repository root with `AZURE_SUBSCRIPTION_ID` set to the authorized subscription:
 
 ```sh
-docker build -f app/Dockerfile -t lantern-app .
+./infra/deploy.sh app
 ```
+
+The script assembles a service-directory container context with `story/data` and `ui-kit` staged inside it. Do not use the repository root as the Docker context. Azure uses Global Standard inference; a Canada Central resource is **not** a guarantee of Canada-only processing. Synthetic text only.
 
 ## Behavior and privacy
 
@@ -52,4 +54,4 @@ The shared endpoints are implemented as documented in `docs/contract.md`. The UI
 
 `GET /api/households/:id/summary` exposes only the contract minimum and reports lodging `done` only after both consents. The pass demonstration uses its own fictional household identities; ordinary intake does not silently create a pass account.
 
-The official GoA design MCP supplied the Public form and Workspace guidance and component APIs. UI uses the shipped GoA React/web components and assets, an alpha microsite header and persistent prototype banner.
+The official GoA design MCP supplied the Public form and Workspace guidance and component APIs. UI uses the shipped GoA React/web components and assets, an alpha tag and persistent prototype banner. The microsite strip is rendered locally because the packaged component unconditionally claims this is a government service; that would be untrue for this prototype.

@@ -384,3 +384,70 @@ describe.skipIf(!opensslAvailable)("Google Wallet Objects API", () => {
     await expect(make(reply(503)).update(view, "hh_known")).resolves.toBe("error");
   });
 });
+
+// Desktop "scan to add": the phone has no owner session, only the install cookie Lantern Pass sets after a fragment-token exchange.
+describe.skipIf(!opensslAvailable)("scan-to-add transfer through Lantern Pass (real signed pass)", () => {
+  const binary = (pending: request.Test) =>
+    pending.buffer(true).parse((res, cb) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => cb(null, Buffer.concat(chunks)));
+    });
+
+  it("gives a cookie-free phone the owner's signed pass, and the install cookie opens nothing else", async () => {
+    const { createApp } = await import("../app.js");
+    const { PassStore } = await import("../store.js");
+    const store = new PassStore("/missing-test-seeds");
+    const getPassView = async (id: string): Promise<PassView | null> => {
+      const household = store.household(id);
+      const active = store.active(id);
+      return household && active
+        ? { first_name: household.first_name, code: active.code, short_code: active.short_code, balances: [{ category: "groceries", remaining_cents: 20000 }], entitlements: [] }
+        : null;
+    };
+    const walletRouter = createWalletRouter({ baseUrl, env: { ...appleEnv, ...googleEnv }, getPassView, authorize: (req, id) => wired.walletOwner(req, id) });
+    const wired = createApp({ store, serviceSecret: secret, fetcher: async () => { throw new Error("offline in test"); }, walletRouter });
+    const app = wired.app;
+
+    const owner = request.agent(app);
+    const householdId = (await owner.post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200)).body.household_id as string;
+    const pass = store.issue(store.household(householdId)!, "signed_in", String(1000 + (randomBytes(2).readUInt16BE() % 9000)));
+    const other = store.state.households.find((h) => h.household_id !== householdId)!.household_id;
+    const minted = await owner.post("/api/wallet/install-transfers").send({ household_id: householdId }).expect(201);
+    const token = new URL(minted.body.install_url as string).hash.slice(1);
+
+    // The phone never sees the owner session: it only exchanges the fragment token for the install cookie.
+    const exchanged = await request(app).post("/api/wallet/install/exchange").send({ token }).expect(200);
+    const setCookie = ([] as string[]).concat(exchanged.headers["set-cookie"] ?? []);
+    expect(setCookie).toHaveLength(1);
+    const installCookie = setCookie[0]!.split(";")[0]!;
+
+    const download = await binary(request(app).get("/api/wallet/install/apple.pkpass").set("Cookie", installCookie));
+    expect(download.status).toBe(200);
+    expect(download.headers["content-type"]).toContain("application/vnd.apple.pkpass");
+    expect(download.headers["content-disposition"]).toBe('attachment; filename="lantern-pass.pkpass"');
+    expect(download.headers["cache-control"]).toBe("no-store");
+    const bundle = unzip(download.body as Buffer);
+    const passJson = JSON.parse(bundle["pass.json"]!.toString());
+    // Same pass as the owner's own download: the checkout QR is the active LP1 code only, serial is the household.
+    expect(passJson.barcodes).toHaveLength(1);
+    expect(passJson.barcodes[0].message).toBe(pass.code);
+    expect(passJson.serialNumber).toBe(householdId);
+    expect(JSON.stringify(passJson)).not.toContain(token);
+    const { createHash } = await import("node:crypto");
+    for (const [name, sha1] of Object.entries(JSON.parse(bundle["manifest.json"]!.toString()) as Record<string, string>)) {
+      expect(createHash("sha1").update(bundle[name]!).digest("hex")).toBe(sha1);
+    }
+    writeFileSync(join(fixtures.dir, "manifest.json"), bundle["manifest.json"]!);
+    writeFileSync(join(fixtures.dir, "signature"), bundle["signature"]!);
+    execFileSync("openssl", ["cms", "-verify", "-inform", "DER", "-in", "signature", "-content", "manifest.json", "-binary", "-CAfile", "ca.pem", "-purpose", "any", "-out", "/dev/null"], { cwd: fixtures.dir, stdio: "pipe" });
+
+    // With the real (signing) router and Google enabled, the install cookie never authorizes the ordinary routes.
+    expect((await request(app).get("/api/wallet/availability")).body).toEqual({ apple: true, google: true });
+    await request(app).get(`/api/wallet/apple/${householdId}.pkpass`).set("Cookie", installCookie).expect(403);
+    await request(app).get(`/api/wallet/apple/${other}.pkpass`).set("Cookie", installCookie).expect(403);
+    await request(app).get(`/api/wallet/google/${householdId}`).set("Cookie", installCookie).expect(403);
+    // The owner's normal download is unaffected.
+    expect((await binary(owner.get(`/api/wallet/apple/${householdId}.pkpass`))).status).toBe(200);
+  });
+});

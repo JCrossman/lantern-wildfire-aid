@@ -1,0 +1,195 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import request from "supertest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApp } from "../src/app.js";
+import { PassStore } from "../src/store.js";
+import { roles, type Role } from "../src/types.js";
+
+const secret = "unit-test-only-service-secret";
+const unavailable = async () => { throw new Error("Upstream offline in test"); };
+let clock: number;
+let store: PassStore;
+let api: ReturnType<typeof createApp>["app"];
+let code: string;
+let id: string;
+let householdId: string;
+beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  clock = Date.UTC(2026, 10, 28, 19);
+  store = new PassStore("/missing-test-seeds", undefined, () => clock);
+  api = createApp({ store, serviceSecret: secret, fetcher: unavailable }).app;
+  householdId = store.state.households[0].household_id;
+  const pass = store.issue(store.state.households[0], "signed_in", "2468");
+  code = pass.code; id = pass.id;
+});
+afterEach(() => { vi.restoreAllMocks(); });
+const service = (path: string) => request(api).post(path).set("x-lantern-service-secret", secret);
+async function desk(role: Role) {
+  const agent = request.agent(api);
+  await agent.post("/api/desk/login").send({ role }).expect(200);
+  return agent;
+}
+
+describe("role-scoped scans", () => {
+  const fields: Record<Role, string[]> = {
+    reception: ["size", "accessibility", "lodging"],
+    food: ["size", "meals", "dietary_notes"],
+    funding: ["identity_verified", "eligibility_verified", "simulated", "allowances_issued"],
+    pharmacy: ["verified_evacuee", "simulated", "medication_list", "medical_advice"],
+    tracing: ["safe_checkin"],
+  };
+  it.each(roles)("%s sees exactly its allowlisted fields, never another role's data", async role => {
+    const agent = await desk(role);
+    const response = await agent.post("/api/desk/verify").send({ code, role }).expect(200);
+    expect(Object.keys(response.body).sort()).toEqual(fields[role].sort());
+    expect(response.body).not.toHaveProperty("household_id");
+    expect(response.body).not.toHaveProperty("activity_log");
+    for (const other of roles.filter(r => r !== role)) {
+      for (const field of fields[other].filter(f => !fields[role].includes(f))) expect(response.body).not.toHaveProperty(field);
+    }
+    expect(store.state.households[0].activity_log.at(-1)?.role).toBe(role);
+  });
+  it("rejects role spoofing and unauthenticated scans", async () => {
+    await request(api).post("/api/desk/verify").send({ code, role: "pharmacy" }).expect(401);
+    const agent = await desk("food");
+    await agent.post("/api/desk/verify").send({ code, role: "pharmacy" }).expect(403);
+    await agent.post("/api/desk/claim").send({ code, role: "food", item: "funding" }).expect(403);
+  });
+  it("removes medications and tracing details when consent is absent", async () => {
+    store.state.households[0].entitlements.find(e => e.service === "pharmacy")!.consented_to_roles = [];
+    store.state.households[0].safe_checkin.consented = false;
+    const pharmacy = await desk("pharmacy");
+    expect((await pharmacy.post("/api/desk/verify").send({ code, role: "pharmacy" })).body.medication_list).toEqual([]);
+    await pharmacy.post("/api/desk/claim").send({ code, role: "pharmacy", item: "pharmacy" }).expect(403);
+    const tracing = await desk("tracing");
+    expect((await tracing.post("/api/desk/verify").send({ code, role: "tracing" })).body).toEqual({ safe_checkin: { consented: false } });
+    await tracing.post("/api/desk/claim").send({ code, role: "tracing", item: "safe_checkin" }).expect(403);
+  });
+  it("prevents simultaneous double claims and keeps prevention after pass replacement", async () => {
+    const agent = await desk("food");
+    const results = await Promise.all([1, 2].map(() => agent.post("/api/desk/claim").send({ code, role: "food", item: "food" })));
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const newPass = store.issue(store.state.households[0], "signed_in", "2468");
+    await agent.post("/api/desk/claim").send({ code: newPass.code, role: "food", item: "food" }).expect(409);
+    expect(store.state.households[0].entitlements.find(e => e.service === "food")?.claimed_count).toBe(1);
+  });
+});
+describe("PIN and opaque pass lifecycle", () => {
+  it("locks after three wrong attempts for ten minutes without extending the lock", async () => {
+    for (let n = 1; n <= 3; n++) {
+      const { body } = await service("/api/internal/verify-pin").send({ household_id: householdId, pin: "0000" }).expect(200);
+      expect(body).toEqual({ ok: false, attempts_remaining: 3 - n, locked: n === 3 });
+    }
+    clock += 9 * 60000;
+    expect((await service("/api/internal/verify-pin").send({ household_id: householdId, pin: "2468" })).body.locked).toBe(true);
+    clock += 60000;
+    expect((await service("/api/internal/verify-pin").send({ household_id: householdId, pin: "2468" })).body).toEqual({ ok: true, attempts_remaining: 3, locked: false });
+  });
+  it("shares lockout with printed unlock and counts malformed PINs", async () => {
+    await request(api).post("/api/printed/unlock").send({ code, pin: "no" }).expect(401);
+    await service("/api/internal/verify-pin").send({ household_id: householdId, pin: {} }).expect(200);
+    await request(api).post("/api/printed/unlock").send({ code, pin: "0000" }).expect(429);
+    expect(store.state.pins[householdId].failures).toBe(3);
+  });
+  it("resolves short codes, unknown, expired and revoked states", async () => {
+    const pass = store.state.passes[0];
+    expect(code).toMatch(/^LP1\.[A-Za-z0-9_-]+$/);
+    expect(code).not.toContain(householdId);
+    expect(pass.short_code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    expect((await service("/api/internal/resolve").send({ code: pass.short_code.toLowerCase() })).body.status).toBe("active");
+    await service("/api/internal/resolve").send({ code: "LP1.unknown" }).expect(404);
+    clock += 8 * 86400000;
+    expect((await service("/api/internal/resolve").send({ code })).body.status).toBe("expired");
+    await service(`/api/pass/${id}/revoke`).send({}).expect(200);
+    expect((await service("/api/internal/resolve").send({ code })).body.status).toBe("revoked");
+    const agent = await desk("food");
+    await agent.post("/api/desk/verify").send({ code, role: "food" }).expect(409);
+    expect((await service("/api/internal/verify-pin").send({ household_id: householdId, pin: "2468" })).body.ok).toBe(false);
+  });
+  it("stores salted hashes, preserves the lockout and activity across restarts", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lantern-pass-"));
+    try {
+      const path = join(dir, "state.json");
+      const persistent = new PassStore("/missing-test-seeds", path, () => clock);
+      persistent.issue(persistent.state.households[0], "signed_in", "2468");
+      for (let n = 0; n < 3; n++) persistent.verifyPin(householdId, "0000");
+      const saved = readFileSync(path, "utf8");
+      expect(saved).not.toContain('"2468"');
+      expect(persistent.state.pins[householdId].hash).toHaveLength(64);
+      const restored = new PassStore("/missing-test-seeds", path, () => clock);
+      expect(restored.verifyPin(householdId, "2468").locked).toBe(true);
+      expect(restored.state.households[0].activity_log).toHaveLength(1);
+    } finally { rmSync(dir, { recursive: true }); }
+  });
+});
+describe("authorization and integrations", () => {
+  it.each(["resolve", "verify-pin", "activity"])("guards internal %s", async path => {
+    await request(api).post(`/api/internal/${path}`).send({}).expect(401);
+    await request(api).post(`/api/internal/${path}`).set("x-lantern-service-secret", "wrong").send({}).expect(401);
+  });
+  it("guards summary and reset and fails closed without configuration", async () => {
+    await request(api).get(`/api/internal/households/${householdId}/summary`).expect(401);
+    await request(api).post("/api/admin/reset").expect(401);
+    const unconfigured = createApp({ store }).app;
+    await request(unconfigured).post("/api/internal/resolve").send({ code }).expect(503);
+  });
+  it("requires ownership to issue, read and revoke; reception alone can upgrade", async () => {
+    await request(api).post("/api/pass").send({ household_id: householdId, pin: "2468", tier: "signed_in" }).expect(403);
+    await request(api).get(`/api/pass/${householdId}`).expect(401);
+    await request(api).post(`/api/pass/${id}/revoke`).expect(403);
+    const agent = request.agent(api);
+    await agent.post("/api/auth/demo").send({ identity_id: "demo-1" }).expect(200);
+    await agent.post("/api/pass").send({ household_id: householdId, pin: "2468", tier: "desk_verified" }).expect(403);
+    const reception = await desk("reception");
+    await reception.post("/api/pass").send({ household_id: householdId, pin: "2468", tier: "desk_verified" }).expect(201);
+  });
+  it("creates a limited guest pass without an account, but does not let it self-upgrade", async () => {
+    const guest = request.agent(api);
+    const result = await guest.post("/api/pass").send({ tier: "guest", first_name: "Alex", pin: "1234" }).expect(201);
+    const h = store.household(result.body.household_id)!;
+    expect(h.entitlements.map(e => e.service)).toEqual(["food", "info"]);
+    await guest.post("/api/pass").send({ tier: "signed_in", household_id: h.household_id, pin: "1234" }).expect(403);
+    await guest.get(`/api/pass/${householdId}`).expect(401);
+  });
+  it("printed PIN session is read-only and the public code does not expose data", async () => {
+    const printed = request.agent(api);
+    await printed.post("/api/printed/unlock").send({ code, pin: "2468" }).expect(200);
+    expect((await printed.get(`/api/pass/${householdId}`).expect(200)).body.read_only).toBe(true);
+    await printed.post(`/api/pass/${id}/revoke`).expect(403);
+    await printed.post("/api/pass").send({ household_id: householdId, pin: "2468", tier: "signed_in" }).expect(403);
+  });
+  it("shows the actual live remaining balance, never a hard-coded amount", async () => {
+    const live = createApp({ store, serviceSecret: secret, fetcher: async input => new Response(JSON.stringify(String(input).includes("allowances") ? { allowances: [{ household_id: householdId, category: "groceries", amount_cents: 20000, remaining_cents: 15682 }], recent: [] } : { lodging: { status: "confirmed", host_first_name: "Dale" } }), { status: 200 }) }).app;
+    const response = await request(live).get(`/api/pass/${householdId}`).set("x-lantern-service-secret", secret).expect(200);
+    expect(response.body.ledger.source).toBe("live");
+    expect(response.body.ledger.allowances[0].remaining_cents).toBe(15682);
+    expect(response.body.lodging.host_first_name).toBe("Dale");
+    expect(response.body.qr_svg).toContain("<svg");
+    expect(response.body.qr_svg).not.toContain(householdId);
+  });
+  it("marks offline neighbour data as fallback and accepts Pay activity", async () => {
+    await service("/api/internal/activity").send({ household_id: householdId, role: "merchant", actor: "Northfield Market", what: "Northfield Market used $43.18." }).expect(201);
+    const response = await request(api).get(`/api/pass/${householdId}`).set("x-lantern-service-secret", secret).expect(200);
+    expect(response.body.ledger.source).toBe("demo_fallback");
+    expect(response.body.household.activity_log.at(-1).actor).toBe("Northfield Market");
+  });
+  it("rejects cross-origin mutations", async () => {
+    await request(api).post("/api/auth/demo").set("Origin", "https://untrusted.example").send({ identity_id: "demo-1" }).expect(403);
+  });
+  it("exchanges one-time simulated OIDC codes and rejects off-site redirects", async () => {
+    const agent = request.agent(api);
+    await agent.post("/api/auth/demo").send({ identity_id: "demo-1" });
+    await agent.get("/oidc/authorize?response_type=code&redirect_uri=https://evil.example").expect(400);
+    const redirectUri = "http://localhost:4002/oidc/callback";
+    const authorization = await agent.get(`/oidc/authorize?response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}&state=demo`).expect(302);
+    const url = new URL(authorization.headers.location);
+    expect(url.searchParams.get("state")).toBe("demo");
+    const grant = { grant_type: "authorization_code", code: url.searchParams.get("code"), redirect_uri: redirectUri };
+    const token = await agent.post("/oidc/token").send(grant).expect(200);
+    const info = await agent.get("/oidc/userinfo").set("Authorization", `Bearer ${token.body.access_token}`).expect(200);
+    expect(info.body).toEqual({ sub: householdId, given_name: "Marguerite", locale: "en", simulated: true });
+    await agent.post("/oidc/token").send(grant).expect(400);
+  });
+});

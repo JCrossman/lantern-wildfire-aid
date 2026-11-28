@@ -16,6 +16,16 @@ for (const [service, path, device] of [
       const response = await page.goto(`${url[service]}${path}`, { waitUntil: 'domcontentloaded' });
       expect(response.status()).toBe(200);
       await checkPage(page, `${service}-${path.replaceAll('/', '_')}`, testInfo);
+      if (service === 'app' && path === '/board') {
+        await page.getByRole('button', { name: 'Enter as demo coordinator' }).click();
+        await expect(page.getByRole('heading', { name: 'Next actions' })).toBeVisible();
+        await checkPage(page, 'coordinator-workspace', testInfo);
+      }
+      if (service === 'pass' && path === '/signin') {
+        await page.getByRole('button', { name: 'Sign in to your pass' }).click();
+        await expect(page.getByRole('heading', { name: /Your pass,/ })).toBeVisible();
+        await checkPage(page, 'resident-signed-in', testInfo);
+      }
       expect(uncaught).toEqual([]);
     } finally { await ctx.close(); }
   });

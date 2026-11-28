@@ -26,7 +26,8 @@ failed = False
 def scan(data, location):
     global failed
     for name, value in values:
-        if (value.lower() in data.lower()) if name.startswith("AZURE_") else (value in data):
+        found = value.lower() in data.lower() if name.startswith("AZURE_") else value in data
+        if found:
             # Locations may themselves contain sensitive strings; print only an identifier.
             print(f"BLOCK: exact {name} value in {location}", file=sys.stderr)
             failed = True
@@ -52,11 +53,19 @@ worktree = git("ls-files", "-co", "--exclude-standard", "-z").split(b"\0")
 count = 0
 for raw in filter(None, worktree):
     path = Path(os.fsdecode(raw))
-    if not path.is_symlink() and path.is_file():
-        count += 1
-        scan(path.read_bytes(), f"publishable file #{count}")
+    if path.is_symlink() or not path.is_file():
+        continue
+    count += 1
+    data = path.read_bytes()
+    scan(data, f"publishable file #{count}")
+    if subprocess.run(["gitleaks", "stdin", "--no-banner", "--redact=100",
+                       "--log-level=error"], input=data).returncode:
+        print(f"BLOCK: credential pattern or scanner failure in publishable file #{count}", file=sys.stderr)
+        failed = True
 
-result = subprocess.run(["gitleaks", "git", "--no-banner", "--redact=100", "--log-opts=--all", "."]).returncode
+result = subprocess.run(["gitleaks", "git", "--no-banner", "--redact=100",
+                         "--gitleaks-ignore-path", "scripts/.gitleaksignore",
+                         "--log-opts=--all", "."]).returncode
 if result or failed:
     sys.exit("Secret scan failed. Do not publish; investigate privately and rotate exposed credentials.")
 print(f"PASS: gitleaks history and exact-value checks ({len(objects)} reachable objects, {count} publishable files).")

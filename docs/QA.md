@@ -8,6 +8,10 @@
 | Credential hygiene | Gitleaks checked 32 reachable commits with zero findings. Exact-value scan checked 256 Git objects and 61 publishable worktree files for the running owner's token value and private Azure identifiers; no match. A separate disposable repository confirmed both uncommitted and historical synthetic canaries fail without printing values. Scan again on the final revision. |
 | Apple Wallet | Access not approved. Dedicated identity has no grants and is not attached; no signing values were fetched. A web pass, a signed download, an accepted Wallet push request, and an observed update on an actual iPhone are four different outcomes. |
 
+**12:52 update:** `lantern-app` served its real revision. Intake, coordinator login and the authenticated board rendered at the requested sizes. The ordinary 404 response passed. All three views had one serious `role-img-alt` finding in the GoA callout's decorative icon (`goa-callout` → `goa-icon` → `.goa-icon`); reported to Session A. Pass and Pay were still pending.
+
+**12:55 update:** Pass public pages and safe errors passed 5/5. Signed-in mobile Pass rendered but its Pay-unavailable callout has the same decorative-icon finding; reported to Session C. A later history scan found 21 repeated matches in mocked Wallet tests. The Wallet owner confirmed they were hand-written synthetic APNs inputs, not device credentials, and replaced inline fixtures. Only the exact historical commit/rule/line fingerprints are baselined; current file contents and all other commits remain scanned.
+
 ## Run the checks
 
 From `e2e/`: `npm ci && npx playwright install chromium && npm run smoke`. Uses the three deployed URLs by default. Override `APP_URL`, `PASS_URL`, `PAY_URL` for an isolated local stack. The read-only smoke tests check actual service health, visible disclaimer, heading, language, phone overflow, JavaScript errors, axe results and ordinary error responses. Browser traces, screenshots and video are off so test artifacts do not record pass codes, PINs or cookies.

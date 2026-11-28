@@ -39,7 +39,9 @@ revision=$(azl containerapp update -g "$group" -n "$app" --image "$image" --revi
 [[ "$revision" == "$app--r$tag" ]] || { echo "Unexpected revision: $revision" >&2; exit 1; }
 for _ in {1..60}; do
   ready=$(azl containerapp show -g "$group" -n "$app" --query properties.latestReadyRevisionName -o tsv)
-  if [[ "$ready" == "$revision" ]] && [[ $(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "https://$fqdn/healthz" || true) == 200 ]]; then
+  if [[ "$ready" == "$revision" ]] &&
+     [[ $(curl -sS -o "$stage/health.json" -w '%{http_code}' --max-time 10 "https://$fqdn/healthz" || true) == 200 ]] &&
+     node -e 'try { const h=JSON.parse(require("fs").readFileSync(process.argv[1])); process.exit(h.ok===true && h.service===process.argv[2] && h.placeholder!==true ? 0 : 1); } catch { process.exit(1); }' "$stage/health.json" "$app"; then
     printf '%s is ready: https://%s\n' "$revision" "$fqdn"; exit 0
   fi
   sleep 3

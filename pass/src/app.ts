@@ -16,7 +16,7 @@ interface Options {
   demoAuth?: boolean;
   seedDir?: string;
   fetcher?: typeof fetch;
-  walletRouter?: Router;
+  walletRouter?: Router & { availability?: () => { apple: boolean; google: boolean }; refreshPass?: (householdId: string) => Promise<unknown> };
   staticDir?: string;
 }
 const roleService: Record<Role, Service> = { reception: "lodging", food: "food", funding: "funding", pharmacy: "pharmacy", tracing: "safe_checkin" };
@@ -120,7 +120,10 @@ export function createApp(options: Options) {
 
   app.get("/healthz", (_req, res) => { res.json({ ok: true, service: "lantern-pass" }); });
   app.get("/favicon.ico", (_req, res) => { res.status(204).end(); });
-  app.get("/api/config", (_req, res) => { res.json({ simulated: true, demo_auth: options.demoAuth !== false, wallet_available: !!options.walletRouter, app_url: options.appUrl ?? "http://localhost:4001", pay_url: options.payUrl ?? "http://localhost:4003" }); });
+  app.get("/api/config", (_req, res) => {
+    const wallet = options.walletRouter?.availability?.();
+    res.json({ simulated: true, demo_auth: options.demoAuth !== false, wallet_available: !!(wallet?.apple || wallet?.google), app_url: options.appUrl ?? "http://localhost:4001", pay_url: options.payUrl ?? "http://localhost:4003" });
+  });
   app.get("/api/auth/identities", (_req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated sign-in is turned off." }); return; }
     res.json({ identities: store.state.identities, simulated: true });

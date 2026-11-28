@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# Lossless lantern-pass rollout. Holder state lives only on the running replica
+# (/srv/pass/.data/pass.json and wallet-registrations.json), so a new revision must
+# start from an exact, hash-verified copy. Only hashes and counts are printed.
+#
+#   infra/pass-lossless.sh status
+#   infra/pass-lossless.sh prepare            # Multiple revision mode, traffic pinned to the serving revision
+#   infra/pass-lossless.sh snapshot           # private copy of the serving revision's state, hash-bracketed
+#   infra/pass-lossless.sh arm                # snapshot -> two Lantern-only restore secrets
+#   infra/pass-lossless.sh stage IMAGE        # candidate revision at 0% traffic, restores from the secrets
+#   infra/pass-lossless.sh verify             # candidate and incumbent hashes equal the snapshot
+#   infra/pass-lossless.sh restage            # restart candidate after a fresh snapshot + arm
+#   LANTERN_PAUSE_CONFIRMED=yes infra/pass-lossless.sh promote
+#   infra/pass-lossless.sh disarm             # replace restore secrets so a later restart fails closed
+#
+# Requires LANTERN_PRIVATE_DIR outside the repository. Never commit or share its contents.
+set -euo pipefail
+
+group=rg-lantern-hackathon
+app=lantern-pass
+port=4002
+dir=/srv/pass/.data
+files=(pass.json wallet-registrations.json)
+subscription=${AZURE_SUBSCRIPTION_ID:-$(az account show --query id -o tsv)}
+azl() { az "$@" --subscription "$subscription" --only-show-errors; }
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+private=${LANTERN_PRIVATE_DIR:?Set LANTERN_PRIVATE_DIR to a private directory outside the repository}
+umask 077
+mkdir -p "$private"
+chmod 700 "$private"
+case "$(cd "$private" && pwd -P)/" in "$(cd "$root" && pwd -P)/"*) echo "LANTERN_PRIVATE_DIR must be outside the repository." >&2; exit 1 ;; esac
+die() { echo "ABORT: $*" >&2; exit 1; }
+short() { awk '{print substr($1,1,12), $2}'; }
+
+api=2024-03-01
+to=$(command -v timeout || command -v gtimeout || true)
+# az containerapp exec needs a terminal and splits --command on spaces (no quoting), so commands stay simple.
+rexec() {
+  if script --version >/dev/null 2>&1; then
+    ${to:+$to 90} script -qec "az containerapp exec --subscription $subscription -g $group -n $app --revision $1 --command '$2'" /dev/null < <(sleep 60) 2>/dev/null | tr -d '\r' || true
+  else
+    ${to:+$to 90} script -q /dev/null az containerapp exec --subscription "$subscription" -g "$group" -n "$app" --revision "$1" --command "$2" < <(sleep 60) 2>/dev/null | tr -d '\r' || true
+  fi
+}
+# Prints "<sha256> <file>" for both state files on a revision, or fails.
+hashes() {
+  local out
+  out=$(rexec "$1" "sha256sum $dir/${files[0]} $dir/${files[1]}" | sed -nE "s#^([0-9a-f]{64})  $dir/([a-z.-]+)\$#\\1 \\2#p")
+  [[ $(wc -l <<<"$out") -eq 2 && -n "$out" ]] || die "could not read state hashes on $1"
+  echo "$out"
+}
+expected() { [[ -s "$private/hashes.txt" ]] || die "no snapshot; run snapshot first"; cat "$private/hashes.txt"; }
+mode() { azl containerapp show -g "$group" -n "$app" --query properties.configuration.activeRevisionsMode -o tsv; }
+traffic() { azl containerapp ingress traffic show -g "$group" -n "$app" -o json; }
+incumbent() {
+  traffic | node -e 'const t=JSON.parse(require("fs").readFileSync(0));const live=t.filter(x=>x.weight>0);if(live.length!==1||!live[0].revisionName||live[0].weight!==100||t.some(x=>x.latestRevision&&x.weight>0))process.exit(1);console.log(live[0].revisionName)' ||
+    die "traffic is not pinned 100% to one named revision; run prepare"
+}
+candidate() { [[ -s "$private/candidate.txt" ]] || die "no staged candidate"; cat "$private/candidate.txt"; }
+replicas() { azl containerapp replica list -g "$group" -n "$app" --revision "$1" --query '[].name' -o tsv | sort | tr '\n' ' '; }
+running() { azl containerapp revision show -g "$group" -n "$app" --revision "$1" --query '[properties.active,properties.runningState,properties.replicas]' -o tsv | tr '\t' ' '; }
+
+cmd=${1:-status}
+case "$cmd" in
+status)
+  echo "mode: $(mode)"
+  traffic | node -e 'for (const t of JSON.parse(require("fs").readFileSync(0))) console.log("traffic:", t.revisionName ?? "latest", t.weight)'
+  azl containerapp revision list -g "$group" -n "$app" --query '[?properties.active].[name,properties.runningState,properties.replicas]' -o tsv
+  ;;
+prepare)
+  if [[ $(mode) == Single ]]; then
+    serving=$(azl containerapp show -g "$group" -n "$app" --query properties.latestReadyRevisionName -o tsv)
+    before=$(replicas "$serving")
+    azl containerapp revision set-mode -g "$group" -n "$app" --mode multiple -o none
+    azl containerapp ingress traffic set -g "$group" -n "$app" --revision-weight "$serving=100" -o none
+    [[ $(incumbent) == "$serving" ]] || die "traffic was not pinned to $serving"
+    after=$(replicas "$serving")
+    [[ "$before" == "$after" ]] || die "serving replica changed during prepare ($before -> $after)"
+    echo "Multiple mode; 100% pinned to $serving; replica unchanged."
+  else
+    echo "Already Multiple; serving revision $(incumbent)."
+  fi
+  ;;
+snapshot)
+  inc=$(incumbent)
+  h1=$(hashes "$inc")
+  for f in "${files[@]}"; do
+    rexec "$inc" "base64 $dir/$f" | grep -E '^[A-Za-z0-9+/=]+$' | base64 -d > "$private/$f.new"
+  done
+  h2=$(hashes "$inc")
+  [[ "$h1" == "$h2" ]] || die "state changed during the snapshot; writes are not paused"
+  local_h=$(cd "$private" && for f in "${files[@]}"; do printf '%s %s\n' "$(shasum -a 256 "$f.new" | cut -d' ' -f1)" "$f"; done)
+  [[ "$local_h" == "$h1" ]] || die "private copy does not match the replica"
+  for f in "${files[@]}"; do mv "$private/$f.new" "$private/$f"; done
+  echo "$h1" > "$private/hashes.txt"
+  echo "Snapshot of $inc:"; short < "$private/hashes.txt"
+  node -e 'const fs=require("fs"),d=process.argv[1],p=JSON.parse(fs.readFileSync(d+"/pass.json")),r=JSON.parse(fs.readFileSync(d+"/wallet-registrations.json")),n=v=>Array.isArray(v)?v.length:Object.keys(v||{}).length;
+    console.log("counts: households",n(p.households),"passes",n(p.passes),"pins",n(p.pins),"claims",n(p.claims),"wallet passes",n(r.devices),"wallet devices",Object.values(r.devices||{}).reduce((a,v)=>a+n(v),0))' "$private" || echo "counts: unavailable"
+  ;;
+arm|disarm)
+  [[ $(mode) == Multiple ]] || die "run prepare first; a secret change in Single mode could replace the serving revision"
+  inc=$(incumbent)
+  before=$(replicas "$inc")
+  if [[ "$cmd" == arm ]]; then
+    expected >/dev/null
+    while read -r sum f; do
+      printf '%s:%s' "$sum" "$(gzip -n -9 -c "$private/$f" | base64 | tr -d '\n')" > "$private/$f.secret"
+    done < "$private/hashes.txt"
+  else
+    for f in "${files[@]}"; do printf 'disarmed:' > "$private/$f.secret"; done
+  fi
+  # Set both values in-process so they never appear in a local process list.
+  azpy=${LANTERN_AZ_PYTHON:-$(sed -nE 's#.* (/[^ ]*/bin/python[0-9.]*) -Im azure\.cli.*#\1#p' "$(command -v az)" | head -1)}
+  [[ -x "$azpy" ]] || die "could not locate the Azure CLI's Python to set secrets privately"
+  "$azpy" -I - "$subscription" "$group" "$app" "$private" <<'PY'
+import os, sys
+from azure.cli.core import get_default_cli
+sub, group, app, d = sys.argv[1:5]
+secrets = [n + "=" + open(os.path.join(d, f + ".secret")).read() for n, f in (("pass-restore-state", "pass.json"), ("pass-restore-wallet", "wallet-registrations.json"))]
+sys.exit(get_default_cli().invoke(["containerapp", "secret", "set", "-g", group, "-n", app, "--subscription", sub, "--only-show-errors", "-o", "none", "--secrets", *secrets]))
+PY
+  # Confirm the stored values byte-for-byte without printing them.
+  azl containerapp secret list -g "$group" -n "$app" --show-values -o json | node -e '
+    const fs=require("fs"),d=process.argv[1],s=Object.fromEntries(JSON.parse(fs.readFileSync(0)).map(x=>[x.name,x.value]));
+    const ok=[["pass-restore-state","pass.json"],["pass-restore-wallet","wallet-registrations.json"]].every(([n,f])=>s[n]===fs.readFileSync(d+"/"+f+".secret","utf8"));
+    process.exit(ok?0:1)' "$private" || { rm -f "$private"/*.secret; die "stored restore secrets do not match"; }
+  rm -f "$private"/*.secret
+  [[ $(incumbent) == "$inc" && $(replicas "$inc") == "$before" ]] || die "serving revision or replica changed while setting secrets"
+  echo "Restore secrets ${cmd}ed and confirmed (values not shown); $inc untouched."
+  ;;
+stage)
+  image=${2:?Usage: stage IMAGE}
+  [[ $(mode) == Multiple ]] || die "run prepare first"
+  inc=$(incumbent)
+  expected >/dev/null
+  azl containerapp secret list -g "$group" -n "$app" --query '[].name' -o tsv | grep -qx pass-restore-state || die "run arm first"
+  suffix="c$(sed -E 's#.*:([0-9a-f]{7}).*#\1#' <<<"$image")-$(openssl rand -hex 5)"
+  read -r -d '' boot <<'SH' || true
+set -eu
+umask 077
+d=/srv/pass/.data
+mkdir -p "$d"
+restore() {
+  if [ -e "$d/$2" ]; then return 0; fi
+  sum=${1%%:*}
+  printf '%s' "${1#*:}" | base64 -d > "$d/.$2.gz"
+  gzip -dc "$d/.$2.gz" > "$d/.$2.tmp"
+  rm -f "$d/.$2.gz"
+  echo "$sum  $d/.$2.tmp" | sha256sum -c -s
+  mv "$d/.$2.tmp" "$d/$2"
+}
+restore "${LANTERN_RESTORE_STATE:?}" pass.json
+restore "${LANTERN_RESTORE_WALLET:?}" wallet-registrations.json
+unset LANTERN_RESTORE_STATE LANTERN_RESTORE_WALLET
+echo "lantern-pass: verified state restored"
+exec npm start
+SH
+  body="$private/template.json"
+  id=$(azl containerapp show -g "$group" -n "$app" --query id -o tsv)
+  azl rest --method get --url "https://management.azure.com$id?api-version=$api" |
+    IMAGE="$image" SUFFIX="$suffix" BOOT="$boot" node -e '
+      const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, strip(x)])) : v;
+      const t = strip(JSON.parse(require("fs").readFileSync(0)).properties.template); const c = t.containers[0];
+      c.image = process.env.IMAGE; c.command = ["/bin/sh"]; c.args = ["-c", process.env.BOOT];
+      c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_"));
+      c.env.push({ name: "LANTERN_RESTORE_STATE", secretRef: "pass-restore-state" }, { name: "LANTERN_RESTORE_WALLET", secretRef: "pass-restore-wallet" });
+      t.revisionSuffix = process.env.SUFFIX;
+      process.stdout.write(JSON.stringify({ properties: { template: t } }));' > "$body"
+  azl rest --method patch --url "https://management.azure.com$id?api-version=$api" --body "@$body" -o none
+  rm -f "$body"
+  cand="$app--$suffix"
+  echo "$cand" > "$private/candidate.txt"
+  [[ $(incumbent) == "$inc" ]] || die "traffic moved off $inc"
+  for _ in {1..60}; do
+    state=$(running "$cand" || true)
+    [[ "$state" == "True Running 1" || "$state" == "True RunningAtMaxScale 1" ]] && break
+    sleep 5
+  done
+  echo "Candidate $cand: ${state:-unknown}; traffic still 100% on $inc."
+  ;;
+verify)
+  inc=$(incumbent); cand=$(candidate); exp=$(expected)
+  c=$(hashes "$cand"); i=$(hashes "$inc")
+  echo "snapshot:";  short <<<"$exp"
+  echo "candidate:"; short <<<"$c"
+  echo "incumbent:"; short <<<"$i"
+  [[ "$c" == "$exp" ]] || die "candidate state differs from the snapshot"
+  out=$(rexec "$cand" "wget -qO- http://127.0.0.1:$port/healthz"); [[ "$out" == *'"ok":true'* ]] || die "candidate healthz failed"
+  out=$(rexec "$cand" "wget -qO- http://127.0.0.1:$port/api/wallet/availability"); [[ "$out" == *'"apple":true'* ]] || die "candidate Apple Wallet unavailable"
+  canonical=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
+  out=$(rexec "$cand" "wget -qO- --header=Host:$canonical http://127.0.0.1:$port/"); [[ "$out" == *'<html'* ]] || die "candidate does not serve the canonical host"
+  fqdn=$(azl containerapp revision show -g "$group" -n "$app" --revision "$cand" --query properties.fqdn -o tsv)
+  guard=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/")
+  write=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' -d '{}' "https://$fqdn/api/internal/activity")
+  health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/healthz")
+  [[ "$guard" == 421 && "$write" == 421 && "$health" == 200 ]] || die "candidate revision hostname is not blocked (/ $guard, write $write, healthz $health)"
+  [[ $(hashes "$cand") == "$exp" ]] || die "candidate state changed during verification"
+  echo "Candidate healthy, apple:true, serves the canonical host; its revision hostname returns 421 for pages and writes."
+  if [[ "$i" == "$exp" ]]; then echo "Incumbent unchanged since snapshot: promote can proceed under a pause."
+  else echo "Incumbent has newer writes: under a pause run snapshot, arm, restage, verify."; fi
+  ;;
+restage)
+  cand=$(candidate)
+  azl containerapp revision restart -g "$group" -n "$app" --revision "$cand" -o none
+  sleep 20
+  for _ in {1..60}; do state=$(running "$cand" || true); [[ "$state" == "True Running 1" || "$state" == "True RunningAtMaxScale 1" ]] && break; sleep 5; done
+  echo "Candidate $cand restarted: ${state:-unknown}. Run verify."
+  ;;
+promote)
+  [[ "${LANTERN_PAUSE_CONFIRMED:-}" == yes ]] || die "set LANTERN_PAUSE_CONFIRMED=yes only after the coordinator confirms every Pass, Pay, desk and Wallet writer is paused"
+  inc=$(incumbent); cand=$(candidate); exp=$(expected)
+  [[ $(hashes "$inc") == "$exp" ]] || die "incumbent changed since the snapshot; re-snapshot, arm, restage, verify"
+  [[ $(hashes "$cand") == "$exp" ]] || die "candidate state differs from the snapshot"
+  azl containerapp ingress traffic set -g "$group" -n "$app" --revision-weight "$cand=100" "$inc=0" -o none
+  echo "Traffic switched to $cand at $(date -u +%H:%M:%SZ); draining 45 s."
+  sleep 45
+  post_inc=$(hashes "$inc"); post_cand=$(hashes "$cand")
+  [[ "$post_inc" == "$exp" ]] || die "a write reached $inc after the final check; it is not on the candidate. Keep the pause; operator decision required (no automatic rollback)."
+  [[ "$post_cand" == "$exp" ]] || die "candidate already has new writes; the pause was not held"
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)/")
+  [[ "$code" == 200 ]] || die "canonical host returned $code after the switch; candidate is still unwritten, so traffic can be returned to $inc"
+  echo "Promoted. Incumbent and candidate both equal the snapshot after drain; canonical host 200. $inc stays active at 0% until released."
+  ;;
+*) echo "Unknown command: $cmd" >&2; exit 2 ;;
+esac

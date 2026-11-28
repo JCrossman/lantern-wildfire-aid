@@ -3,6 +3,13 @@ set -euo pipefail
 
 case "${1:-}" in app|pass|pay) service=$1 ;; *) echo "Usage: infra/deploy.sh app|pass|pay" >&2; exit 2 ;; esac
 [[ $# == 1 ]] || { echo "Expected exactly one service name." >&2; exit 2; }
+build_only=${LANTERN_BUILD_ONLY:-0}
+ref=${LANTERN_REF:-HEAD}
+if [[ "$service" == pass && "$build_only" != 1 && "${LANTERN_ALLOW_PASS_STATE_RESET:-0}" != 1 ]]; then
+  echo "lantern-pass keeps holder passes, PINs and Wallet registrations on its running replica; a direct image update erases them." >&2
+  echo "Build with LANTERN_BUILD_ONLY=1, then roll out with infra/pass-lossless.sh (see infra/README.md)." >&2
+  exit 1
+fi
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$root"
 group=rg-lantern-hackathon
@@ -18,23 +25,25 @@ actual_environment=$(azl containerapp show -g "$group" -n "$app" --query propert
 [[ "${actual_environment##*/}" == "$expected_environment" ]] || { echo "Environment mismatch for $app (expected $expected_environment)." >&2; exit 1; }
 fqdn=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
 [[ -n "$fqdn" ]] || { echo "No ingress for $app." >&2; exit 1; }
-git cat-file -e "HEAD:$service/Dockerfile" || { echo "Commit $service/Dockerfile before deploying." >&2; exit 1; }
-if [[ -n $(git status --porcelain -- "$service" story/data ui-kit) ]]; then
+ref=$(git rev-parse --verify "$ref^{commit}")
+git cat-file -e "$ref:$service/Dockerfile" || { echo "Commit $service/Dockerfile before deploying." >&2; exit 1; }
+if [[ "${LANTERN_REF:-HEAD}" == HEAD && -n $(git status --porcelain -- "$service" story/data ui-kit) ]]; then
   echo "Commit service, seed and kit changes before deploying; only committed files can be uploaded." >&2; exit 1
 fi
 
 # Assemble an allowlisted build context; never upload the worktree or local signing material.
 stage=$(mktemp -d "${TMPDIR:-/tmp}/lantern-build.XXXXXXXX")
 trap 'find "$stage" -depth -delete' EXIT
-git archive "HEAD:$service" | tar -xf - -C "$stage"
+git archive "$ref:$service" | tar -xf - -C "$stage"
 mkdir -p "$stage/story/data" "$stage/ui-kit"
-git archive HEAD ui-kit | tar -xf - -C "$stage"
-if git cat-file -e HEAD:story/data 2>/dev/null; then
-  git archive HEAD story/data | tar -xf - -C "$stage"
+git archive "$ref" ui-kit | tar -xf - -C "$stage"
+if git cat-file -e "$ref:story/data" 2>/dev/null; then
+  git archive "$ref" story/data | tar -xf - -C "$stage"
 fi
-tag="$(git rev-parse --short=12 HEAD)-$(openssl rand -hex 3)"
+tag="$(git rev-parse --short=12 "$ref")-$(openssl rand -hex 3)"
 image="$login_server/lantern/$service:$tag"
 azl acr build -r "$registry" -t "lantern/$service:$tag" --platform linux/amd64 "$stage"
+if [[ "$build_only" == 1 ]]; then printf 'Built %s (no revision created)\n' "$image"; exit 0; fi
 revision=$(azl containerapp update -g "$group" -n "$app" --image "$image" --revision-suffix "r$tag" --query properties.latestRevisionName -o tsv)
 [[ "$revision" == "$app--r$tag" ]] || { echo "Unexpected revision: $revision" >&2; exit 1; }
 for _ in {1..60}; do

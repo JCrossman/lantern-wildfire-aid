@@ -12,9 +12,25 @@ Use synthetic data only. All three new apps and the dedicated registry, model ac
 
 1. Sign in with `az login`, then set `AZURE_SUBSCRIPTION_ID` to your subscription (or select it with `az account set` and check `az account show`). The script passes that subscription on every Azure call.
 2. Commit a `Dockerfile` and lockfile in `app/`, `pass/`, or `pay/`. Start with [the Node template](templates/Dockerfile.node). The **build context is the service directory**, assembled from committed files, with `story/data/` and `ui-kit/` added inside it. `COPY package*.json ./` works; do not use `COPY app/` or `COPY ../`. The template also puts the kit at `/srv/ui-kit` for `file:../ui-kit` dependencies and sets `SEED_DIR=/srv/story/data`. Keep credentials outside all build contexts and Docker build arguments.
-3. From the repository run `./infra/deploy.sh pass` (or `app`, `pay`). The environment is validated per service; optionally set `LANTERN_ENVIRONMENT` to the expected environment name. ACR builds Linux AMD64, and the script updates only the selected app's image, preserving identities, Wallet secret references and environment variables. Success requires the new revision to be ready and its public `/healthz` to return 200. No local Docker installation is required.
+3. From the repository run `./infra/deploy.sh app` (or `pay`). The environment is validated per service; optionally set `LANTERN_ENVIRONMENT` to the expected environment name. ACR builds Linux AMD64, and the script updates only the selected app's image, preserving identities, Wallet secret references and environment variables. Success requires the new revision to be ready and its public `/healthz` to return 200. No local Docker installation is required. `LANTERN_REF=<commit>` builds a pushed commit instead of `HEAD`; `LANTERN_BUILD_ONLY=1` stops after the image build. **`pass` refuses a direct update** (see below) unless `LANTERN_ALLOW_PASS_STATE_RESET=1`.
 
 An unshipped service intentionally responds **503** to page requests and marks `/healthz` with `"placeholder":true`. That is infrastructure readiness, not a working demo.
+
+## Lossless Pass rollout
+
+`lantern-pass` keeps issued passes, PINs, claims and Apple Wallet registrations in `/srv/pass/.data/pass.json` and `wallet-registrations.json` on its single running replica. A new revision starts empty and reseeds, so a plain image update loses every holder's pass. Sessions, sign-in codes and install transfers live in memory and are always lost: holders sign in again.
+
+`infra/pass-lossless.sh` moves the exact files to a new revision. Set `LANTERN_PRIVATE_DIR` to a private folder **outside** the repository; it prints only hashes and counts.
+
+1. `LANTERN_BUILD_ONLY=1 LANTERN_REF=<sha> ./infra/deploy.sh pass` builds the image.
+2. `prepare` switches to Multiple revision mode with 100% pinned to the serving revision (no restart).
+3. `snapshot` copies both files, checking the replica's hashes before and after and against the copy.
+4. `arm` stores them as two Lantern-only Container Apps secrets and confirms the stored values.
+5. `stage IMAGE` creates a candidate at 0% traffic. Its start-up wrapper restores each file only if absent, refuses to start on a hash mismatch, and then runs the normal server. With `NODE_ENV=production` and `PASS_URL`, Pass answers **421** to any host but the main one (only `GET /healthz` and `/api/wallet/availability` are exempt), so the candidate's own revision address cannot take writes.
+6. `verify` checks candidate and incumbent hashes against the snapshot, health, `apple:true`, the main host, and the 421 guard.
+7. Pause every writer: residents, desk, cashiers and Pay top-ups (Pay calls Pass to resolve, verify PINs, log activity and refresh Wallet passes) and Wallet adds or removes. If the incumbent changed since the snapshot, run `snapshot`, `arm`, `restage`, `verify` inside the pause.
+8. `LANTERN_PAUSE_CONFIRMED=yes ... promote` re-checks both hashes, switches traffic, drains 45 s and checks both again. It never overwrites or rolls back automatically: any mismatch stops for an operator decision.
+9. `disarm` afterwards, so an unexpected replica restart fails closed instead of silently restoring an older snapshot.
 
 ## Configuration and local development
 

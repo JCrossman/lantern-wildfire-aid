@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern: say it once, carry it everywhere</title>
+<style>
+:root{
+  --blue:#0070c4; --blue-dark:#004f84; --brand:#0081a2; --brand-dark:#005072; --brand-light:#c8eefa;
+  --info-bg:#eff8ff; --info:#004a8f; --ok:#006f4c; --ok-bg:#f2fffa; --warn:#f9ce2d; --warn-bg:#fff6e5;
+  --bad:#da291c; --bad-bg:#fff6f6; --ink:#333; --ink2:#666; --g100:#f1f1f1; --g200:#dcdcdc; --focus:#feba35;
+  --sans: acumin-pro-semi-condensed, "Helvetica Neue", helvetica-neue, Arial, sans-serif;
+  --mono: roboto-mono, ui-monospace, Menlo, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1d1d1d;font-family:var(--sans);color:var(--ink)}
+#stage{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden}
+#deck{width:1600px;height:900px;position:relative;transform-origin:center center}
+.slide{position:absolute;inset:0;background:#fff;display:none;flex-direction:column;overflow:hidden}
+.slide.active{display:flex}
+.top{height:72px;background:var(--ink);color:#fff;display:flex;align-items:center;gap:20px;padding:0 56px;flex:none}
+.top .mark{font-weight:700;font-size:28px;letter-spacing:.5px;display:flex;align-items:center;gap:12px}
+.top .mark i{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 50% 45%,#ffe9a8 0 30%,var(--focus) 31% 60%,#b86b00 61%);display:inline-block}
+.top .sec{font-size:20px;color:#ddd;border-left:1px solid #777;padding-left:20px}
+.top .clock{margin-left:auto;font-family:var(--mono);font-size:18px;color:#bbb}
+.body{flex:1;padding:44px 72px 24px;display:flex;flex-direction:column;min-height:0}
+.foot{flex:none;height:44px;background:var(--info-bg);border-top:4px solid var(--brand);display:flex;align-items:center;padding:0 56px;font-size:17px;color:var(--ink);gap:16px}
+.foot .n{margin-left:auto;font-family:var(--mono);color:var(--ink2)}
+h1{font-size:64px;line-height:1.08;margin:0 0 20px;font-weight:700;letter-spacing:-.5px}
+h2{font-size:48px;line-height:1.1;margin:0 0 24px;font-weight:700}
+h3{font-size:28px;margin:0 0 10px}
+p,li{font-size:28px;line-height:1.38}
+ul{margin:0;padding-left:1.1em}
+li{margin:.18em 0}
+.lead{font-size:34px;line-height:1.35;color:var(--ink);max-width:1250px}
+.muted{color:var(--ink2)}
+.small{font-size:21px;line-height:1.4}
+.xs{font-size:18px;line-height:1.4}
+.row{display:flex;gap:28px}
+.col{flex:1;min-width:0}
+.card{border:1px solid var(--g200);border-radius:6px;padding:22px 26px;background:#fff}
+.card.blue{border-top:6px solid var(--blue)}
+.card.brand{border-top:6px solid var(--brand)}
+.card.ok{border-top:6px solid var(--ok);background:var(--ok-bg)}
+.card.warn{border-top:6px solid var(--warn);background:var(--warn-bg)}
+.card.bad{border-top:6px solid var(--bad);background:var(--bad-bg)}
+.card.info{border-left:8px solid var(--info);background:var(--info-bg);border-top:1px solid var(--g200)}
+.card h3{margin-top:0}
+.big{font-size:84px;font-weight:700;line-height:1;color:var(--brand-dark)}
+.big.blue{color:var(--blue)}
+.stat{display:flex;flex-direction:column;gap:8px}
+.stat .lbl{font-size:23px;line-height:1.3}
+.src{font-size:16px;color:var(--ink2);margin-top:6px}
+.tag{display:inline-block;font-size:17px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:4px 10px;border-radius:4px;background:var(--g100);color:var(--ink)}
+.tag.live{background:var(--bad);color:#fff}
+.tag.sim{background:var(--warn);color:#333}
+.tag.ver{background:var(--ok);color:#fff}
+.tag.no{background:var(--ink);color:#fff}
+.url{font-family:var(--mono);font-size:19px;color:var(--blue-dark);word-break:break-all}
+a{color:var(--blue)}
+.flow{display:flex;align-items:stretch;gap:0;margin-top:12px}
+.flow .step{flex:1;border:2px solid var(--g200);border-radius:8px;padding:18px 18px;background:#fff;display:flex;flex-direction:column;gap:6px}
+.flow .step h3{font-size:27px;margin:0}
+.flow .step p{font-size:20px;line-height:1.35;margin:0}
+.flow .arrow{width:46px;flex:none;display:grid;place-items:center;font-size:36px;color:var(--brand)}
+.flow .step.l{border-color:var(--brand);background:#f3fbfd}
+.flow .step.p{border-color:var(--blue);background:var(--info-bg)}
+.flow .step.y{border-color:var(--ok);background:var(--ok-bg)}
+.persona{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.persona .card p{font-size:22px;margin:.3em 0 0}
+.persona .card h3{font-size:30px}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.tight li{font-size:23px;line-height:1.35}
+.ticks li::marker{content:"✓  ";color:var(--ok);font-weight:700}
+.cross li::marker{content:"✕  ";color:var(--bad);font-weight:700}
+.receipt{font-family:var(--mono);font-size:26px;line-height:1.55;background:var(--g100);border-radius:6px;padding:18px 24px}
+.receipt b{font-family:var(--sans)}
+.demo{border:3px dashed var(--blue);border-radius:10px;padding:22px 28px;background:var(--info-bg)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--g200);font-size:22px;vertical-align:top}
+th{background:var(--g100);font-size:20px}
+.qr{width:300px;height:300px;flex:none;background:#fff;border:1px solid var(--g200);padding:8px}
+.qr svg{width:100%;height:100%;display:block}
+.hero-q{font-size:30px;line-height:1.45;border-left:8px solid var(--brand);padding:14px 26px;background:#f7fbfc;font-style:italic;max-width:1300px}
+.count{display:flex;gap:10px;align-items:center;margin-top:8px}
+.count span{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-size:28px;font-weight:700;background:var(--bad);color:#fff}
+.count span.one{background:var(--ok)}
+.notes{display:none}
+#nav{position:fixed;bottom:14px;right:18px;display:flex;gap:8px;z-index:5;opacity:.35;transition:opacity .2s}#nav:hover,#nav:focus-within{opacity:1}
+#nav button{font:600 16px var(--sans);padding:10px 16px;border-radius:4px;border:1px solid #888;background:#fff;color:#333;cursor:pointer;min-height:44px}
+#nav button:hover{background:var(--info-bg)}
+#nav button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+#notesPanel{position:fixed;left:0;right:0;bottom:0;max-height:42vh;overflow:auto;background:#111;color:#eee;padding:16px 22px 70px;font:17px/1.5 var(--sans);display:none;z-index:4;border-top:3px solid var(--focus)}
+#notesPanel.on{display:block}
+#notesPanel h4{margin:0 0 6px;color:var(--focus);font-size:16px;letter-spacing:.5px;text-transform:uppercase}
+#notesPanel p,#notesPanel li{font-size:17px;line-height:1.5}
+#help{position:fixed;top:10px;right:16px;color:#aaa;font:13px var(--sans);z-index:5}
+@media print{
+  html,body{background:#fff}
+  #nav,#help,#notesPanel{display:none!important}
+  #stage{position:static;display:block}
+  #deck{transform:none!important;width:auto;height:auto}
+  .slide{position:relative;display:flex!important;width:1600px;height:900px;page-break-after:always}
+}
+</style>
+</head>
+<body>
+<div id="stage">
+<main id="deck" aria-live="polite">
+
+<!-- 1 HOOK -->
+<section class="slide" data-time="0:00" data-sec="Lantern">
+  <div class="body" style="justify-content:center">
+    <span class="tag">Climate + Health Hackathon · Mutual Aid for Wildfire Evacuation</span>
+    <h1 style="font-size:88px;margin-top:24px">Lantern</h1>
+    <p class="lead" style="font-size:44px;margin:0 0 30px"><b>Say it once. Carry it everywhere. Spend it with dignity.</b></p>
+    <div class="hero-q">"It's me and my mom Marguerite, 78, uses a walker, she CANNOT do stairs, plus her little dog. She left her blood pressure pills on the counter…"<div class="xs muted" style="font-style:normal;margin-top:6px">Priya, posting from Highway 16 (fictional composite)</div></div>
+    <p class="small muted" style="margin-top:30px">AI matching for mutual aid · a pass every desk can scan · a merchant app that redeems relief with government visibility</p>
+  </div>
+  <aside class="notes">
+    <h4>0:00 to 0:25 · Hook</h4>
+    <p>"It's a Friday in July. Jasper is on fire. Priya picks up her mom Marguerite: 78, a walker, a little dog, and her blood pressure pills still on the kitchen counter. Over the next eighteen hours Priya will explain her mother's situation four times, to four different people, on a phone at 20 percent."</p>
+    <p>"We built Lantern so she only has to say it once."</p>
+  </aside>
+</section>
+
+<!-- 2 PEOPLE -->
+<section class="slide" data-time="0:10" data-sec="The people">
+  <div class="body">
+    <h2>Four people, one evacuation</h2>
+    <div class="persona">
+      <div class="card brand"><h3>Marguerite, 78</h3><p>Walker. No stairs. A small dog. Daily medication, left behind.</p><p class="small muted">Hates repeating her story to strangers.</p></div>
+      <div class="card blue"><h3>Priya</h3><p>Her daughter. Posts on Facebook, Reddit, texts the hotline, emails reception.</p><p class="small muted">Same story, four channels.</p></div>
+      <div class="card ok"><h3>Dale</h3><p>West Edmonton. Ground-floor suite with a ramp, built for his late father.</p><p class="small muted">14 replies; can't tell who still needs it.</p></div>
+      <div class="card warn"><h3>Aisha</h3><p>Reception-centre volunteer. Six tabs, a clipboard, a line out the door.</p><p class="small muted">Re-types every story by hand.</p></div>
+    </div>
+    <div style="margin-top:34px">
+      <h3>How many times Marguerite's story is told</h3>
+      <div class="row" style="align-items:center;gap:60px">
+        <div><div class="small muted">Today</div><div class="count"><span>1</span><span>2</span><span>3</span><span>4</span></div><div class="xs muted" style="margin-top:6px">group posts · hotline · reception form · pharmacy</div></div>
+        <div style="font-size:48px;color:var(--brand)">→</div>
+        <div><div class="small muted">With Lantern</div><div class="count"><span class="one">1</span></div><div class="xs muted" style="margin-top:6px">said once; every other desk scans</div></div>
+      </div>
+    </div>
+    <p class="xs muted" style="margin-top:auto">Personas are fictional composites. Each detail is patterned on posts in the organisers' de-identified dataset.</p>
+  </div>
+  <aside class="notes">
+    <h4>0:10 to 0:25 · People</h4>
+    <p>Point at each card. Dale: "He posted once and got fourteen replies in four places. He asks: what's the right channel?" Aisha: "She can't tell which need is oldest or which offer is real."</p>
+    <p>Land it: "Four tellings becomes one."</p>
+  </aside>
+</section>
+
+<!-- 3 PROBLEM -->
+<section class="slide" data-time="0:25" data-sec="The verified problem">
+  <div class="body">
+    <h2>The problem is real, and it's information, not goodwill</h2>
+    <div class="row" style="gap:24px">
+      <div class="col card blue stat"><div class="big blue">~25,000</div><div class="lbl">people ordered out of Jasper in July 2024</div><div class="src">Source: Public Safety Canada</div></div>
+      <div class="col card blue stat"><div class="big blue">80,000+</div><div class="lbl">evacuated from Fort McMurray in 2016</div><div class="src">Source: Canadian Red Cross</div></div>
+      <div class="col card brand stat"><div class="big">41%</div><div class="lbl">of 208 public mutual-aid posts are people asking <b>where</b> or <b>how</b> (information_navigation)</div><div class="src">Organisers' dataset, 8 events</div></div>
+      <div class="col card brand stat"><div class="big" style="font-size:68px">21 of 43</div><div class="lbl">requests are <b>helpers</b> asking where to send help; 18 are households with a specific unmet need</div><div class="src">Organisers' dataset</div></div>
+    </div>
+    <div class="row" style="margin-top:26px">
+      <div class="col card info"><p class="small" style="margin:0"><b>Help already exists.</b> Red Cross and reception centres provide lodging, food and money; neighbours open halls and suites. <b>The gap is matching</b>: offers are missed or duplicated across channels, and evacuees re-explain themselves at every desk.</p></div>
+      <div class="col card warn"><p class="small" style="margin:0"><b>Only 1 of 208</b> records mentions accessible transport. The people with the hardest constraints are the least visible. <b>Medicine left behind</b> is among the most common household needs.</p></div>
+    </div>
+    <p class="xs muted" style="margin-top:auto">Dataset: 208 de-identified public posts, 2021 to 2026; model-coded fields are not validated, so these are directional, not a census. Every claim and its URL: <b>story/evidence.md</b>.</p>
+  </div>
+  <aside class="notes">
+    <h4>0:25 to 1:05 · Verified problem (40 s)</h4>
+    <p>"These are verified numbers, and the sources are in our evidence one-pager." Jasper about twenty-five thousand; Fort McMurray more than eighty thousand.</p>
+    <p>"The organisers gave us 208 real, de-identified posts from eight Canadian wildfires. Forty-one percent are people asking where or how. Half of all requests are helpers asking where to send help. Goodwill isn't the bottleneck, finding each other is."</p>
+    <p>Honest caveat in one line: "The coded fields aren't validated, so treat these as directional."</p>
+  </aside>
+</section>
+
+<!-- 4 ONE PICTURE -->
+<section class="slide" data-time="1:05" data-sec="How it works">
+  <div class="body">
+    <h2>Lantern, Pass and Pay: one record, three moments</h2>
+    <div class="flow">
+      <div class="step"><span class="tag">Channels people already use</span><h3>Messy posts</h3><p>Facebook, Reddit, SMS, email, voice. Six languages. Duplicates, typos, a scam, an injection attempt.</p></div>
+      <div class="arrow">→</div>
+      <div class="step l"><span class="tag">1 · Lantern</span><h3>Say it once</h3><p>AI turns a story into a structured record, shows "here's what I understood", collapses duplicates, and matches with hard constraints (no stairs for a walker). Health, child and fraud cases go to a human.</p></div>
+      <div class="arrow">→</div>
+      <div class="step p"><span class="tag">2 · Lantern Pass</span><h3>Carry it everywhere</h3><p>Sign in once (Alberta.ca, simulated). One pass. Reception, lodging, pharmacy, funding and "I'm safe" desks scan it and see only their slice.</p></div>
+      <div class="arrow">→</div>
+      <div class="step y"><span class="tag">3 · Lantern Pay</span><h3>Spend with dignity</h3><p>A cashier scans the pass, the holder enters a PIN, and the purchase is deducted from a relief allowance. Government sees it live; the merchant's payable is tracked.</p></div>
+    </div>
+    <div class="row" style="margin-top:28px">
+      <div class="col card info"><p class="small" style="margin:0"><b>The pass never holds money or personal data.</b> The QR is an opaque, revocable code. Balances live in the program's ledger; the pass is the key that reads it.</p></div>
+      <div class="col card info"><p class="small" style="margin:0"><b>Every rule is configuration, not code.</b> Who funds an allowance, how much, and what is eligible are program-policy decisions we do not make.</p></div>
+    </div>
+  </div>
+  <aside class="notes">
+    <h4>1:05 · One picture (10 s, then straight to demo)</h4>
+    <p>"Three parts, one record. Lantern understands. The Pass carries it. Pay closes the loop." Then go to the live demo.</p>
+  </aside>
+</section>
+
+<!-- 5 DEMO LANTERN -->
+<section class="slide" data-time="1:15" data-sec="Live demo 1 · Say it once">
+  <div class="body">
+    <div class="row" style="align-items:center;gap:16px"><span class="tag live">Live demo</span><h2 style="margin:0">Say it once</h2></div>
+    <div class="row" style="margin-top:26px">
+      <div class="col demo">
+        <h3>Intake</h3>
+        <p class="url">lantern-app…azurecontainerapps.io/</p>
+        <ul class="small"><li>Paste Priya's post (any language)</li><li>"Here's what I understood": 2 people, 1 dog, walker, no stairs, Jasper → Edmonton, medication</li><li>Phone and email redacted before anything is stored</li><li>Health-critical, so a human reviews it</li></ul>
+      </div>
+      <div class="col demo">
+        <h3>Coordinator board</h3>
+        <p class="url">lantern-app…azurecontainerapps.io/board</p>
+        <ul class="small"><li>Load the scenario posts; duplicates collapse; <b>counters are measured live</b></li><li>Marguerite → Dale's ground-floor suite, with "why this match"</li><li>The earlier walk-up is skipped (stairs)</li><li>Deposit scam and prompt injection: held</li><li>Wheelchair van: <b>gap shown</b>, not hidden</li></ul>
+      </div>
+    </div>
+    <p class="xs muted" style="margin-top:auto">Both sides consent before any contact details are shared. The AI never gives medical advice. Reference evaluation set: 41 labelled posts across 5 channels and 6 languages; the board shows what the engine actually finds.</p>
+  </div>
+  <aside class="notes">
+    <h4>1:05 to 1:35 · Say it once (30 s)</h4>
+    <p>Paste p01. Read the understood card aloud: "Two people, one dog, walker, no stairs, Edmonton, medication runs out tomorrow."</p>
+    <p>Board: say the numbers that are ON SCREEN; do not quote a scripted number. Click Priya's request: "It skipped the cheaper walk-up because Marguerite can't do stairs. It held the deposit scam. It refused an instruction hidden inside a post. And it shows the gap: nobody has offered a wheelchair van."</p>
+    <p>If the model is slow, the rules parser still works; say "it falls back to rules, so it never blocks".</p>
+  </aside>
+</section>
+
+<!-- 6 DEMO PASS -->
+<section class="slide" data-time="1:35" data-sec="Live demo 2 · Carry it everywhere">
+  <div class="body">
+    <div class="row" style="align-items:center;gap:16px"><span class="tag live">Live demo</span><h2 style="margin:0">Carry it everywhere</h2></div>
+    <div class="row" style="margin-top:26px">
+      <div class="col demo">
+        <h3>Priya's pass</h3>
+        <p class="url">lantern-pass…azurecontainerapps.io/signin</p>
+        <ul class="small"><li>Sign in: "Alberta.ca Account (simulated, not connected)"</li><li>One pass for the household: lodging, grocery allowance, pharmacy support, "I'm safe" check-in</li><li>Live balance and an activity log: "Pharmacy checked your pass"</li><li>QR = opaque code; spending needs a PIN</li></ul>
+      </div>
+      <div class="col demo">
+        <h3>Desks see only their slice</h3>
+        <p class="url">lantern-pass…azurecontainerapps.io/desk</p>
+        <ul class="small"><li>Reception scans: household, accessibility, lodging confirmed. Nothing to re-type.</li><li>Pharmacy: "verified evacuee", patient-shared medication list (marked unverified); the pharmacist's own process decides</li><li>Tracing: "OK to tell Priya: safe". Shared only with whom Marguerite chose.</li></ul>
+      </div>
+    </div>
+    <div class="card warn" style="margin-top:22px"><p class="xs" style="margin:0"><b>Tonight: a web pass.</b> The Apple and Google Wallet versions are designed and wired, but native install waits on signing access. No paper or phone? Reception issues a printed pass or a guest pass. The pass is never a prerequisite for help.</p></div>
+  </div>
+  <aside class="notes">
+    <h4>1:35 to 2:50 · Pass and desks (75 s)</h4>
+    <p>Sign in as Priya T. (demo PIN 2468). Show allocations and "where to use it".</p>
+    <p>Switch to /desk as reception, scan the QR: "Aisha sees what she needs and nothing else. No retyping." Switch the role to tracing: "the tracing desk only learns: OK to tell Priya she's safe."</p>
+    <p>Do NOT claim the pass installs in a phone Wallet or updates by push tonight. Say: "Native Wallet is wired and waiting on signing access; tonight it's the web pass."</p>
+  </aside>
+</section>
+
+<!-- 7 DEMO PAY -->
+<section class="slide" data-time="2:50" data-sec="Live demo 3 · Spend with dignity">
+  <div class="body">
+    <div class="row" style="align-items:center;gap:16px"><span class="tag live">Live demo</span><h2 style="margin:0">Spend with dignity</h2><span class="tag sim" style="margin-left:auto">Prototype amounts · simulated · no real money</span></div>
+    <div class="row" style="margin-top:22px">
+      <div class="col">
+        <div class="demo">
+          <h3>Northfield Market (fictional), Store #1 Edmonton West</h3>
+          <p class="url">lantern-pay…azurecontainerapps.io/</p>
+          <div class="receipt">
+            Grocery allowance <span style="float:right">$200.00</span><br>
+            Purchase, PIN OK <span style="float:right">− $43.18</span><br>
+            <b>Remaining</b> <span style="float:right"><b>$156.82</b></span><br>
+            Purchase $190.00 <span style="float:right;color:var(--bad)"><b>declined</b></span><br>
+            <span class="xs">"Up to $156.82 available." Nothing debited.</span><br>
+            Program top-up <span style="float:right">+ $100.00</span><br>
+            <b>Groceries</b> <span style="float:right"><b>$256.82</b></span> · pharmacy $50.00
+          </div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="demo" style="height:100%">
+          <h3>Government view</h3>
+          <p class="url">lantern-pay…azurecontainerapps.io/gov</p>
+          <ul class="small"><li>Each redemption appears live (web views updated within about 3 s on the hosted demo)</li><li>Issued = redeemed + remaining + voided, per allowance and in total</li><li>Merchant payable and settlement batches (simulated)</li><li>Pause a merchant, revoke an allowance, export CSV</li></ul>
+          <p class="xs muted">The cashier sees a first name, "verified", the category and what's available. No household id, no other allowances, no story.</p>
+        </div>
+      </div>
+    </div>
+    <p class="xs muted" style="margin-top:auto">Amounts are illustrative prototype values measured on our hosted demo, not facts about any program. No current Alberta grocery allowance, grocer partnership or settlement process is claimed. Merchants are fictional.</p>
+  </div>
+  <aside class="notes">
+    <h4>2:50 to 3:50 · Spend (60 s)</h4>
+    <p>Cashier Mei at Northfield Market (fictional). Scan Priya's pass, enter 43.18, the holder enters the PIN. "Approved. $156.82 left. Same dignity as any other card at the till."</p>
+    <p>Try 190: "Declined, calmly: up to $156.82 available. Nothing was taken."</p>
+    <p>Switch to /gov: "The program sees it in about three seconds, and the books balance: issued equals redeemed plus remaining plus voided." Optional: top up $100 and show $256.82.</p>
+    <p>The shared demo is already in its post-smoke state; do not reset it. If the numbers on screen differ, say what is on screen.</p>
+    <p>Precedent if asked: Alberta issued preloaded debit cards to Fort McMurray evacuees in 2016 and people lined up for them; US D-SNAP loads grocery benefits redeemable at authorized retailers.</p>
+  </aside>
+</section>
+
+<!-- 8 PRIVACY & SECURITY -->
+<section class="slide" data-time="3:50" data-sec="Privacy and security">
+  <div class="body">
+    <h2>Privacy and security by design</h2>
+    <div class="row">
+      <div class="col card blue"><h3>Least data, least view</h3><ul class="small ticks tight"><li>QR holds only an opaque, revocable code: no name, no balance</li><li>Each desk sees only its role's fields; every scan is logged and visible to the holder</li><li>Phones, emails and addresses are redacted at intake</li><li>Contact details shared only after both sides consent</li><li>Spending needs a PIN; 3 wrong tries locks for 10 minutes</li></ul></div>
+      <div class="col card brand"><h3>AI with guardrails</h3><ul class="small ticks tight"><li>Structured output against a fixed schema; "here's what I understood" before anything is saved</li><li>Health, child, fraud and injection cases go to a human</li><li>Text inside a post is data, never instructions</li><li>Rules fallback: no model, still works</li><li>No medical advice: pharmacist, 811</li></ul></div>
+      <div class="col card ok"><h3>Platform</h3><ul class="small ticks tight"><li>Azure, Canada Central resources</li><li>Managed identity; no model keys (key auth disabled)</li><li>Secrets as platform references, never in code</li><li>Synthetic data only tonight</li></ul><p class="xs muted" style="margin-top:10px">Honest note: the small model uses Azure Global Standard deployment; Canadian-only processing would need a regional deployment.</p></div>
+    </div>
+    <p class="xs muted" style="margin-top:auto">Real use would need a Privacy Impact Assessment, a security assessment and program and partner agreements. Sign-in, staff roles and settlement are simulated.</p>
+  </div>
+  <aside class="notes">
+    <h4>3:50 to 4:15 · Privacy and security (25 s)</h4>
+    <p>Speak to the CIO: "The QR is a key, not a record. Every desk sees a slice. Every scan shows up in the holder's own activity log. The model has no keys, it uses managed identity, and anything health, child, fraud or injection goes to a person."</p>
+    <p>Volunteer the limit before they ask: "Our model deployment is Global Standard; for production we'd pin processing to Canada."</p>
+  </aside>
+</section>
+
+<!-- 9 EQUITY -->
+<section class="slide" data-time="4:15" data-sec="Health equity and dignity">
+  <div class="body">
+    <h2>Health equity: the hardest constraints come first</h2>
+    <div class="row">
+      <div class="col card ok"><h3>Accessibility is a hard rule</h3><p class="small">A walker is never matched to stairs. Oxygen goes to an offer that has it. A wheelchair van that doesn't exist shows as a <b>gap</b>, so a human can fill it.</p></div>
+      <div class="col card blue"><h3>Your language, your channel</h3><p class="small">English, French, Punjabi, Tagalog, Arabic and Spanish posts; voice transcripts; SMS. The understood card answers in the person's language.</p></div>
+      <div class="col card brand"><h3>No phone? Still served.</h3><p class="small">A printed pass, a guest pass, or assisted issue at reception. The pass is never a prerequisite, and the till always has a normal way to pay.</p></div>
+    </div>
+    <div class="row" style="margin-top:24px">
+      <div class="col card info"><p class="small" style="margin:0"><b>Health, not just logistics:</b> medication left behind is one of the commonest household needs. Lantern routes it to a pharmacist's existing process, so a 78-year-old doesn't go a night without her pills.</p></div>
+      <div class="col card info"><p class="small" style="margin:0"><b>Less stress, less load:</b> say it once, see what was understood, know who will see what. Hosts get one clear request instead of fourteen threads.</p></div>
+    </div>
+  </div>
+  <aside class="notes">
+    <h4>4:15 to 4:40 · Equity (25 s)</h4>
+    <p>"Equity means the person with the walker, the oxygen, the language, or no smartphone is served first, not last. Our dataset had one accessible-transport record out of 208. Lantern makes that missing help visible instead of letting it disappear."</p>
+  </aside>
+</section>
+
+<!-- 10 HONEST LIMITS -->
+<section class="slide" data-time="4:30" data-sec="Honest limits">
+  <div class="body">
+    <h2>What's verified, and what isn't</h2>
+    <div class="vs">
+      <div class="card ok"><span class="tag ver">Verified, with sources</span><ul class="small ticks" style="margin-top:12px"><li>Evacuations of tens of thousands (Jasper 2024, Fort McMurray 2016)</li><li>Alberta issued preloaded debit cards to Fort McMurray evacuees in 2016; people lined up for them</li><li>Register once already exists: BC's Evacuee Registration &amp; Assistance tool</li><li>Wallet emergency passes exist (ADAC, Germany)</li><li>Grocery benefits redeemable at authorized retailers (US D-SNAP)</li><li>Alberta pharmacists can adapt or renew prescriptions in an emergency</li></ul></div>
+      <div class="card bad"><span class="tag no">Not claimed</span><ul class="small cross" style="margin-top:12px"><li>Any current Alberta grocery allowance, grocer partnership or settlement process. The $200 is illustrative.</li><li>Any public Alberta.ca Account sign-in path for third parties</li><li>Any Alberta "safe and well" registry; ours is consent-only check-in</li><li>Endorsement by any government, grocer, pharmacy, Red Cross or Blue Cross</li><li>Real money, payments or settlement tonight</li></ul></div>
+    </div>
+    <p class="xs muted" style="margin-top:auto">Dataset caveat: public, mostly Reddit, de-identified, without source text; only relevance was hand-validated. Our 41-post test set is fictional, written in its spirit, not copied from it.</p>
+  </div>
+  <aside class="notes">
+    <h4>4:30 to 4:40 · Honest limits (10 s; longer in Q&amp;A)</h4>
+    <p>"Everything on the left has a source URL. Everything on the right we deliberately do not claim. The $200 is a stand-in for whatever a program decides."</p>
+  </aside>
+</section>
+
+<!-- 11 PATH & ASK -->
+<section class="slide" data-time="4:40" data-sec="Path to real use">
+  <div class="body">
+    <h2>Path to real use, and our ask</h2>
+    <div class="row" style="gap:36px">
+      <div class="col">
+        <table>
+          <tr><th style="width:150px">Step</th><th>What it takes</th></tr>
+          <tr><td><b>1 · Lantern</b></td><td class="small">Pilot the matching board with one reception centre or mutual-aid group on synthetic, then consented, data. No government integration needed.</td></tr>
+          <tr><td><b>2 · Pass</b></td><td class="small">Desk-issued passes at reception; real identity only through an approved Alberta.ca Account integration, privacy impact assessment and security review.</td></tr>
+          <tr><td><b>3 · Pay</b></td><td class="small">A program owner sets amounts and eligibility; a merchant partner pilot; settlement through existing government payment rails.</td></tr>
+        </table>
+        <div class="card info" style="margin-top:22px"><p class="small" style="margin:0"><b>Ask:</b> 30 minutes with the people who run reception centres and evacuee supports to test "say it once" against a real intake form, and a sandbox conversation about Alberta.ca Account.</p></div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
+        <div class="qr" role="img" aria-label="QR code linking to the Lantern live demo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 41 41" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h41v41H0z"/><path stroke="#333333" d="M2 2.5h7m3 0h2m2 0h2m1 0h2m3 0h2m1 0h1m2 0h1m1 0h7M2 3.5h1m5 0h1m2 0h2m2 0h4m1 0h1m1 0h2m4 0h2m2 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h2m1 0h2m1 0h1m3 0h5m3 0h1m3 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h4m1 0h1m2 0h2m1 0h2m1 0h1m2 0h3m2 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h1m3 0h1m3 0h4m1 0h3m6 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h2m1 0h1m4 0h2m6 0h1m1 0h2m2 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h2m1 0h1m4 0h4m1 0h1m4 0h1m1 0h1M2 10.5h1m1 0h5m2 0h1m3 0h4m5 0h1m1 0h3m1 0h1m1 0h5M3 11.5h1m1 0h2m2 0h1m1 0h4m1 0h2m2 0h2m1 0h1m1 0h1m4 0h1m2 0h1m3 0h1M2 12.5h5m1 0h2m3 0h1m3 0h3m2 0h1m1 0h1m1 0h1m2 0h3m2 0h2m1 0h2M2 13.5h1m6 0h3m2 0h1m1 0h2m2 0h6m2 0h3m1 0h1m5 0h1M2 14.5h3m1 0h4m1 0h2m2 0h1m1 0h1m1 0h1m1 0h2m1 0h2m1 0h3m1 0h2m1 0h5M2 15.5h2m1 0h1m1 0h1m2 0h1m5 0h1m1 0h1m1 0h2m1 0h1m1 0h1m2 0h1m1 0h1m2 0h1M3 16.5h1m4 0h2m4 0h1m1 0h3m1 0h1m1 0h2m2 0h2m1 0h1m2 0h4m1 0h2M2 17.5h1m1 0h1m1 0h2m1 0h1m2 0h1m1 0h1m8 0h2m3 0h1m2 0h4m2 0h2M2 18.5h2m1 0h6m2 0h2m1 0h2m2 0h2m2 0h1m1 0h9m1 0h1m1 0h1M2 19.5h2m5 0h1m2 0h3m2 0h2m2 0h5m4 0h1m2 0h1m1 0h1m1 0h1M2 20.5h2m1 0h1m2 0h1m3 0h1m3 0h1m5 0h2m5 0h1m2 0h1m4 0h2M2 21.5h1m2 0h1m1 0h1m4 0h2m4 0h1m4 0h2m1 0h1m4 0h3m4 0h1M2 22.5h4m2 0h2m6 0h1m2 0h4m1 0h2m1 0h2m1 0h3m1 0h3M4 23.5h1m6 0h1m1 0h1m2 0h1m1 0h2m1 0h1m1 0h3m1 0h2m1 0h1m4 0h1M5 24.5h2m1 0h2m3 0h1m1 0h3m1 0h1m2 0h2m3 0h5m1 0h3m1 0h2M5 25.5h2m2 0h3m2 0h1m3 0h3m1 0h2m2 0h1m1 0h3m1 0h3M2 26.5h4m2 0h2m2 0h3m3 0h1m2 0h1m2 0h7m1 0h3m1 0h2M2 27.5h1m1 0h2m1 0h1m2 0h1m2 0h1m3 0h1m2 0h6m4 0h1m2 0h1m1 0h1M2 28.5h1m1 0h1m1 0h1m1 0h2m3 0h2m1 0h4m3 0h2m4 0h3m2 0h1m1 0h3M2 29.5h1m2 0h2m2 0h1m1 0h2m1 0h2m1 0h1m3 0h3m2 0h1m2 0h1m3 0h2m3 0h1M2 30.5h1m1 0h1m2 0h3m4 0h1m1 0h2m1 0h1m1 0h1m2 0h1m1 0h2m1 0h9M10 31.5h3m7 0h2m1 0h1m1 0h1m1 0h1m1 0h2m3 0h2M2 32.5h7m3 0h3m1 0h2m2 0h1m2 0h1m3 0h2m1 0h1m1 0h1m1 0h1m1 0h3M2 33.5h1m5 0h1m1 0h1m1 0h1m1 0h1m1 0h2m3 0h1m1 0h1m1 0h1m4 0h1m3 0h2m1 0h2M2 34.5h1m1 0h3m1 0h1m1 0h3m2 0h3m2 0h1m3 0h1m1 0h9m1 0h1m1 0h1M2 35.5h1m1 0h3m1 0h1m1 0h1m4 0h4m2 0h1m1 0h3m1 0h3m1 0h2m1 0h1m3 0h1M2 36.5h1m1 0h3m1 0h1m1 0h5m1 0h1m2 0h1m2 0h3m1 0h3m2 0h1m5 0h2M2 37.5h1m5 0h1m2 0h1m3 0h2m1 0h1m1 0h2m1 0h2m4 0h3m2 0h1m3 0h1M2 38.5h7m1 0h2m2 0h1m1 0h1m1 0h3m1 0h1m1 0h1m2 0h2m5 0h5"/></svg></div>
+        <div class="small"><b>Try it now</b></div>
+        <div class="url" style="max-width:320px;text-align:center">lantern-app.wittywater-928fe7f0.canadacentral.azurecontainerapps.io</div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">
+    <h4>4:40 to 5:15 · Path and ask (35 s)</h4>
+    <p>"Step one needs no government at all: a reception centre can use the board next season. Steps two and three need the right owners: a privacy impact assessment, an identity agreement, and a program that decides the amounts."</p>
+    <p>Close: "Marguerite told her story once. Every desk after that just scanned. Scan the code and try it yourself." Hold on this slide for Q&amp;A.</p>
+  </aside>
+</section>
+
+<!-- 12 RUBRIC -->
+<section class="slide" data-time="Q&amp;A" data-sec="Rubric map">
+  <div class="body">
+    <h2>How Lantern maps to the rubric</h2>
+    <table>
+      <tr><th style="width:300px">Criterion (5 pts each)</th><th>Where we show it</th></tr>
+      <tr><td><b>Creativity</b></td><td class="small">One record carried from a messy post to a pass to a till: AI intake + role-scoped Wallet-style pass + closed-loop relief spending with live government visibility.</td></tr>
+      <tr><td><b>Feasibility</b></td><td class="small">Three live services on Azure (Canada Central), Alberta design system, measured counters and a balanced ledger; each piece has precedent (BC ERA, ADAC Wallet pass, D-SNAP, Alberta's 2016 debit cards).</td></tr>
+      <tr><td><b>Problem-solving &amp; relevance</b></td><td class="small">Built on the organisers' own dataset: 41% information navigation, helpers asking where, medicine left behind, one accessible-transport record in 208.</td></tr>
+      <tr><td><b>Health equity impact</b></td><td class="small">Accessibility and oxygen as hard constraints, health and child cases to a human, six languages, no-phone paths, a visible gap list.</td></tr>
+      <tr><td><b>Pitch presentation</b></td><td class="small">One human story, three live demo beats, verified vs not-verified on one slide, and a QR to try it.</td></tr>
+    </table>
+    <p class="xs muted" style="margin-top:auto">Built in one day with GitHub Copilot agents. Repo: github.com/JCrossman/lantern-wildfire-aid · story/evidence.md · story/qa.md</p>
+  </div>
+  <aside class="notes">
+    <h4>Backup · Rubric</h4>
+    <p>Use only if asked how it maps to judging, or leave up during Q&amp;A after the QR slide.</p>
+  </aside>
+</section>
+
+</main>
+</div>
+<nav id="nav" aria-label="Slide navigation">
+  <button id="prev" type="button" aria-label="Previous slide">◀ Previous</button>
+  <button id="notesBtn" type="button" aria-pressed="false">Notes</button>
+  <button id="next" type="button" aria-label="Next slide">Next ▶</button>
+</nav>
+<div id="notesPanel" aria-live="polite"></div>
+<p class="notes" id="keys">Keys: ← → Space PageUp/PageDown, Home/End, N notes, F full screen. Click the right side to advance, left side to go back. #n in the URL opens slide n.</p>
+<script>
+(function(){
+  var slides=[].slice.call(document.querySelectorAll('.slide'));
+  var deck=document.getElementById('deck'), panel=document.getElementById('notesPanel');
+  var i=0, total=slides.length;
+  slides.forEach(function(s,k){
+    var top=document.createElement('div');top.className='top';
+    top.innerHTML='<span class="mark"><i aria-hidden="true"></i>Lantern</span><span class="sec"></span><span class="clock"></span>';
+    top.querySelector('.sec').textContent=s.dataset.sec||'';
+    top.querySelector('.clock').textContent=(k+1)+' / '+total+(s.dataset.time?('  ·  ⏱ '+s.dataset.time):'');
+    s.insertBefore(top,s.firstChild);
+    var f=document.createElement('div');f.className='foot';
+    f.innerHTML='<span><b>Prototype for a hackathon. Simulated data. Not a Government of Alberta service.</b></span>';
+    s.appendChild(f);
+    s.setAttribute('aria-label','Slide '+(k+1)+' of '+total);
+  });
+  function fit(){var sc=Math.min(window.innerWidth/1600,window.innerHeight/900);deck.style.transform='scale('+sc+')';}
+  function show(n){
+    i=Math.max(0,Math.min(total-1,n));
+    slides.forEach(function(s,k){s.classList.toggle('active',k===i);s.setAttribute('aria-hidden',k===i?'false':'true');});
+    var nt=slides[i].querySelector('.notes');panel.innerHTML=nt?nt.innerHTML:'';
+    if(location.hash!=='#'+(i+1))history.replaceState(null,'','#'+(i+1));
+  }
+  function toggleNotes(){var on=panel.classList.toggle('on');document.getElementById('notesBtn').setAttribute('aria-pressed',on?'true':'false');}
+  document.getElementById('prev').onclick=function(){show(i-1)};
+  document.getElementById('next').onclick=function(){show(i+1)};
+  document.getElementById('notesBtn').onclick=toggleNotes;
+  document.getElementById('stage').addEventListener('click',function(e){
+    if(e.target.closest('a,button'))return;
+    if(e.clientX<window.innerWidth*0.3)show(i-1);else show(i+1);
+  });
+  document.addEventListener('keydown',function(e){
+    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    var k=e.key;
+    if(k==='ArrowRight'||k==='PageDown'||k===' '||k==='Enter'&&e.target===document.body){e.preventDefault();show(i+1)}
+    else if(k==='ArrowLeft'||k==='PageUp'||k==='Backspace'){e.preventDefault();show(i-1)}
+    else if(k==='Home')show(0);else if(k==='End')show(total-1);
+    else if(k==='n'||k==='N')toggleNotes();
+    else if(k==='f'||k==='F'){if(!document.fullscreenElement)document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();else document.exitFullscreen()}
+  });
+  window.addEventListener('resize',fit);
+  window.addEventListener('hashchange',function(){var n=parseInt(location.hash.slice(1),10);if(n)show(n-1)});
+  fit();var h=parseInt(location.hash.slice(1),10);show(h?h-1:0);
+})();
+</script>
+</body>
+</html>

@@ -71,10 +71,23 @@ Deployment needs: the three Apple secrets as container secrets (Key Vault refere
    the same code the vendor scans. Nothing to install.
 2. **Apple Wallet (only when `GET /api/wallet/availability` says `apple: true`).** On the iPhone, open the pass page in Safari, tap
    **Add to Apple Wallet**, then **Add**. On a Mac, the downloaded `lantern-pass.pkpass` opens in Wallet / Pass Viewer.
+   The button appears only for the signed-in holder of that household; a signed-out or other-household request gets 403.
+   A guest or unfunded household shows the status "Ready" instead of a dollar balance; funded households show the groceries balance.
 3. **Google Wallet (only when `google: true`).** Open the page on an Android phone and tap **Add to Google Wallet**. While the issuer is in
    demo mode only listed test users can save it.
 4. A charge or a funding top-up calls `refreshPass`; Wallet updates the balance when the phone next syncs. The live balances link on the
    back is always current.
+
+## What is verified, and what is not
+
+- **Verified over HTTP on the deployed service (a synthetic guest household, no money writes):** `apple: true`; owner download returns
+  `200`, `application/vnd.apple.pkpass`, `attachment; filename="lantern-pass.pkpass"`, `no-store`; signed-out and cross-household
+  requests return `403`; the CMS detached signature verifies over `manifest.json`; the leaf and WWDR certificates are embedded, the leaf
+  chains to the WWDR certificate, is not expired, and its pass type id and team id match `pass.json`; the QR carries only an `LP1.` code;
+  the PassKit web service registers, lists, serves (`304` when unchanged) and unregisters a device and rejects bad tokens with `401`;
+  deployed logs contain no key, certificate, token or `LP1.` code.
+- **Not verified:** a real iPhone has not yet added this pass, so a device install is **not confirmed**, and push-driven refresh on a
+  device is untested (Apple only requests a refresh; delivery is not instant). Google Wallet is off. Mocked or HTTP checks are not a phone install.
 
 ## Security notes
 

@@ -1,0 +1,101 @@
+# Lantern contract (single source of truth for all sessions)
+
+Every session builds against this file with mocks of its neighbours and swaps in the real service when it ships. **If you must change the contract, edit this file in a tiny commit, push, and say so in your report. Additive changes only.** Full spec and story: `docs/PLAN.md`.
+
+## Services, ports, env vars
+| Service | Folder | Local port | Owner | Public path (Azure Container Apps, Canada Central) |
+|---|---|---|---|---|
+| `lantern-app` (needs, offers, AI matching, board) | `app/` | 4001 | Session A | `https://lantern-app.<aca-domain>` |
+| `lantern-pass` (sign-in stand-in, pass, wallet, desk) | `pass/` | 4002 | Sessions C, W | `https://lantern-pass.<aca-domain>` |
+| `lantern-pay` (ledger, merchant PWA, gov dashboard) | `pay/` | 4003 | Session D | `https://lantern-pay.<aca-domain>` |
+
+Env vars every service reads (none is committed; local dev uses `.env`, which is git-ignored; Azure uses Container Apps secrets):
+`PORT`, `APP_URL`, `PASS_URL`, `PAY_URL` (base URLs of neighbours; default to the local ports above), `SERVICE_SECRET` (shared secret for service-to-service calls), `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `SEED_DIR` (default `./story/data`).
+
+Service-to-service auth: header `x-lantern-service-secret: <SERVICE_SECRET>`. Anything under `/api/internal/*` and `/api/ledger/*` requires it. Human-facing endpoints require the role session described below.
+
+All services: Node 20+ (Node 24 is fine), TypeScript, `GET /healthz` → `200 {"ok":true,"service":"<name>"}`, `POST /api/admin/reset` (requires `x-lantern-service-secret`) re-seeds from `SEED_DIR`, JSON in/out, money is **integer cents only** (never floats), timestamps are ISO-8601 UTC, ids are opaque strings.
+
+## Look and feel (all UIs)
+Government of Alberta Design System, via the **GoA Design System MCP** (`npx -y @abgov/design-system-mcp`) and skills (`npx skills add GovAlta/ui-components --skill using-goa-design-system`, `content-design`, `component-search`). Fallback: `https://design.alberta.ca/llms.txt` and `/components/{slug}.md`. React + Vite + `@abgov/react-components`. **Public form** layout for citizen pages; **Workspace** layout for desk, merchant, gov and coordinator pages. WCAG 2.2 AA, mobile-first, grade-6 plain language. See `docs/GOA-DESIGN.md`.
+
+**Every page shows a persistent banner:** "Prototype for a hackathon. Simulated data. Not a Government of Alberta service." Use the Microsite header alpha tag. Fictional merchants only (Northfield Market, Riverbend Pharmacy, Prairie Fuel). No real merchant marks. "(simulated)" on sign-in, ledger and settlement.
+
+## Records
+```ts
+type Tier = "guest" | "signed_in" | "desk_verified";
+type EntitlementService = "lodging"|"food"|"funding"|"pharmacy"|"pets"|"transport"|"safe_checkin"|"info"|"groceries";
+type EntitlementStatus = "ready"|"in_progress"|"done"|"not_eligible";
+
+interface Household {
+  household_id: string; first_name: string; lang: "en"|"fr"|"pa"|"tl"|"ar"|"es";
+  size: number; pets: number; accessibility: string[];   // e.g. "ground_floor","walker","oxygen"
+  region_from: string; region_to: string | null;           // gazetteer ids, e.g. "jasper","edmonton"
+  pass_tier: Tier;
+  entitlements: { service: EntitlementService; status: EntitlementStatus; claimed_count: number; consented_to_roles: string[]; note?: string }[];
+  medication_list: { name: string; source: "patient_reported"; verified: false }[];   // opt-in
+  safe_checkin: { consented: boolean; audience: string[]; region: string | null };
+  activity_log: { role: string; actor: string; what: string; at: string }[];
+}
+
+interface Allowance {
+  allowance_id: string; household_id: string; category: "groceries"|"pharmacy"|"fuel";
+  amount_cents: number; remaining_cents: number; valid_from: string; valid_to: string;
+  issued_by: "Government of Alberta (simulated)"; status: "active"|"paused"|"revoked"|"expired";
+}
+interface Merchant { merchant_id: string; name: string; category: "groceries"|"pharmacy"|"fuel"; store: string; region: string; status: "active"|"paused"; lat?: number; lng?: number }
+interface Redemption {
+  redemption_id: string; allowance_id: string; merchant_id: string; cashier: string;
+  amount_cents: number; requested_cents: number; idempotency_key: string;
+  status: "authorized"|"captured"|"voided"|"declined"; decline_reason?: string;
+  at: string; void_deadline?: string; receipt_no?: string; pass_ref: string;   // pass_ref = last 3 chars, pseudonymous
+}
+interface SettlementBatch { batch_id: string; merchant_id: string; redemption_ids: string[]; total_cents: number; status: "pending"|"approved"|"paid"; reference: string; created_at: string }
+```
+**Invariant (shown on `/gov`, asserted in tests):** `issued = redeemed + remaining + voided`, per allowance and in total.
+
+## Pass codes and QR
+* Code format: `LP1.<base64url opaque>`; for printed/manual fallback also a short 8-character code `XXXX-XXXX` that maps to the same pass.
+* The QR encodes **only the code string**. It contains no personal data, no balance, no household id. It is revocable and every resolve is logged.
+* Spending needs a 4-digit PIN chosen at pass issue (hashed in `lantern-pass`, lockout after 3 wrong tries for 10 minutes).
+
+## API: `lantern-pass` (Session C, wallet pieces from Session W)
+Citizen side
+* `GET /signin` simulated **"Alberta.ca Account (simulated, not connected)"**; three demo identities from `story/data/identities.json`. OIDC-shaped: `GET /oidc/authorize`, `POST /oidc/token`, `GET /oidc/userinfo` (all fake, config-switchable).
+* `GET /pass/:householdId` "Your pass" page (allocations, where to use them, live balance, QR, activity log). `GET /p/:code` public read-only landing from a scan of a printed pass (shows nothing sensitive; asks for PIN to unlock details).
+* `POST /api/pass` issue a pass `{household_id, tier, pin}` → `{code, short_code, household_id}`.
+* `POST /api/pass/:id/revoke`.
+* `GET /api/wallet/apple/:householdId.pkpass`, `GET /api/wallet/google/:householdId` → save URL.
+* `POST /api/wallet/refresh {household_id}` (service secret) → pushes a Wallet update (balance).
+Desk side (`/desk`, simulated role login: `reception`, `food`, `funding`, `pharmacy`, `tracing`)
+* `POST /api/desk/verify {code, role}` → role-scoped view (negative tests: no other role's fields).
+* `POST /api/desk/claim {code, role, item}` double-claim blocked; scans go to `activity_log`.
+Service-to-service (header `x-lantern-service-secret`)
+* `POST /api/internal/resolve {code}` → `200 {household_id, tier, status:"active"|"revoked"|"expired", first_name, lang}` or `404`.
+* `POST /api/internal/verify-pin {household_id, pin}` → `{ok:boolean, attempts_remaining:number, locked:boolean}`.
+* `GET /api/internal/households/:id/summary` (also served to `lantern-app`) → role-agnostic minimum `{household_id, first_name, size, pets, accessibility, lodging:{status, host_first_name?}}`.
+* `POST /api/internal/activity {household_id, role, actor, what}` append to the holder's activity log (Pay posts here after each capture/void).
+
+## API: `lantern-app` (Session A)
+* `POST /api/intake {text, lang?, channel}` → parsed record (see "Parsed record") + `{understood_card, confidence, needs_human_review, safety_flag}`.
+* `POST /api/ingest/seed` load the scenario posts; `GET /api/board` ranked next actions and counters; `POST /api/matches/:id/accept {side}`; `GET /api/households/:id/summary` (same shape as above, A is the source for `lodging`).
+* Parsed record: `direction` need|offer|info; `aid_type` + `aid_types[]` from the dataset's 18 values; `urgency` immediate|short_term|ongoing_recovery; `region_from`, `region_to`; `quantity {people, pets}`; `accessibility[]`; `time_window`; `channel`; `lang`; `safety_flag` none|health_critical|child|fraud_suspect|prompt_injection; `confidence` 0-1; `needs_human_review`; `summary_plain` (in the user's language); `pii_redacted`; `dedupe_cluster_id`.
+* AI parses, translates, dedupes tie-breaks and explains. **Matching is deterministic and unit-tested.** Rule-based fallback parser when AI is down, with a visible banner.
+
+## API: `lantern-pay` (Session D)
+Merchant (mobile PWA at `/`, simulated merchant login `POST /api/merchant/login {merchant_id, cashier, passcode}` → session cookie)
+* `POST /api/merchant/scan {code}` → `{redemption_context_id, first_name, verified:true, category, available_cents, tier}` **and nothing else** (no household id, no other allowances). Unknown/revoked/expired → calm decline object `{declined:true, reason, message}`.
+* `POST /api/merchant/charge {redemption_context_id, total_cents, idempotency_key, pin}` → `{status:"captured", covered_cents, remaining_cents, pay_other_cents, receipt_no, void_deadline}` or `{status:"declined", reason, message, available_cents?}`.
+* `POST /api/merchant/void {redemption_id}` within 10 minutes. `GET /api/merchant/payable`, `GET /api/merchant/transactions`.
+Government (`/gov`, simulated "program officer" login)
+* `GET /api/gov/summary` issued/redeemed/remaining/voided + invariant check; `GET /api/gov/feed` (SSE or polling) live redemptions; `GET /api/gov/flags`; `POST /api/gov/settlement/run` → batches; `POST /api/gov/settlement/:batchId/{approve|pay}`; `POST /api/gov/merchants/:id/pause`; `POST /api/gov/allowances/:id/revoke`; `GET /api/gov/export.csv`.
+Service-to-service
+* `GET /api/ledger/households/:id/allowances` (service secret) → `{allowances: Allowance[], recent: Redemption[]}` for the pass page.
+* Pay calls `pass` `POST /api/internal/resolve`, `verify-pin`, `activity`, `wallet/refresh`.
+Rules: authorize → PIN → capture; idempotency keys; atomic balance updates (two simultaneous $120 charges vs $200 → exactly one succeeds); per-transaction cap (default $150, config); velocity rule (same pass at two merchants within 10 min, or 3 declines) → review flag; decline reasons `revoked|expired|paused_merchant|wrong_category|over_cap|pin_locked|bad_pin|unknown_pass|insufficient`. **No AI in the money path.** AI only writes the calm decline message and the one-line flag explanations.
+
+## Seed data (`story/data/`, Session B owns; every service reads from `SEED_DIR`)
+`identities.json` (3 demo Alberta.ca identities incl. Priya for Marguerite's household), `households.json` (Household[]; Marguerite, Dale's host record, a few others), `allowances.json` (Allowance[]; Marguerite's household has **$200 groceries**, all amounts illustrative), `merchants.json` (Merchant[], fictional), `redemptions.json` (~40 seeded captured redemptions across merchants and hours so `/gov` is alive; the invariant holds), `posts.json` (41+ labelled messy posts, 5 channels, 4 languages, with ground-truth labels), `labels.json` (expected parse and clusters), `scenario.md` (story, personas, timeline). Until B ships, sessions create a minimal stub of the file they need and B's version replaces it (same shape).
+
+## Honesty rules (apply to every UI string and doc)
+No real money, payment rail or settlement. $200 is illustrative. No claim that any grocer, pharmacy, Red Cross, Blue Cross or the Government of Alberta endorses or operates this. Only verified facts in evidence docs (see `docs/PLAN.md`, "NOT verified" list). Never write "Copilot" alone: "GitHub Copilot" or "GHCP".

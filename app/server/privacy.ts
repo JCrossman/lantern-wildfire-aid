@@ -2,6 +2,7 @@ const protectedPlaces = [
   "Fort McMurray", "Grande Prairie", "Lac La Biche", "Red Deer", "St Albert",
   "High Level", "Fort Saskatchewan", "Cold Lake", "Spruce Grove", "British Columbia",
 ];
+const knownTowns = new Set(["jasper", "hinton", "edson", "edmonton", "calgary", "valemount", "whitecourt", "canmore", "banff", "athabasca"]);
 
 export function redact(text: string): { text: string; changed: boolean } {
   let safe = text.normalize("NFKC")
@@ -18,8 +19,11 @@ export function redact(text: string): { text: string; changed: boolean } {
       return `__PLACE${places.length - 1}__`;
     });
   }
-  // Conservative local masking: uncertain title-cased pairs lose their second token.
-  safe = safe.replace(/\b(?!I'm\b|I've\b|I'll\b)([\p{Lu}][\p{L}'-]{1,})(?:\s+[\p{Lu}][\p{L}'-]{1,})+\b/gu, "$1 [surname removed]");
+  // Conservative local masking: uncertain title-cased pairs lose their second token,
+  // except a leading preposition followed only by known towns ("In Edmonton", "From Jasper").
+  safe = safe.replace(/\b(?!I'm\b|I've\b|I'll\b)([\p{Lu}][\p{L}'-]{1,})((?:\s+[\p{Lu}][\p{L}'-]{1,})+)\b/gu, (match, first: string, rest: string) =>
+    /^(?:in|at|from|to|near|leaving|heading|dans|à|vers|de|en|para|desde|sa|mula)$/i.test(first) && rest.trim().split(/\s+/).every(w => knownTowns.has(w.toLowerCase()))
+      ? match : `${first} [surname removed]`);
   safe = safe.replace(/((?:my name is|i am|i'm|je m'appelle|me llamo|ako si)\s+)([\p{L}'-]+)\s+([\p{L}'-]+)/giu,
     (match, prefix: string, first: string, last: string) =>
       /^(?:and|from|in|need|have|avec|et|de|y|at|en|am|is|looking|offering|leaving)$/i.test(last) ? match : `${prefix}${first} [surname removed]`);

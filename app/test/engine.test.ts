@@ -22,6 +22,8 @@ describe("local privacy and safety boundary", () => {
     expect(safe.text).toContain("Priya");
     expect(safe.text).toContain("Jasper");
     expect(redact("I need a room in Fort McMurray.").text).toContain("Fort McMurray");
+    expect(redact("Thanks.\nIn Edmonton").text).toContain("In Edmonton");
+    expect(redact("Maria Hinton needs a room.").text).not.toContain("Hinton");
   });
   it("never sends raw PII to Azure and validates its result", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(parseRules("I need a room in Edmonton for 2 people tonight.")) } }] }), { status: 200 }));
@@ -39,6 +41,16 @@ describe("local privacy and safety boundary", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.parsed.safety_flag).toBe("prompt_injection");
     expect(result.parsed.needs_human_review).toBe(true);
+  });
+  it("keeps locally detected access needs, capacity and region when AI omits them", async () => {
+    const text = "I need a room tonight for 2 people and 1 dog. My mother uses a walker.";
+    const aiOmits = { ...parseRules(text), accessibility: [], quantity: { people: 1, pets: 0 }, region_from: null, region_to: null };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(aiOmits) } }] }), { status: 200 }));
+    const result = await parseIntake(`${text}\nIn Edmonton`, "en", { endpoint: "https://example.openai.azure.com", key: "test", deployment: "test" });
+    expect(result.mode).toBe("azure");
+    expect(result.parsed.accessibility).toContain("walker");
+    expect(result.parsed.quantity).toEqual({ people: 2, pets: 1 });
+    expect(result.parsed.region_to).toBe("edmonton");
   });
   it("falls back visibly when Azure fails", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Unavailable", { status: 503 }));

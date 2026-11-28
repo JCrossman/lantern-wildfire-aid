@@ -121,7 +121,13 @@ export async function parseIntake(raw: string, lang: Language | undefined, ai: A
     const parsed = parsedSchema.parse(JSON.parse(body.choices?.[0]?.message?.content ?? ""));
     parsed.summary_plain = redact(parsed.summary_plain).text;
     parsed.time_window = parsed.time_window ? redact(parsed.time_window).text : null;
-    parsed.accessibility = parsed.accessibility.filter(a => ["walker", "wheelchair", "ground_floor", "ramp", "oxygen"].includes(a));
+    // AI output varies between calls; locally detected hard constraints must never be dropped by it.
+    parsed.accessibility = [...new Set([...parsed.accessibility, ...fallback.accessibility])].filter(a => ["walker", "wheelchair", "ground_floor", "ramp", "oxygen"].includes(a));
+    if (parsed.direction === "need") {
+      parsed.quantity.people = Math.max(parsed.quantity.people, fallback.quantity.people);
+      parsed.quantity.pets = Math.max(parsed.quantity.pets, fallback.quantity.pets);
+    }
+    if (!parsed.region_from && !parsed.region_to) { parsed.region_from = fallback.region_from; parsed.region_to = fallback.region_to; }
     if (fallback.safety_flag !== "none") parsed.safety_flag = fallback.safety_flag;
     parsed.needs_human_review ||= parsed.safety_flag !== "none" || parsed.confidence < 0.7;
     if (!parsed.aid_types.includes(parsed.aid_type)) parsed.aid_types.unshift(parsed.aid_type);

@@ -1,7 +1,7 @@
 import React, { type ReactNode } from 'react';
 import '@abgov/web-components';
 import {
-  GoabAppFooter, GoabAppHeader, GoabMicrositeHeader, GoabPageBlock, GoabWorkspaceLayout,
+  GoabAppFooter, GoabAppHeader, GoabBadge, GoabPageBlock, GoabWorkspaceLayout,
 } from '@abgov/react-components';
 import './theme.css';
 
@@ -23,8 +23,10 @@ function Header({ serviceName = 'Lantern', homeUrl = '/', languageSwitch, feedba
   return <header>
     <a className="lantern-skip" href="#lantern-main">Skip to main content</a>
     <PrototypeBanner />
-    <GoabMicrositeHeader type="alpha" feedbackUrl={feedbackUrl} feedbackUrlTarget="self" maxContentWidth="75rem" />
-    <GoabAppHeader heading={serviceName} url={homeUrl} utilities={languageSwitch} maxContentWidth="75rem" />
+    <GoabAppHeader heading={serviceName} url={homeUrl}
+      phase={<GoabBadge type="information" content="Alpha" />}
+      utilities={<div className="lantern-tools">{languageSwitch}<a href={feedbackUrl}>Give feedback</a></div>}
+      maxContentWidth="75rem" />
   </header>;
 }
 

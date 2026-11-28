@@ -2,6 +2,8 @@
 
 .lantern-public { min-height: 100dvh; display: flex; flex-direction: column; }
 .lantern-public > footer { margin-block-start: auto; }
+.lantern-tools { display: flex; flex-wrap: wrap; gap: var(--goa-space-m); align-items: center; }
+.lantern-tools a { display: inline-flex; align-items: center; min-height: 44px; }
 .lantern-notice {
   margin: 0;
   padding: var(--goa-space-xs) max(var(--goa-space-m), calc((100% - 75rem) / 2));

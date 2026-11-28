@@ -1,12 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { GoabWorkSideMenu, GoabWorkSideMenuItem } from '@abgov/react-components';
 import { PublicFormShell, WorkspaceShell } from '../index';
 
 const desk = new URLSearchParams(location.search).has('desk');
 const page = desk
   ? <WorkspaceShell serviceName="Lantern reception" sideMenu={
-      <GoabWorkSideMenu heading="Reception" url="?desk" primaryContent={<GoabWorkSideMenuItem label="Check a pass" url="?desk" current />} />
+      <nav aria-label="Desk navigation"><a href="?desk" aria-current="page">Check a pass</a></nav>
     }>
       <h1>Check a pass</h1>
       <p>At a reception desk, a worker scans the pass or enters its short code. They see only the information needed at this desk.</p>

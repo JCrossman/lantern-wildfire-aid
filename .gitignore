@@ -8,6 +8,14 @@ build/
 *.p12
 *.p8
 *.key
+*.pfx
+*.der
+*.cer
+*.crt
+*.p7b
+*.p7c
+*.p7s
+*.mobileprovision
 *.pkpass
 *.log
 .DS_Store

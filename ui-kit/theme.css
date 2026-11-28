@@ -1,0 +1,22 @@
+@import '@abgov/web-components/index.css';
+
+.lantern-public { min-height: 100dvh; display: flex; flex-direction: column; }
+.lantern-public > footer { margin-block-start: auto; }
+.lantern-notice {
+  margin: 0;
+  padding: var(--goa-space-xs) max(var(--goa-space-m), calc((100% - 75rem) / 2));
+  background: var(--goa-color-info-background, #e8f4fa);
+  color: var(--goa-color-text-default, #222);
+  font: var(--goa-typography-body-s, 1rem/1.5 sans-serif);
+}
+.lantern-content { padding-block: clamp(1.5rem, 5vw, 4rem); }
+.lantern-work { max-width: 75rem; padding: clamp(1rem, 3vw, 2.5rem); }
+.lantern-content h1, .lantern-work h1 { margin-block-start: 0; text-wrap: balance; }
+.lantern-feedback { margin: var(--goa-space-xl) 0; padding-block-start: var(--goa-space-m); border-top: 1px solid var(--goa-color-greyscale-200, #ccc); }
+.lantern-feedback p { max-width: 65ch; margin-block: .25rem 0; }
+.lantern-skip { position: absolute; z-index: 20; transform: translateY(-150%); }
+.lantern-skip:focus { transform: none; padding: .75rem; background: white; }
+.lantern-content :focus-visible, .lantern-work :focus-visible, .lantern-skip:focus-visible {
+  outline: 3px solid var(--goa-color-interactive-focus, #004f78);
+  outline-offset: 3px;
+}

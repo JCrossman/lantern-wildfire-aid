@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "strict": true, "skipLibCheck": true, "noEmit": true,
+    "jsx": "react-jsx", "module": "ESNext", "moduleResolution": "Bundler",
+    "target": "ES2022", "lib": ["DOM", "ES2022"]
+  },
+  "include": ["index.tsx", "demo/*.tsx"]
+}

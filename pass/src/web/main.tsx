@@ -110,6 +110,69 @@ function Status({ value }: { value: string }) {
   const labels: Record<string, string> = { ready: t("Ready", "Prêt"), in_progress: t("In progress", "En cours"), done: t("Recorded", "Enregistré"), not_eligible: t("Not allocated", "Non attribué"), confirmed: t("Confirmed", "Confirmé") };
   return <GoabBadge type={value === "done" || value === "confirmed" ? "success" : value === "not_eligible" ? "light" : "information"} content={labels[value] ?? value.replaceAll("_", " ")} />;
 }
+function WalletInstallQr({ householdId }: { householdId: string }) {
+  const t = useWords();
+  const [transfer, setTransfer] = useState<{ qr_svg: string; expires_at: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!transfer) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [transfer]);
+  async function generate() {
+    setBusy(true); setError(""); setTransfer(null);
+    try {
+      const next = await api<{ qr_svg: string; expires_at: string }>("/api/wallet/install-transfers", { household_id: householdId });
+      setNow(Date.now()); setTransfer(next);
+    } catch {
+      setError(t("We could not create an installation QR. Sign in again or try again shortly. Your checkout pass is unchanged.", "Impossible de créer le QR d'installation. Reconnectez-vous ou réessayez. Votre laissez-passer reste inchangé."));
+    } finally { setBusy(false); }
+  }
+  const expired = !!transfer && Date.parse(transfer.expires_at) <= now;
+  return <section className="install-panel no-print" aria-labelledby="install-qr-title">
+    <h3 id="install-qr-title">{t("Add on your iPhone", "Ajouter sur votre iPhone")}</h3>
+    <p className="small">{t("Using a computer? Show a separate installation QR, then scan it with your iPhone Camera. No second sign-in or PIN is needed.", "Sur ordinateur? Affichez un QR d'installation, puis scannez-le avec l'appareil photo de votre iPhone. Aucune autre connexion ni aucun NIP requis.")}</p>
+    <GoabButton type="secondary" disabled={busy} onClick={generate}>{busy ? t("Creating installation QR...", "Création du QR...") : transfer ? t("Create a new installation QR", "Créer un nouveau QR d'installation") : t("Show QR to add to Apple Wallet", "Afficher le QR pour Apple Wallet")}</GoabButton>
+    <ErrorNotice message={error} />
+    {transfer && !expired && <div className="install-qr">
+      <h3>{t("Scan to add to Apple Wallet", "Scanner pour ajouter à Apple Wallet")}</h3>
+      <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(transfer.qr_svg)}`} alt={t("Temporary QR to add this pass to Apple Wallet on your iPhone.", "QR temporaire pour ajouter ce laissez-passer à Apple Wallet sur votre iPhone.")} />
+      <p>{t("Scan with Camera, open the link, then tap Add in Apple's preview.", "Scannez avec l'appareil photo, ouvrez le lien, puis touchez Ajouter dans l'aperçu Apple.")}</p>
+      <p className="small">{t("Keep this QR private: anyone with it can add your pass. It expires at", "Gardez ce QR privé : toute personne qui le possède peut ajouter votre laissez-passer. Il expire à")} <time dateTime={transfer.expires_at}>{new Date(transfer.expires_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time>. {t("It is not for checkout.", "Il ne sert pas à la caisse.")}</p>
+      <GoabButton type="tertiary" onClick={() => setTransfer(null)}>{t("Hide installation QR", "Masquer le QR d'installation")}</GoabButton>
+    </div>}
+    {expired && <p role="status">{t("This installation QR expired. Create a new one. Your checkout QR still works.", "Ce QR d'installation a expiré. Créez-en un nouveau. Votre QR de caisse fonctionne toujours.")}</p>}
+  </section>;
+}
+function WalletInstall() {
+  const t = useWords();
+  const token = useRef(location.hash.slice(1));
+  const [state, setState] = useState<"opening" | "ready" | "expired" | "error">("opening");
+  const open = useCallback(async () => {
+    setState("opening");
+    try {
+      await api("/api/wallet/install/exchange", token.current ? { token: token.current } : {});
+      setState("ready");
+      location.assign("/api/wallet/install/apple.pkpass");
+    } catch (error) { setState(error instanceof ApiError && error.status === 410 ? "expired" : "error"); }
+  }, []);
+  useEffect(() => {
+    const expired = new URLSearchParams(location.search).has("expired");
+    history.replaceState(null, "", "/wallet/install");
+    if (expired) setState("expired");
+    else void open();
+  }, [open]);
+  return <main id="main" className="public-page signin">
+    <h1>{t("Add your Lantern Pass", "Ajouter votre laissez-passer Lantern")}</h1>
+    {state === "opening" && <p role="status">{t("Opening Apple Wallet...", "Ouverture d'Apple Wallet...")}</p>}
+    {state === "ready" && <><p>{t("Apple will ask you to confirm Add. If the preview did not open, tap below.", "Apple vous demandera de confirmer Ajouter. Si l'aperçu ne s'ouvre pas, touchez le lien ci-dessous.")}</p><a className="wallet-link" href="/api/wallet/install/apple.pkpass">{t("Open Apple Wallet", "Ouvrir Apple Wallet")}</a></>}
+    {state === "expired" && <Notice type="important" heading={t("Show a new installation QR", "Afficher un nouveau QR d'installation")}>{t("This QR expired or the pass changed. Ask the owner to create a new installation QR from their pass page. The desk and checkout QR cannot install Wallet.", "Ce QR a expiré ou le laissez-passer a changé. Demandez au titulaire de créer un nouveau QR d'installation. Le QR de caisse ne peut pas installer Wallet.")}</Notice>}
+    {state === "error" && <><Notice type="important" heading={t("Wallet could not open", "Impossible d'ouvrir Wallet")}>{t("Try again while the installation QR is valid, or use your web pass. No funds were changed.", "Réessayez pendant que le QR est valide ou utilisez votre laissez-passer Web. Aucun fonds n'a changé.")}</Notice><GoabButton onClick={() => void open()}>{t("Try again", "Réessayer")}</GoabButton></>}
+    <p className="wallet-web-fallback"><a href="/signin">{t("Use the web pass instead", "Utiliser le laissez-passer Web")}</a></p>
+  </main>;
+}
 function YourPass({ householdId }: { householdId: string }) {
   const t = useWords(); const lang = useContext(LanguageContext);
   const [data, setData] = useState<PassData | null>(null);
@@ -177,9 +240,10 @@ function YourPass({ householdId }: { householdId: string }) {
       {!data.read_only && <GoabButton disabled={pin.length !== 4 || busy} onClick={issue}>{t("Create my pass", "Créer mon laissez-passer")}</GoabButton>}
     </section> : <section className="pass-strip" aria-label={t("Your scannable pass", "Votre laissez-passer à scanner")}>
       <div className="qr-panel">
+        <p><strong>{t("Desk and checkout QR", "QR pour les comptoirs et la caisse")}</strong></p>
         {data.qr_svg && <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(data.qr_svg)}`} alt={t("Lantern Pass QR code. It contains only your private pass code.", "Code QR du laissez-passer. Il ne contient que votre code privé.")} />}
         <p className="short-code">{data.pass.short_code}</p>
-        <p className="small">{t("No personal details are stored in this QR.", "Ce QR ne contient aucun renseignement personnel.")}</p>
+        <p className="small">{t("No personal details are stored in this QR. It does not install Wallet.", "Ce QR ne contient aucun renseignement personnel. Il ne sert pas à installer Wallet.")}</p>
       </div>
       <div className="pass-actions">
         <h2>{t("Show this at the desk or checkout", "Présentez ceci au comptoir ou à la caisse")}</h2>
@@ -190,6 +254,7 @@ function YourPass({ householdId }: { householdId: string }) {
           <GoabButton type="tertiary" onClick={() => window.print()}>{t("Print my pass", "Imprimer mon laissez-passer")}</GoabButton>
         </div>
         {!wallet.apple && !wallet.google && <p className="small" role="status">{walletError ? t("Wallet status is unavailable. Use your web pass or printed pass, or reload this page to try again.", "Le statut Wallet est indisponible. Utilisez votre laissez-passer Web ou imprimé, ou rechargez la page.") : t("Wallet setup is in progress. Your web pass and printed pass work now.", "La configuration Wallet est en cours. Les versions Web et imprimée fonctionnent.")}</p>}
+        {wallet.apple && !data.read_only && <WalletInstallQr key={data.pass.id} householdId={householdId} />}
         <details className="no-print"><summary>{t("Use your code without a camera", "Utiliser le code sans caméra")}</summary><p>{t("Ask the desk to enter your short code, or copy the full code.", "Demandez au personnel d'entrer votre code court ou copiez le code complet.")}</p><code className="full-code">{data.pass.code}</code><p><a href={`/p/${encodeURIComponent(data.pass.short_code)}`}>{t("Open printed-pass PIN page", "Ouvrir la page du NIP")}</a></p></details>
       </div>
     </section>}
@@ -332,6 +397,7 @@ function App() {
   let page: React.ReactNode = <SignIn />;
   if (path.startsWith("/pass/")) page = <YourPass householdId={decodeURIComponent(path.slice(6))} />;
   if (path.startsWith("/p/")) page = <Printed code={decodeURIComponent(path.slice(3))} />;
+  if (path === "/wallet/install") page = <WalletInstall />;
   if (desk) page = <Desk />;
   return <LanguageContext.Provider value={lang}>
     <a className="skip-link" href="#main">{lang === "fr" ? "Aller au contenu" : "Skip to content"}</a>

@@ -80,6 +80,22 @@ Apple/Google Wallet integration is owned by `src/wallet/`. Native save actions a
 
 When Apple availability is enabled, open `/signin` in iPhone Safari, select the simulated identity, open its pass, tap **Add to Apple Wallet**, then tap **Add** in Apple's preview. A signed download is not proof of installation: only the holder can confirm the pass was added on their phone. Funding and purchase updates use Pay's current ledger; native updates depend on Apple/device delivery, while the web pass refreshes independently.
 
+### Scan from a computer to add on iPhone
+
+On the signed-in owner's pass page, choose **Show QR to add to Apple Wallet** under **Add on your iPhone**. Scan that **installation QR** with iPhone Camera, open its link, then confirm **Add** in Apple's pass preview. The phone does not repeat sign-in or enter the PIN. The permanent **Desk and checkout QR** remains an opaque `LP1.` code and does not install Wallet.
+
+Installation authorization lasts five minutes and is bound to the exact active pass. It permits retries during that window, but expiry, revocation or pass replacement invalidates it. Only an owner browser session may create it; a service secret or printed read-only session cannot. Treat the temporary QR as private.
+
+The installation URL carries a random bearer in its **fragment**, not the HTTP path/query. `/wallet/install` removes the fragment from browser history and exchanges it in a same-origin JSON POST for an HTTP-only, secure-on-HTTPS cookie scoped to `/api/wallet/install`. The cookie opens only the dedicated Apple download; it is not a resident session and cannot read household APIs or ordinary Apple/Google downloads. Server memory stores token hashes only; a process restart expires transfers without changing stored passes. Neither token nor pass/PIN data is logged. Failed/expired scans offer a new QR or the web pass.
+
+| Endpoint | Access |
+|---|---|
+| `POST /api/wallet/install-transfers {household_id}` | Signed-in owner; returns installation URL, QR SVG and expiry |
+| `POST /api/wallet/install/exchange {token}` | Valid unexpired transfer; omitting token retries an existing install cookie |
+| `GET /api/wallet/install/apple.pkpass` | Valid install cookie; uses the existing real signed renderer and live ledger |
+
+Deployments for this flow must preserve the existing Pass state file and Wallet registration file losslessly. Do not reconstruct households, reset/reissue passes, or replay Pay transactions as a migration. Browser sessions may require sign-in again; the existing checkout QR, PIN, claims and balances must remain unchanged.
+
 ## Government of Alberta design
 
 Uses the official React/web component packages and GoA Design System MCP guidance. Citizen pages follow the Public form/task-list pattern; the desk uses `GoabWorkspaceLayout`. An English/French switch covers the interface; seed/activity text retains its source language.

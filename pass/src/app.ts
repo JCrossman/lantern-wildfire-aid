@@ -1,5 +1,5 @@
 import express, { type NextFunction, type Request, type Response, type Router } from "express";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import QRCode from "qrcode";
@@ -7,6 +7,7 @@ import { PassStore } from "./store.js";
 import { roles, type Allowance, type Household, type Role, type Service, type Tier } from "./types.js";
 
 interface Session { householdId?: string; role?: Role; readOnly?: boolean; passId?: string; expires: number }
+interface InstallTransfer { householdId: string; passId: string; expires: number }
 interface Options {
   store: PassStore;
   serviceSecret?: string;
@@ -30,6 +31,11 @@ export function createApp(options: Options) {
   const sessions = new Map<string, Session>();
   const authCodes = new Map<string, { householdId: string; redirectUri: string; expires: number }>();
   const accessTokens = new Map<string, Session>();
+  const installTransfers = new Map<string, InstallTransfer>();
+  const installRequests = new WeakMap<Request, InstallTransfer>();
+  const installCookie = "lantern_wallet_install";
+  const installCookiePath = "/api/wallet/install";
+  const installLifetime = 5 * 60000;
   const ledgerCache = new Map<string, { allowances: Allowance[]; recent: unknown[]; refreshed_at: string }>();
   const passUrl = options.passUrl ?? "http://localhost:4002";
   const fetcher = options.fetcher ?? fetch;
@@ -72,6 +78,24 @@ export function createApp(options: Options) {
   function owner(req: Request, householdId: string, write = false) {
     const current = session(req);
     return serviceAllowed(req) || (current?.householdId === householdId && (!write || !current.readOnly) && (!current.readOnly || store.active(householdId)?.id === current.passId));
+  }
+  function currentTransfer(transfer: InstallTransfer | undefined): transfer is InstallTransfer {
+    return !!transfer && transfer.expires > store.now() && store.active(transfer.householdId)?.id === transfer.passId;
+  }
+  function transferFor(token: unknown) {
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
+    const hash = createHash("sha256").update(token).digest("hex");
+    const transfer = installTransfers.get(hash);
+    if (currentTransfer(transfer)) return transfer;
+    installTransfers.delete(hash);
+    return undefined;
+  }
+  function transferCookie(req: Request) {
+    return req.headers.cookie?.split(";").map(value => value.trim()).find(value => value.startsWith(`${installCookie}=`))?.slice(installCookie.length + 1);
+  }
+  function walletOwner(req: Request, householdId: string) {
+    const transfer = installRequests.get(req);
+    return owner(req, householdId) || (currentTransfer(transfer) && transfer.householdId === householdId);
   }
   function activePass(code: unknown, res: Response) {
     if (!text(code, 128)) { res.status(400).json({ error: "Enter the pass code." }); return; }
@@ -301,8 +325,46 @@ export function createApp(options: Options) {
     res.status(201).json({ ok: true });
   });
   app.post("/api/admin/reset", serviceOnly, (_req, res) => {
-    store.reset(); sessions.clear(); authCodes.clear(); accessTokens.clear(); ledgerCache.clear();
+    store.reset(); sessions.clear(); authCodes.clear(); accessTokens.clear(); ledgerCache.clear(); installTransfers.clear();
     res.json({ ok: true, simulated: true });
+  });
+  app.post("/api/wallet/install-transfers", wrap(async (req, res) => {
+    const id = req.body.household_id;
+    const current = session(req);
+    if (!text(id) || current?.householdId !== id || current.readOnly) {
+      res.status(403).json({ error: "Sign in as the pass owner to create an installation QR." }); return;
+    }
+    const pass = store.active(id);
+    if (!pass) { res.status(409).json({ error: "This pass is no longer active." }); return; }
+    if (!options.walletRouter?.availability?.().apple) {
+      res.status(503).json({ error: "Apple Wallet is unavailable. Your web and printed pass still work." }); return;
+    }
+    for (const [hash, transfer] of installTransfers) if (!currentTransfer(transfer)) installTransfers.delete(hash);
+    const token = randomBytes(32).toString("base64url");
+    const transfer = { householdId: id, passId: pass.id, expires: store.now() + installLifetime };
+    installTransfers.set(createHash("sha256").update(token).digest("hex"), transfer);
+    // A fragment keeps the bearer out of HTTP request URLs and access logs.
+    const installUrl = `${new URL("/wallet/install", passUrl).href}#${token}`;
+    res.status(201).json({ install_url: installUrl, expires_at: new Date(transfer.expires).toISOString(), qr_svg: await QRCode.toString(installUrl, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) });
+  }));
+  app.post("/api/wallet/install/exchange", (req, res) => {
+    const token = req.body.token === undefined ? transferCookie(req) : req.body.token;
+    const transfer = transferFor(token);
+    if (!transfer) { res.status(410).json({ error: "This installation QR expired or the pass changed. Ask the owner to show a new installation QR." }); return; }
+    if (!options.walletRouter?.availability?.().apple) { res.status(503).json({ error: "Apple Wallet is temporarily unavailable. Try again or use the web pass." }); return; }
+    res.cookie(installCookie, token, { httpOnly: true, sameSite: "lax", secure: passUrl.startsWith("https:"), path: installCookiePath, maxAge: transfer.expires - store.now() });
+    res.json({ expires_at: new Date(transfer.expires).toISOString() });
+  });
+  app.get("/api/wallet/install/apple.pkpass", (req, res, next) => {
+    const transfer = transferFor(transferCookie(req));
+    if (!transfer) {
+      res.clearCookie(installCookie, { path: installCookiePath });
+      res.redirect(303, "/wallet/install?expired=1"); return;
+    }
+    if (!options.walletRouter) { res.status(503).json({ error: "Apple Wallet is unavailable." }); return; }
+    installRequests.set(req, transfer);
+    req.url = `/apple/${encodeURIComponent(transfer.householdId)}.pkpass`;
+    options.walletRouter(req, res, next);
   });
   if (options.walletRouter) {
     app.use("/api/wallet", options.walletRouter);
@@ -313,12 +375,12 @@ export function createApp(options: Options) {
   app.use("/api", (_req, res) => { res.status(404).json({ error: "This endpoint was not found." }); });
   if (options.staticDir) {
     app.use(express.static(options.staticDir, { index: false }));
-    app.get(["/", "/signin", "/pass/:householdId", "/p/:code", "/desk", "/scan"], (_req, res) => { res.sendFile(resolve(options.staticDir!, "index.html")); });
+    app.get(["/", "/signin", "/pass/:householdId", "/p/:code", "/desk", "/scan", "/wallet/install"], (_req, res) => { res.sendFile(resolve(options.staticDir!, "index.html")); });
   }
   app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     if (error instanceof SyntaxError) { res.status(400).json({ error: "Send valid JSON." }); return; }
     console.error("Lantern Pass request failed:", error.message);
     res.status(500).json({ error: "We could not finish that request. Try again or ask reception for help." });
   });
-  return { app, lodging, ledger, owner, serviceOnly };
+  return { app, lodging, ledger, owner, walletOwner, serviceOnly };
 }

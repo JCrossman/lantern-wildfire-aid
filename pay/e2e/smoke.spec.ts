@@ -22,10 +22,15 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await gov.getByTestId("gov-signin").click();
   await expect(gov.getByTestId("gov-invariant")).toContainText("Ledger balances");
   await expect(gov.locator(".lp-live")).toHaveText("Live");
+  const feed = gov.getByRole("list", { name: "Live activity" });
+  await feed.focus();
+  await gov.keyboard.press("End");
+  await expect.poll(() => feed.evaluate((list) => list.scrollTop)).toBeGreaterThan(0);
 
   // Cashier
   await page.goto("/");
   await expect(page.getByText(banner)).toBeVisible();
+  await page.getByRole("combobox", { name: "Store" }).selectOption("m_northfield_1");
   await fill(page, "merchant-cashier", "Alex");
   await fill(page, "merchant-passcode", "2468");
   await page.getByTestId("merchant-signin").click();
@@ -38,6 +43,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await typeDigits(page, "4318");
   await expect(page.getByTestId("merchant-total")).toHaveText("$43.18");
   await page.getByTestId("merchant-continue").click();
+  await expect(page.getByRole("button", { name: "Confirm", exact: true })).toBeDisabled();
   await typeDigits(page, "1234");
   await page.getByTestId("merchant-confirm").click();
   await expect(page.getByTestId("merchant-remaining")).toHaveText("$156.82");
@@ -60,8 +66,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await page.getByTestId("merchant-continue").click();
   await typeDigits(page, "1234");
   await page.getByTestId("merchant-confirm").click();
-  // The callout's test id div holds the rendered heading (slotted body text sits outside it).
-  await expect(page.getByTestId("decline-message")).toContainText("Up to $156.82 is available.");
+  await expect(page.getByRole("region", { name: "Up to $156.82 is available." })).toContainText("What to do:");
   await expect(gov.getByTestId("gov-feed-item").first()).toContainText("Declined");
 
   // Program office adds $50 to the same pass; the cashier's open pass updates without a reload.
@@ -74,6 +79,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await fill(gov, "gov-lookup-code", "DEMO-0200");
   await gov.getByTestId("gov-lookup-submit").click();
   await expect(gov.getByTestId("gov-balance-groceries")).toHaveText("$156.82");
+  await gov.getByRole("combobox", { name: "Allowance" }).selectOption("groceries");
   await fill(gov, "gov-fund-amount", "50");
   await gov.getByTestId("gov-fund-submit").click();
   await expect(gov.getByTestId("gov-fund-result")).toContainText("Now available: $206.82");

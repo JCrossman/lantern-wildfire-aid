@@ -12,6 +12,8 @@
 
 **12:55 update:** Pass public pages and safe errors passed 5/5. Signed-in mobile Pass rendered but its Pay-unavailable callout has the same decorative-icon finding; reported to Session C. A later history scan found 21 repeated matches in mocked Wallet tests. The Wallet owner confirmed they were hand-written synthetic APNs inputs, not device credentials, and replaced inline fixtures. Only the exact historical commit/rule/line fingerprints are baselined; current file contents and all other commits remain scanned.
 
+**12:57 update:** real app revision `ra5f851050087-ee9a2a` passed all three read-only checks, including phone intake, coordinator login, the authenticated coordinator board and the ordinary 404 response. Previous callout findings cleared. The post-fix credentials gate passed across 66 reachable commits, 500 objects and 116 publishable files.
+
 ## Run the checks
 
 From `e2e/`: `npm ci && npx playwright install chromium && npm run smoke`. Uses the three deployed URLs by default. Override `APP_URL`, `PASS_URL`, `PAY_URL` for an isolated local stack. The read-only smoke tests check actual service health, visible disclaimer, heading, language, phone overflow, JavaScript errors, axe results and ordinary error responses. Browser traces, screenshots and video are off so test artifacts do not record pass codes, PINs or cookies.

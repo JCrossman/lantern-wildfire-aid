@@ -17,6 +17,11 @@ build/
 *.p7s
 *.mobileprovision
 *.pkpass
+*.pkpasses
+*.keystore
+*.jks
+*wallet-signing*.zip
+*signing-material*.zip
 *.log
 .DS_Store
 coverage/

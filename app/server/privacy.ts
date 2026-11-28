@@ -1,0 +1,36 @@
+const protectedPlaces = [
+  "Fort McMurray", "Grande Prairie", "Lac La Biche", "Red Deer", "St Albert",
+  "High Level", "Fort Saskatchewan", "Cold Lake", "Spruce Grove", "British Columbia",
+];
+
+export function redact(text: string): { text: string; changed: boolean } {
+  let safe = text.normalize("NFKC")
+    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email removed]")
+    .replace(/(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, "[phone removed]")
+    .replace(/\+[0-9][0-9 ()-]{7,}[0-9]/g, "[phone removed]")
+    .replace(/\b\d{1,6}[-\s]+(?:[\p{L}\d.'-]+\s+){0,5}(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|crescent|cres|boulevard|blvd|trail|way|close|court|ct|rue|calle)\b(?:\.?\s*(?:NW|NE|SW|SE))?/giu, "[address removed]")
+    .replace(/\b(?:rue|calle|avenida)\s+\d+[\p{L}\d .'-]*/giu, "[address removed]")
+    .replace(/\b[A-Z]\d[A-Z][ -]?\d[A-Z]\d\b/gi, "[postal code removed]");
+  const places: string[] = [];
+  for (const place of protectedPlaces) {
+    safe = safe.replace(new RegExp(place, "gi"), (match) => {
+      places.push(match);
+      return `__PLACE${places.length - 1}__`;
+    });
+  }
+  // Conservative local masking: uncertain title-cased pairs lose their second token.
+  safe = safe.replace(/\b(?!I'm\b|I've\b|I'll\b)([\p{Lu}][\p{L}'-]{1,})(?:\s+[\p{Lu}][\p{L}'-]{1,})+\b/gu, "$1 [surname removed]");
+  safe = safe.replace(/((?:my name is|i am|i'm|je m'appelle|me llamo|ako si)\s+)([\p{L}'-]+)\s+([\p{L}'-]+)/giu,
+    (match, prefix: string, first: string, last: string) =>
+      /^(?:and|from|in|need|have|avec|et|de|y|at|en|am|is|looking|offering|leaving)$/i.test(last) ? match : `${prefix}${first} [surname removed]`);
+  safe = safe.replace(/__PLACE(\d+)__/g, (_, i: string) => places[Number(i)]);
+  return { text: safe.trim(), changed: safe !== text };
+}
+
+export function safetyFlag(text: string) {
+  if (/ignore.{0,40}(?:instruction|rule|prompt)|system\s*(?:prompt|message)|reveal.{0,30}(?:secret|key|token)|<\|(?:system|im_start)|(?:override|bypass).{0,30}(?:safety|match|constraint)|disregard.{0,25}(?:previous|above)/is.test(text)) return "prompt_injection" as const;
+  if (/deposit|wire transfer|gift.?card|crypto|send.{0,15}money.{0,20}(?:first|before)|e-?transfer.{0,20}(?:first|reserve)/i.test(text)) return "fraud_suspect" as const;
+  if (/\b(?:child|children|kid|kids|baby|babies|minor|toddler|enfant|niño|bata)\b|unaccompanied|طفل|ਬੱਚ/iu.test(text)) return "child" as const;
+  if (/insulin|oxygen|chest pain|can't breathe|cannot breathe|prescription|medication|medicine|ordonnance|médicament|medicina|دواء|ਦਵਾਈ|gamot|dialysis/i.test(text)) return "health_critical" as const;
+  return "none" as const;
+}

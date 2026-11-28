@@ -1,0 +1,6 @@
+[
+  {"id":"example-1","text":"I need a ground-floor room in Edmonton tonight for 2 people and 1 small dog. My mother uses a walker.","channel":"sms","lang":"en","household_id":"example-household","first_name":"Priya"},
+  {"id":"example-2","text":"I can host 4 people and 2 pets in Edmonton tonight. A ground-floor suite with a ramp is available.","channel":"social","lang":"en","first_name":"Dale"},
+  {"id":"example-3","text":"Repost: I can host 4 people and 2 pets in Edmonton tonight. A ground-floor suite with a ramp is available.","channel":"email","lang":"en","first_name":"Dale"},
+  {"id":"example-4","text":"Nous avons besoin de médicaments à Edmonton ce soir pour deux personnes.","channel":"voice","lang":"fr","first_name":"Luc"}
+]

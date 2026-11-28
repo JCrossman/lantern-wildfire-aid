@@ -1,0 +1,147 @@
+import express, { type RequestHandler } from "express";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { languages } from "./model.js";
+import { parseIntake, type AIConfig } from "./parser.js";
+import { loadSeed, Store } from "./store.js";
+
+interface Config { serviceSecret?: string; ai?: AIConfig; seedDir?: string; passUrl?: string; payUrl?: string; production?: boolean }
+const intakeSchema = z.object({ text: z.string().trim().min(3).max(6000), lang: z.enum(languages).optional(), channel: z.enum(["web", "sms", "email", "voice", "social", "facebook", "reddit", "whatsapp"]).default("web") });
+const validSecret = (value: string | undefined, secret: string | undefined) =>
+  !!secret && !!value && Buffer.byteLength(value) === Buffer.byteLength(secret) && timingSafeEqual(Buffer.from(value), Buffer.from(secret));
+
+export function createApp(initialStore = new Store(), config: Config = {}) {
+  let store = initialStore;
+  const app = express();
+  const sessions = new Map<string, number>();
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "12kb" }));
+  app.use((req, res, next) => {
+    res.set({ "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY" });
+    if (req.method !== "GET" && req.get("origin") && new URL(req.get("origin")!).host !== req.get("host")) {
+      res.status(403).json({ error: "This action must start from the Lantern app." }); return;
+    }
+    next();
+  });
+  const service: RequestHandler = (req, res, next) => {
+    if (!validSecret(req.get("x-lantern-service-secret"), config.serviceSecret)) { res.status(401).json({ error: "A valid service credential is required." }); return; }
+    next();
+  };
+  const staff: RequestHandler = (req, res, next) => {
+    const token = req.headers.cookie?.split(";").map(v => v.trim()).find(v => v.startsWith("lantern_coordinator="))?.split("=")[1];
+    if (!token || (sessions.get(token) ?? 0) < Date.now()) { res.status(401).json({ error: "Start a simulated coordinator session first." }); return; }
+    next();
+  };
+  const owner: RequestHandler = (req, res, next) => {
+    if (store.access.get(String(req.params.id)) !== req.get("x-lantern-intake-token") || !req.get("x-lantern-intake-token")) {
+      res.status(403).json({ error: "This request belongs to another intake session." }); return;
+    }
+    next();
+  };
+  app.get("/healthz", (_req, res) => res.json({ ok: true, service: "lantern-app" }));
+  app.get("/api/config", (_req, res) => res.json({
+    ai_mode: config.ai?.endpoint && (config.ai?.key || config.ai?.clientId) && config.ai?.deployment ? "azure" : "rules",
+    pass_url: config.passUrl ?? "http://localhost:4002", pay_url: config.payUrl ?? "http://localhost:4003",
+    simulated: true,
+  }));
+  app.post("/api/coordinator/login", (_req, res) => {
+    for (const [key, expires] of sessions) if (expires < Date.now()) sessions.delete(key);
+    if (sessions.size > 200) { res.status(429).json({ error: "Too many demo sessions. Please try again later." }); return; }
+    const token = randomBytes(24).toString("hex");
+    sessions.set(token, Date.now() + 4 * 60 * 60 * 1000);
+    res.cookie("lantern_coordinator", token, { httpOnly: true, sameSite: "strict", secure: config.production, maxAge: 4 * 60 * 60 * 1000 });
+    res.json({ role: "coordinator", simulated: true });
+  });
+  app.post("/api/intake", async (req, res) => {
+    const input = intakeSchema.parse(req.body);
+    const record = await store.intake(input);
+    const token = randomBytes(24).toString("hex");
+    store.access.set(record.id, token);
+    res.status(201).json({
+      ...record, intake_token: token,
+      understood_card: { title: record.lang === "fr" ? "Voici ce que nous avons compris. Est-ce exact ?" : "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true },
+    });
+  });
+  app.post("/api/intake/:id/confirm", owner, (req, res) => {
+    const record = store.records.find(r => r.id === req.params.id);
+    if (!record) { res.status(404).json({ error: "This request was not found." }); return; }
+    record.confirmed = true;
+    record.household_id ??= randomBytes(16).toString("hex");
+    store.refresh();
+    store.log("Intake confirmed by its holder", record.id);
+    res.json({ record, matches: store.matches.filter(m => m.need_id === record.id || m.offer_id === record.id) });
+  });
+  app.post("/api/intake/:id/correct", owner, async (req, res) => {
+    const record = store.records.find(r => r.id === req.params.id);
+    if (!record) { res.status(404).json({ error: "This request was not found." }); return; }
+    if (store.matches.some(m => (m.need_id === record.id || m.offer_id === record.id) && (m.status === "confirmed" || m.status === "awaiting_consent"))) {
+      res.status(409).json({ error: "A coordinator must release the existing reservation before changing these details." }); return;
+    }
+    const input = intakeSchema.parse(req.body);
+    const result = await parseIntake(input.text, input.lang, store.ai);
+    Object.assign(record, result.parsed, { redacted_text: result.redacted.text, pii_redacted: result.redacted.changed, parser_mode: result.mode, confirmed: false, human_reviewed: false });
+    store.refresh();
+    res.json({ ...record, understood_card: { title: "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true } });
+  });
+  app.get("/api/board", staff, (_req, res) => res.json(store.board()));
+  app.post("/api/records/:id/review", staff, (req, res) => {
+    const { note } = z.object({ note: z.string().trim().min(10).max(400) }).parse(req.body);
+    const record = store.records.find(r => r.id === req.params.id && r.confirmed);
+    if (!record) { res.status(404).json({ error: "Record not found." }); return; }
+    record.human_reviewed = true;
+    store.log("Coordinator completed a manual safety check (simulated)", record.id);
+    // Free-text notes can contain personal data; keep only the action, never the note.
+    void note;
+    store.refresh();
+    res.json({ record, message: "Manual check recorded. Matching constraints still apply." });
+  });
+  app.post("/api/matches/:id/accept", staff, (req, res) => {
+    const { side } = z.object({ side: z.enum(["need", "offer"]) }).parse(req.body);
+    const match = store.matches.find(m => m.id === req.params.id && m.status !== "declined");
+    if (!match) { res.status(404).json({ error: "Match not found." }); return; }
+    match.consent[side] = true;
+    match.status = match.consent.need && match.consent.offer ? "confirmed" : "awaiting_consent";
+    match.contact_sharing_authorized = match.status === "confirmed";
+    store.log(`Coordinator recorded ${side} consent (simulated)`, match.id);
+    res.json({ ...match, message: match.contact_sharing_authorized ? "Both sides agreed. Arrange a safe handoff outside this demo; no contact details are stored." : "Waiting for the other person to agree. No contact details are shared." });
+  });
+  app.post("/api/matches/:id/decline", staff, (req, res) => {
+    const match = store.matches.find(m => m.id === req.params.id);
+    if (!match) { res.status(404).json({ error: "Match not found." }); return; }
+    match.status = "declined"; match.consent = { need: false, offer: false }; match.contact_sharing_authorized = false;
+    store.log("Coordinator declined a match", match.id);
+    store.refresh(); res.json({ ok: true });
+  });
+  app.post("/api/matches/:id/override", staff, (req, res) => {
+    z.object({ reason: z.string().trim().min(10).max(400) }).parse(req.body);
+    const match = store.matches.find(m => m.id === req.params.id && m.status !== "declined");
+    if (!match) { res.status(404).json({ error: "Match not found." }); return; }
+    match.coordinator_override = "Coordinator requested assisted handoff; both consents are still required.";
+    store.log("Coordinator requested assisted handoff", match.id);
+    res.json(match);
+  });
+  app.get("/api/households/:id/summary", service, (req, res) => {
+    const summary = store.summary(String(req.params.id));
+    if (!summary) { res.status(404).json({ error: "Household not found." }); return; }
+    res.json(summary);
+  });
+  const reset: RequestHandler = async (_req, res) => {
+    const nextStore = await loadSeed(new Store(config.ai), config.seedDir);
+    store = nextStore;
+    res.json(store.board());
+  };
+  app.post("/api/ingest/seed", staff, reset);
+  app.post("/api/admin/reset", service, reset);
+  app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint not found." }));
+  const staticDir = fileURLToPath(new URL("../dist/client", import.meta.url));
+  app.use(express.static(staticDir));
+  app.get("/{*path}", (_req, res) => res.sendFile(`${staticDir}/index.html`));
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (error instanceof z.ZodError) { res.status(400).json({ error: "Check the details and try again.", fields: error.issues.map(i => i.path.join(".")) }); return; }
+    if (error instanceof SyntaxError) { res.status(400).json({ error: "Send a valid JSON request." }); return; }
+    console.error("Request failed.", error instanceof Error ? error.name : "Unknown error");
+    res.status(500).json({ error: "We could not complete that step. Please try again or ask a coordinator." });
+  });
+  return app;
+}

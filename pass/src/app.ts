@@ -6,7 +6,7 @@ import QRCode from "qrcode";
 import { PassStore } from "./store.js";
 import { roles, type Allowance, type Household, type Role, type Service, type Tier } from "./types.js";
 
-interface Session { householdId?: string; role?: Role; readOnly?: boolean; expires: number }
+interface Session { householdId?: string; role?: Role; readOnly?: boolean; passId?: string; expires: number }
 interface Options {
   store: PassStore;
   serviceSecret?: string;
@@ -71,7 +71,7 @@ export function createApp(options: Options) {
   }
   function owner(req: Request, householdId: string, write = false) {
     const current = session(req);
-    return serviceAllowed(req) || (current?.householdId === householdId && (!write || !current.readOnly));
+    return serviceAllowed(req) || (current?.householdId === householdId && (!write || !current.readOnly) && (!current.readOnly || store.active(householdId)?.id === current.passId));
   }
   function activePass(code: unknown, res: Response) {
     if (!text(code, 128)) { res.status(400).json({ error: "Enter the pass code." }); return; }
@@ -218,7 +218,7 @@ export function createApp(options: Options) {
     if (!pass) return;
     const result = store.verifyPin(pass.household_id, req.body.pin);
     if (!result.ok) { res.status(result.locked ? 429 : 401).json({ ...result, error: result.locked ? "Try again in 10 minutes, or ask reception for help." : "That PIN did not match. Try again." }); return; }
-    setSession(res, { householdId: pass.household_id, readOnly: true });
+    setSession(res, { householdId: pass.household_id, readOnly: true, passId: pass.id });
     store.log(store.household(pass.household_id)!, "holder", "Printed pass", "Opened the read-only pass using the PIN.");
     res.json({ ok: true, redirect: `/pass/${encodeURIComponent(pass.household_id)}` });
   });
@@ -245,6 +245,16 @@ export function createApp(options: Options) {
     if (role === "reception") { res.json({ ...view, lodging: await lodging(h) }); return; }
     res.json(view);
   }));
+  app.post("/api/desk/upgrade", (req, res) => {
+    if (session(req)?.role !== "reception") { res.status(403).json({ error: "Only reception can verify a pass." }); return; }
+    const pass = activePass(req.body.code, res);
+    if (!pass) return;
+    const h = store.household(pass.household_id)!;
+    h.pass_tier = "desk_verified";
+    pass.tier = "desk_verified";
+    store.log(h, "reception", "Reception desk (simulated)", "Reception verified your pass. Your code and PIN stay the same.");
+    res.json({ ok: true, tier: pass.tier, simulated: true });
+  });
   app.post("/api/desk/claim", (req, res) => {
     const role = session(req)!.role!;
     const pass = activePass(req.body.code, res);

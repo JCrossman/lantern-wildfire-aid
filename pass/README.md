@@ -67,6 +67,7 @@ Additional UI endpoints:
 | `GET /api/auth/session` | Current resident or staff session |
 | `POST /api/auth/logout` | End session |
 | `POST /api/desk/login {role}` | Create a simulated staff session; verification rejects body-role spoofing |
+| `POST /api/desk/upgrade {code,role:"reception"}` | Mark the existing pass desk-verified without changing its code/PIN or issuing funds |
 | `GET /api/pass/:householdId` | Owner-only household, pass, QR SVG, ledger and lodging |
 | `POST /api/printed/unlock {code,pin}` | PIN-protected read-only resident session |
 | `GET /api/wallet/availability` | Independent Apple/Google enablement; no fake download buttons |
@@ -82,6 +83,8 @@ Apple/Google Wallet integration is owned by `src/wallet/`. Native actions remain
 Uses the official React/web component packages and GoA Design System MCP guidance. Citizen pages follow the Public form/task-list pattern; the desk uses `GoabWorkspaceLayout`. An English/French switch covers the interface; seed/activity text retains its source language.
 
 The stock `GoabMicrositeHeader` alpha text says it is a government service and has no supported text override. To avoid a false affiliation claim, this prototype uses an official `GoabBadge` in an honest alpha strip instead, plus the required persistent prototype banner. The header logo is supplied by the unmodified official component, not recreated.
+
+Status notices use semantic text-only markup with GoA colors: the packaged callout icon was flagged by accessibility checks for an unnamed `role="img"`. No essential information depends on an icon or color.
 
 ## Deploy
 

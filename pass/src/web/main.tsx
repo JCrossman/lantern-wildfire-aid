@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { GoabAppHeader, GoabBadge, GoabButton, GoabCallout, GoabFormItem, GoabInput, GoabWorkspaceLayout } from "@abgov/react-components";
+import { GoabAppHeader, GoabBadge, GoabButton, GoabFormItem, GoabInput, GoabWorkspaceLayout } from "@abgov/react-components";
 import "@abgov/web-components";
 import "@abgov/web-components/index.css";
 import jsQR from "jsqr";
@@ -21,8 +21,11 @@ async function api<T>(path: string, data?: unknown): Promise<T> {
 }
 const money = (cents: number, lang: Language) => new Intl.NumberFormat(lang === "fr" ? "fr-CA" : "en-CA", { style: "currency", currency: "CAD" }).format(cents / 100);
 const errorText = (error: unknown) => error instanceof Error ? error.message : "We could not finish that request.";
+function Notice({ type, heading, children }: { type: "information" | "important" | "success" | "emergency"; heading: string; children: React.ReactNode }) {
+  return <aside className={`text-notice text-notice-${type}`} aria-label={heading}><p className="text-notice-title"><strong>{heading}</strong></p><div>{children}</div></aside>;
+}
 function ErrorNotice({ message }: { message: string }) {
-  return message ? <div role="alert" className="notice"><GoabCallout type="emergency" heading="Please check">{message}</GoabCallout></div> : null;
+  return message ? <div role="alert" className="notice"><Notice type="emergency" heading="Please check">{message}</Notice></div> : null;
 }
 function PinField({ value, onChange }: { value: string; onChange: (pin: string) => void }) {
   const t = useWords();
@@ -152,14 +155,14 @@ function YourPass({ householdId }: { householdId: string }) {
   }
   if (!data) return <main id="main" className="public-page"><h1>{t("Your pass", "Votre laissez-passer")}</h1><ErrorNotice message={error} /><p role="status">{t("Opening your support...", "Ouverture de votre aide...")}</p><a href="/signin">{t("Back to sign-in", "Retour à la connexion")}</a></main>;
   const h = data.household;
-  const grocery = data.ledger.allowances.filter(a => a.category === "groceries" && a.status === "active").reduce((sum, a) => sum + a.remaining_cents, 0);
   const usableAllowances = data.ledger.allowances.filter(a => a.status === "active" && Date.parse(a.valid_from) <= Date.now() && Date.parse(a.valid_to) > Date.now());
+  const grocery = usableAllowances.filter(a => a.category === "groceries").reduce((sum, a) => sum + a.remaining_cents, 0);
   const hasLedger = data.ledger.source === "live" || data.ledger.source === "stale";
   const categoryNames = { groceries: t("Groceries", "Épicerie"), pharmacy: t("Pharmacy", "Pharmacie"), fuel: t("Fuel", "Carburant") };
   return <main id="main" className="public-page pass-page">
     <div className="page-title"><div><h1>{t("Your pass", "Votre laissez-passer")}, {h.first_name}</h1><p className="lead">{t("Your support. In one place.", "Votre aide. Au même endroit.")}</p></div><GoabBadge type="information" content={h.pass_tier === "desk_verified" ? t("Desk verified", "Vérifié à l'accueil") : h.pass_tier === "guest" ? t("Guest pass", "Laissez-passer invité") : t("Signed in (simulated)", "Connecté (simulation)")} /></div>
     <ErrorNotice message={error} />
-    {data.read_only && <GoabCallout type="information" heading={t("Read-only pass", "Lecture seule")}>{t("You opened this pass with its PIN. Sign in or ask reception to make changes.", "Vous avez ouvert ce laissez-passer avec son NIP. Connectez-vous pour le modifier.")}</GoabCallout>}
+    {data.read_only && <Notice type="information" heading={t("Read-only pass", "Lecture seule")}>{t("You opened this pass with its PIN. Sign in or ask reception to make changes.", "Vous avez ouvert ce laissez-passer avec son NIP. Connectez-vous pour le modifier.")}</Notice>}
     {!data.pass ? <section className="issue-panel">
       <h2>{t("Choose your PIN to get your pass", "Choisissez votre NIP")}</h2>
       <p>{t("You will use this PIN when spending your allowance. Do not share it with a cashier or write it on your pass.", "Ce NIP sert à utiliser votre allocation. Ne le communiquez pas à la caisse et ne l'écrivez pas sur le laissez-passer.")}</p>
@@ -190,7 +193,7 @@ function YourPass({ householdId }: { householdId: string }) {
     </section>
     <section className="allocations no-print" aria-labelledby="support-title">
       <h2 id="support-title">{t("What is ready for you", "L'aide disponible")}</h2>
-      {data.ledger.source !== "live" && <GoabCallout type="important" heading={t("Live balance is unavailable", "Solde en direct indisponible")}>{data.ledger.source === "stale" ? t("The last known balance may have changed. The cashier checks the ledger before any simulated purchase.", "Le dernier solde connu peut avoir changé. La caisse vérifie le registre avant tout achat simulé.") : t("The amounts below are demo examples, not a spendable balance. The cashier checks the ledger before any simulated purchase.", "Les montants ci-dessous sont des exemples, pas un solde utilisable. La caisse vérifie le registre avant tout achat simulé.")}</GoabCallout>}
+      {data.ledger.source !== "live" && <Notice type="important" heading={t("Live balance is unavailable", "Solde en direct indisponible")}>{data.ledger.source === "stale" ? t("The last known balance may have changed. The cashier checks the ledger before any simulated purchase.", "Le dernier solde connu peut avoir changé. La caisse vérifie le registre avant tout achat simulé.") : t("The amounts below are demo examples, not a spendable balance. The cashier checks the ledger before any simulated purchase.", "Les montants ci-dessous sont des exemples, pas un solde utilisable. La caisse vérifie le registre avant tout achat simulé.")}</Notice>}
       {h.entitlements.map(entitlement => {
         const item = support[entitlement.service];
         if (!item) return null;
@@ -298,14 +301,20 @@ function Desk() {
     try { await api("/api/desk/claim", { code: verifiedCode, role, item: claimItems[role] }); setNotice(t("Support recorded. The holder can see this in their activity.", "Aide enregistrée. La personne peut la voir dans son activité.")); setView(null); setVerifiedCode(""); }
     catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
+  async function upgrade() {
+    setBusy(true); setError("");
+    try { await api("/api/desk/upgrade", { code: verifiedCode, role }); setNotice(t("Pass verified. The same code and PIN still work. This does not issue money.", "Laissez-passer vérifié. Le code et le NIP restent valides. Aucun fonds n'est ajouté.")); }
+    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
   return <GoabWorkspaceLayout pageHeader={<div className="desk-heading"><h1>{t("Staff desk", "Poste du personnel")}</h1><p>{t("A small view. Only what this desk needs.", "Seulement les renseignements nécessaires à ce poste.")}</p></div>} sideMenu={<nav className="desk-nav" aria-label={t("Desk navigation", "Navigation du poste")}><strong>Lantern Pass</strong><a href="/signin">{t("Resident sign-in", "Connexion résident")}</a><a href="/desk" aria-current="page">{t("Scan a pass", "Scanner un laissez-passer")}</a><p>{t("All roles are simulated. Do not use real personal information.", "Tous les rôles sont simulés. N'utilisez aucune donnée personnelle réelle.")}</p></nav>}>
-    <main id="main" className="desk-content">
+    <div id="main" className="desk-content">
       <section className="desk-role"><h2>{t("Your desk role (simulated)", "Votre rôle (simulation)")}</h2><label htmlFor="role">{t("Choose a role", "Choisir un rôle")}</label><select id="role" value={role} onChange={e => { setRole(e.target.value as Role); setSignedIn(false); setView(null); setVerifiedCode(""); setNotice(""); }}>{Object.entries(roleLabels).map(([key, labels]) => <option key={key} value={key}>{labels[lang === "fr" ? 1 : 0]}</option>)}</select><GoabButton disabled={busy} onClick={login}>{signedIn ? t("Signed in", "Connecté") : t("Use this role", "Utiliser ce rôle")}</GoabButton></section>
       <ErrorNotice message={error} />
-      {notice && <div role="status"><GoabCallout type="success" heading={t("Recorded", "Enregistré")}>{notice}</GoabCallout></div>}
+      {notice && <div role="status"><Notice type="success" heading={t("Recorded", "Enregistré")}>{notice}</Notice></div>}
       {signedIn && <section className="scan-area"><h2>{t("Scan or enter a pass code", "Scanner ou entrer un code")}</h2><Scanner onCode={acceptCode} /><GoabFormItem label={t("Pass code", "Code du laissez-passer")} helpText={t("Enter XXXX-XXXX or the full LP1. code.", "Entrez XXXX-XXXX ou le code LP1. complet.")}><GoabInput name="code" value={code} width="100%" maxLength={128} ariaLabel={t("Pass code", "Code du laissez-passer")} onChange={d => acceptCode(d.value)} /></GoabFormItem><GoabButton disabled={busy || !code.trim()} onClick={verify}>{busy ? t("Checking...", "Vérification...") : t("Check pass", "Vérifier le laissez-passer")}</GoabButton></section>}
-      {view && <section className="desk-result" aria-live="polite"><h2>{roleLabels[role][lang === "fr" ? 1 : 0]}</h2><p>{t("This check is now visible to the holder. No other desk's information is shown.", "La personne peut voir cette consultation. Aucun renseignement d'un autre poste n'est affiché.")}</p><ReadableView value={view} />{role === "pharmacy" && <GoabCallout type="important" heading={t("A pharmacist must review this", "Un pharmacien doit vérifier")}>{t("Patient-reported and unverified. This pass does not give medical advice or authorize treatment.", "Déclaré par la personne et non vérifié. Ce laissez-passer ne donne pas de conseil médical et n'autorise aucun traitement.")}</GoabCallout>}<GoabButton disabled={busy} onClick={claim}>{role === "pharmacy" ? t("Record pharmacist review", "Enregistrer la vérification") : t("Record support provided", "Enregistrer l'aide fournie")}</GoabButton></section>}
-    </main>
+      {view && <section className="desk-result" aria-live="polite"><h2>{roleLabels[role][lang === "fr" ? 1 : 0]}</h2><p>{t("This check is now visible to the holder. No other desk's information is shown.", "La personne peut voir cette consultation. Aucun renseignement d'un autre poste n'est affiché.")}</p><ReadableView value={view} />{role === "pharmacy" && <Notice type="important" heading={t("A pharmacist must review this", "Un pharmacien doit vérifier")}>{t("Patient-reported and unverified. This pass does not give medical advice or authorize treatment.", "Déclaré par la personne et non vérifié. Ce laissez-passer ne donne pas de conseil médical et n'autorise aucun traitement.")}</Notice>}<GoabButton disabled={busy} onClick={claim}>{role === "pharmacy" ? t("Record pharmacist review", "Enregistrer la vérification") : t("Record support provided", "Enregistrer l'aide fournie")}</GoabButton></section>}
+      {view && role === "reception" && <section className="reception-verify"><h3>{t("Verify this pass at reception", "Vérifier le laissez-passer à l'accueil")}</h3><p>{t("After your simulated identity check, mark the pass as desk-verified. This does not decide eligibility or add funds.", "Après la vérification simulée, marquez le laissez-passer comme vérifié. Cela ne décide pas l'admissibilité et n'ajoute aucun fonds.")}</p><GoabButton type="secondary" disabled={busy} onClick={upgrade}>{t("Mark pass verified (simulated)", "Marquer comme vérifié (simulation)")}</GoabButton></section>}
+    </div>
   </GoabWorkspaceLayout>;
 }
 function App() {

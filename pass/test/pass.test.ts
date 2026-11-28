@@ -159,6 +159,18 @@ describe("authorization and integrations", () => {
     expect((await printed.get(`/api/pass/${householdId}`).expect(200)).body.read_only).toBe(true);
     await printed.post(`/api/pass/${id}/revoke`).expect(403);
     await printed.post("/api/pass").send({ household_id: householdId, pin: "2468", tier: "signed_in" }).expect(403);
+    store.issue(store.state.households[0], "signed_in", "1234");
+    await printed.get(`/api/pass/${householdId}`).expect(401);
+  });
+  it("allows only reception to upgrade the same code, without creating an allowance", async () => {
+    const food = await desk("food");
+    await food.post("/api/desk/upgrade").send({ code, role: "food" }).expect(403);
+    const reception = await desk("reception");
+    const before = structuredClone(store.household(householdId)!.entitlements);
+    await reception.post("/api/desk/upgrade").send({ code, role: "reception" }).expect(200);
+    expect(store.find(code)?.tier).toBe("desk_verified");
+    expect(store.verifyPin(householdId, "2468").ok).toBe(true);
+    expect(store.household(householdId)!.entitlements).toEqual(before);
   });
   it("shows the actual live remaining balance, never a hard-coded amount", async () => {
     const live = createApp({ store, serviceSecret: secret, fetcher: async input => new Response(JSON.stringify(String(input).includes("allowances") ? { allowances: [{ household_id: householdId, category: "groceries", amount_cents: 20000, remaining_cents: 15682 }], recent: [] } : { lodging: { status: "confirmed", host_first_name: "Dale" } }), { status: 200 }) }).app;

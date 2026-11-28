@@ -100,4 +100,4 @@ These come from our own demo, not from any program.
 - Apps pull images with a managed identity, and the registry admin login is disabled.
 - The model account has key authentication disabled; the app uses a managed identity.
 - The small model is a **Global Standard** deployment. The resource is Canadian, but processing is not guaranteed to stay in Canada. Canadian-only processing would need a regional deployment.
-- Demo stores are in memory, with one replica; a restart can reset them.
+- Demo stores are in memory or container-local files; a restart or redeploy can reset them. Pass and Pay run one replica. The App scales to zero when idle, which resets its board to the seed (`docs/QA.md`).

@@ -10,7 +10,7 @@ As little as each step needs.
 - Each desk role (reception, food, funding, pharmacy, tracing) sees only its own fields. The cashier sees a first name, "verified", the category and the available amount.
 - Intake masks phone numbers, emails, common address formats, postal codes and likely surnames before anything is stored or sent to the model. This is heuristic: it can miss things, so it is not a de-identification guarantee, and tonight's posts are all synthetic.
 - Household and host consent must both be recorded before a match is confirmed. The demo stores no phone number or address, so it never exchanges real contact details; a real contact handoff is future work.
-- Everything is held in memory or in container-local files on Azure resources in Canada Central; a redeploy can reset it.
+- Everything is held in memory or in container-local files on Azure resources in Canada Central; a redeploy can reset it. The App scales to zero when idle, which also resets its board to the seed.
 
 **2. Does any data leave Canada?**
 The resources are in Canada Central, but the small language model is an Azure **Global Standard** deployment, so model processing is **not** guaranteed to stay in Canada. We say so on the privacy slide. For real use we would move to a deployment pinned to a Canadian region (or a model available there), or run intake on the rules fallback only.

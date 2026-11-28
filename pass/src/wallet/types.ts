@@ -26,6 +26,8 @@ export interface WalletDeps {
   authorize?: (req: Request, householdId: string) => boolean | Promise<boolean>;
   /** Defaults to process.env. Only WALLET_* variables are read (see README.md). */
   env?: NodeJS.ProcessEnv;
+  /** The household's live web pass, shown as a "Live balances" link on the back of both passes. https only; it must carry no personal details. */
+  webPassUrl?: (householdId: string) => string | undefined;
   /** Optional JSON file that keeps Apple device registrations across restarts (best effort). */
   stateFile?: string;
   /** Test seams. */

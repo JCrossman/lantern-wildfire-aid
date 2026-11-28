@@ -86,6 +86,8 @@ Deployment needs: the three Apple secrets as container secrets (Key Vault refere
   chains to the WWDR certificate, is not expired, and its pass type id and team id match `pass.json`; the QR carries only an `LP1.` code;
   the PassKit web service registers, lists, serves (`304` when unchanged) and unregisters a device and rejects bad tokens with `401`;
   deployed logs contain no key, certificate, token or `LP1.` code.
+- **Funded holder pass, read-only on the same revision:** the front shows the groceries balance and the back shows the pharmacy
+  balance, both matching Pay's current ledger; the QR is the active `LP1.` code only; the signature and manifest are valid.
 - **Not verified:** a real iPhone has not yet added this pass, so a device install is **not confirmed**, and push-driven refresh on a
   device is untested (Apple only requests a refresh; delivery is not instant). Google Wallet is off. Mocked or HTTP checks are not a phone install.
 

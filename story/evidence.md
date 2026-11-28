@@ -38,7 +38,9 @@ Re-checked Sat Nov 28 2026. Red Cross and U of A pages block scripted requests (
 - A public Alberta.ca Account sign-in (OIDC) path that third parties can use. Our sign-in is simulated.
 - Any current Alberta grocery allowance, grocer partnership or merchant settlement process. **The $200 is illustrative.**
 - Any Alberta emergency payment amounts other than those in V3.
-- That Albertan evacuees re-register at every desk. This is our design hypothesis, supported by P1, P2 and the dataset, not a measured fact.
+- That Albertan evacuees re-register at every desk. This is our design hypothesis, supported by P1, P2 and the dataset, not a measured fact. Marguerite's "four tellings become one" is a fictional scenario.
+- That people with accessibility needs are rare or the least visible. One accessible-transport record in 208 is a limit of a public, mostly-Reddit sample (section 4), not a finding about need.
+- That Lantern guarantees anyone gets medication. It flags medication needs for a human and points to the pharmacist's existing process (V11 to V13).
 - Endorsement, participation or review by the Government of Alberta, any grocer, pharmacy, the Canadian Red Cross or Alberta Blue Cross.
 
 ## 4. The organisers' dataset
@@ -80,13 +82,17 @@ These counts are our own, from the CSV:
 These come from our own demo, not from any program.
 
 - **Seed ledger**, from `story/data/check-invariant.mjs`: issued $3,600.00 = redeemed $2,084.24 + remaining $1,515.76 + voided $0.00. All the data is synthetic.
-- **Measured on the hosted demo**, by the build team:
+- **Measured on the hosted demo earlier today** (13:23 Central, one coordinated write; details in `docs/QA.md`). This is a historical sequence. The shared balance has moved since, so a live demo uses the balances on screen and never resets the ledger:
   - A $43.18 purchase took Marguerite's household's illustrative $200 grocery allowance to $156.82.
   - A $190 charge was then declined, with nothing debited and $156.82 shown as available.
   - A +$100 top-up gave $256.82 for groceries, plus $50 for pharmacy.
   - The pass and government web views updated within about 3 seconds (the pass page polls every 3 s).
 - **Matching reference:** our 41 labelled posts collapse to 23 unique records, and our reference rules find 14 need-to-offer matches. A scam post and a prompt-injection post are held, and one need has no match. 14 is a reference count for evaluation, not a target; the live matcher reports what it measures.
-- **Wallet:** tonight is a web pass. the live service offers a signed Apple Wallet pass download (checked over HTTP), but no phone install is confirmed. Google Wallet is off. We do not claim a phone install or instant push.
+- **Wallet:** tonight is a web pass. Apple Wallet signing is configured through three Key Vault references scoped to the Pass service (`infra/wallet-access-review.md`). The funded pass file from the live service was checked over HTTP and shows $256.82 groceries and $50 pharmacy. No physical phone install is confirmed and there is no live push receipt. Google Wallet is off. We do not claim a phone install or instant push.
+- **Channels:** the 41 test posts are fictional and written in the style of Facebook, Reddit, SMS, email and voice posts. Intake takes typed, pasted or transcribed text; there are no live channel integrations. Azure Communication Services is an option, not built.
+- **Languages:** intake and the Pass are in English and French; Pay is English. Intake accepts six languages. The model restates in the person's language; the rules fallback keeps the person's own redacted words and does not translate.
+- **Privacy behaviour:** intake masks phone numbers, emails, common address formats, postal codes and likely surnames. This is heuristic, not a de-identification guarantee (`app/README.md`). Both sides' consent is recorded before a match is confirmed. The demo stores no phone or address, so no contact details are exchanged. Ordinary intake does not create a pass account; the Pass uses separately seeded fictional households.
+- **Accessibility:** automated axe checks were run on all three apps (`docs/QA.md`). There has been no formal, independent accessibility audit. Pay has five known findings on its signed-in screens; their fixes are committed but not live, because redeploying Pay resets the shared demo ledger.
 
 ## 6. Platform facts (from `infra/README.md`)
 

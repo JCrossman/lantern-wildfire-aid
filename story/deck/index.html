@@ -15,7 +15,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#1d1d1d;font-family:var(--sans);color:var(--ink)}
 #stage{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden}
-#deck{width:1600px;height:900px;position:relative;transform-origin:center center}
+#deck{width:1600px;height:900px;position:absolute;left:50%;top:50%;transform-origin:center center;transform:translate(-50%,-50%)}
 .slide{position:absolute;inset:0;background:#fff;display:none;flex-direction:column;overflow:hidden}
 .slide.active{display:flex}
 .top{height:72px;background:var(--ink);color:#fff;display:flex;align-items:center;gap:20px;padding:0 56px;flex:none}
@@ -95,11 +95,15 @@ th{background:var(--g100);font-size:20px}
 #notesPanel h4{margin:0 0 6px;color:var(--focus);font-size:16px;letter-spacing:.5px;text-transform:uppercase}
 #notesPanel p,#notesPanel li{font-size:17px;line-height:1.5}
 #help{position:fixed;top:10px;right:16px;color:#aaa;font:13px var(--sans);z-index:5}
+.srcs{margin:0;padding-left:1.6em}
+.srcs li{font-size:21px;line-height:1.4;margin:.45em 0}
+.src a,.foot a{color:var(--blue-dark)}
+@page{size:1600px 900px;margin:0}
 @media print{
-  html,body{background:#fff}
+  html,body{background:#fff;height:auto}
   #nav,#help,#notesPanel{display:none!important}
-  #stage{position:static;display:block}
-  #deck{transform:none!important;width:auto;height:auto}
+  #stage{position:static;display:block;overflow:visible}
+  #deck{transform:none!important;width:auto;height:auto;position:static}
   .slide{position:relative;display:flex!important;width:1600px;height:900px;page-break-after:always}
 }
 </style>
@@ -119,7 +123,8 @@ th{background:var(--g100);font-size:20px}
   </div>
   <aside class="notes">
     <h4>0:00 to 0:25 · Hook</h4>
-    <p>"It's a Friday in July. Jasper is on fire. Priya picks up her mom Marguerite: 78, a walker, a little dog, and her blood pressure pills still on the kitchen counter. Over the next eighteen hours Priya will explain her mother's situation four times, to four different people, on a phone at 20 percent."</p>
+    <p>"Picture a Friday in July, like Jasper in 2024. Priya picks up her mom Marguerite: 78, a walker, a little dog, and her blood pressure pills still on the kitchen counter. In our scenario, over the next eighteen hours Priya explains her mother's situation four times, to four different people, on a phone at 20 percent."</p>
+    <p>Marguerite and Priya are fictional composites; say so if asked.</p>
     <p>"We built Lantern so she only has to say it once."</p>
   </aside>
 </section>
@@ -135,19 +140,19 @@ th{background:var(--g100);font-size:20px}
       <div class="card warn"><h3>Aisha</h3><p>Reception-centre volunteer. Six tabs, a clipboard, a line out the door.</p><p class="small muted">Re-types every story by hand.</p></div>
     </div>
     <div style="margin-top:34px">
-      <h3>How many times Marguerite's story is told</h3>
+      <h3>In our scenario: how many times Marguerite's story is told</h3>
       <div class="row" style="align-items:center;gap:60px">
         <div><div class="small muted">Today</div><div class="count"><span>1</span><span>2</span><span>3</span><span>4</span></div><div class="xs muted" style="margin-top:6px">group posts · hotline · reception form · pharmacy</div></div>
         <div style="font-size:48px;color:var(--brand)">→</div>
         <div><div class="small muted">With Lantern</div><div class="count"><span class="one">1</span></div><div class="xs muted" style="margin-top:6px">said once; every other desk scans</div></div>
       </div>
     </div>
-    <p class="xs muted" style="margin-top:auto">Personas are fictional composites. Each detail is patterned on posts in the organisers' de-identified dataset.</p>
+    <p class="xs muted" style="margin-top:auto">Personas and the 4 → 1 count are a fictional scenario, not a measurement. Details are patterned on the kinds of posts in the organisers' de-identified dataset.</p>
   </div>
   <aside class="notes">
     <h4>0:10 to 0:25 · People</h4>
     <p>Point at each card. Dale: "He posted once and got fourteen replies in four places. He asks: what's the right channel?" Aisha: "She can't tell which need is oldest or which offer is real."</p>
-    <p>Land it: "Four tellings becomes one."</p>
+    <p>Land it: "In our story, four tellings become one."</p>
   </aside>
 </section>
 
@@ -156,22 +161,23 @@ th{background:var(--g100);font-size:20px}
   <div class="body">
     <h2>The problem is real, and it's information, not goodwill</h2>
     <div class="row" style="gap:24px">
-      <div class="col card blue stat"><div class="big blue">~25,000</div><div class="lbl">people ordered out of Jasper in July 2024</div><div class="src">Source: Public Safety Canada</div></div>
-      <div class="col card blue stat"><div class="big blue">80,000+</div><div class="lbl">evacuated from Fort McMurray in 2016</div><div class="src">Source: Canadian Red Cross</div></div>
-      <div class="col card brand stat"><div class="big">41%</div><div class="lbl">of 208 public mutual-aid records involve <b>information and navigation</b>: where to go, how to get or give help</div><div class="src">Organisers' dataset, 8 events</div></div>
+      <div class="col card blue stat"><div class="big blue">~25,000</div><div class="lbl">people ordered out of Jasper in July 2024</div><div class="src">Source: <a href="https://www.publicsafety.gc.ca/cnt/trnsprnc/brfng-mtrls/prlmntry-bndrs/20250130/11-en.aspx" target="_blank" rel="noopener">Public Safety Canada</a> (V1)</div></div>
+      <div class="col card blue stat"><div class="big blue">80,000+</div><div class="lbl">evacuated from Fort McMurray in 2016</div><div class="src">Source: <a href="https://www.redcross.ca/in-your-community/alberta/major-responses/past-emergencies/alberta-fires-response-2016" target="_blank" rel="noopener">Canadian Red Cross</a> (V2)</div></div>
+      <div class="col card brand stat"><div class="big">41%</div><div class="lbl">of 208 public mutual-aid records involve <b>information and navigation</b>: where to go, how to get or give help</div><div class="src">Organisers' dataset, 8 events (model-coded)</div></div>
       <div class="col card brand stat"><div class="big">~½</div><div class="lbl">of 43 requests are <b>would-be helpers</b> asking where to help; 18 are households with a specific need</div><div class="src">Organisers' dataset, our reading</div></div>
     </div>
     <div class="row" style="margin-top:26px">
-      <div class="col card info"><p class="small" style="margin:0"><b>Help already exists.</b> Red Cross and reception centres provide lodging, food and money; neighbours open halls and suites. <b>The gap is matching</b>: offers are missed or duplicated across channels, and evacuees re-explain themselves at every desk.</p></div>
-      <div class="col card warn"><p class="small" style="margin:0"><b>Only 1 of 208</b> records mentions accessible transport. The people with the hardest constraints are the least visible. In records about a specific household, <b>chronic medication</b> is the second most common need (7 of 34), after information.</p></div>
+      <div class="col card info"><p class="small" style="margin:0"><b>Help already exists</b>: Red Cross and provincial payments, neighbours offering rooms and rides. <b>The gap is matching.</b> The <a href="https://www.ualberta.ca/en/events/public-health/eventclimate-health-hackathon-mutual-aid-for-wildfire-evacuation.html" target="_blank" rel="noopener">challenge brief</a> describes requests scattered across uncoordinated feeds, offers missed and resources duplicated. That evacuees retell their story at each desk is our design hypothesis, not a measured fact.</p></div>
+      <div class="col card warn"><p class="small" style="margin:0"><b>Only 1 of 208</b> records mentions accessible transport: a limit of a public, mostly-Reddit sample, not proof the need is rare. In records about a specific household, <b>chronic medication</b> is the second most common need (7 of 34), after information.</p></div>
     </div>
-    <p class="xs muted" style="margin-top:auto">Dataset: 208 de-identified public posts, 2021 to 2026; model-coded fields are not validated, so these are directional, not a census. Every claim and its URL: <b>story/evidence.md</b>.</p>
+    <p class="xs muted" style="margin-top:auto">Dataset: 208 de-identified public posts, 2021 to 2026; model-coded fields are not validated, so these are directional, not a census. Every claim and its URL: <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener"><b>story/evidence.md</b></a> and the Sources slide (13).</p>
   </div>
   <aside class="notes">
     <h4>0:25 to 1:05 · Verified problem (40 s)</h4>
     <p>"These are verified numbers, and the sources are in our evidence one-pager." Jasper about twenty-five thousand; Fort McMurray more than eighty thousand.</p>
-    <p>"The organisers gave us 208 real, de-identified posts from eight Canadian wildfires. Forty-one percent involve information and navigation: where to go, how to get or give help. About half of the requests come from people asking where they can help. Goodwill isn't the bottleneck, finding each other is."</p>
+    <p>"The organisers gave us 208 real, de-identified posts from eight Canadian wildfires. Forty-one percent involve information and navigation: where to go, how to get or give help. By our reading, about half of the requests come from people asking where they can help. Goodwill isn't the bottleneck, finding each other is."</p>
     <p>Honest caveat in one line: "The coded fields aren't validated, so treat these as directional."</p>
+    <p>If asked about the one accessible-transport record: "That's a sample limit. Low counts may reflect who posts publicly, not true need."</p>
   </aside>
 </section>
 
@@ -180,7 +186,7 @@ th{background:var(--g100);font-size:20px}
   <div class="body">
     <h2>Lantern, Pass and Pay: one record, three moments</h2>
     <div class="flow">
-      <div class="step"><span class="tag">Channels people already use</span><h3>Messy posts</h3><p>Facebook, Reddit, SMS, email, voice. Six languages. Duplicates, typos, a scam, an injection attempt.</p></div>
+      <div class="step"><span class="tag">Typed, pasted or transcribed</span><h3>Messy posts</h3><p>Fictional examples written as Facebook, Reddit, SMS, email and voice posts, in six languages, with duplicates, a scam and an injection attempt. No live channel feeds.</p></div>
       <div class="arrow">→</div>
       <div class="step l"><span class="tag">1 · Lantern</span><h3>Say it once</h3><p>AI turns a story into a structured record, shows "here's what I understood", collapses duplicates, and matches with hard constraints (no stairs for a walker). Health, child and fraud cases go to a human.</p></div>
       <div class="arrow">→</div>
@@ -189,13 +195,14 @@ th{background:var(--g100);font-size:20px}
       <div class="step y"><span class="tag">3 · Lantern Pay</span><h3>Spend with dignity</h3><p>A cashier scans the pass, the holder enters a PIN, and the purchase is deducted from a relief allowance. Government sees it live; the merchant's payable is tracked.</p></div>
     </div>
     <div class="row" style="margin-top:28px">
-      <div class="col card info"><p class="small" style="margin:0"><b>The pass never holds money or personal data.</b> The QR is an opaque, revocable code. Balances live in the program's ledger; the pass is the key that reads it.</p></div>
-      <div class="col card info"><p class="small" style="margin:0"><b>Every rule is configuration, not code.</b> Who funds an allowance, how much, and what is eligible are program-policy decisions we do not make.</p></div>
+      <div class="col card info"><p class="small" style="margin:0"><b>The QR holds no personal data.</b> It is an opaque, revocable code. Balances live in the program's ledger. The pass screen (and a Wallet card) shows its holder a first name and balances.</p></div>
+      <div class="col card info"><p class="small" style="margin:0"><b>Funding is a program decision.</b> Who funds an allowance, how much, the categories and who is eligible are not ours to set. Tonight's demo rules (caps, categories, matching) are set in code and demo settings.</p></div>
     </div>
   </div>
   <aside class="notes">
     <h4>1:05 · One picture (10 s, then straight to demo)</h4>
     <p>"Three parts, one record. Lantern understands. The Pass carries it. Pay closes the loop." Then go to the live demo.</p>
+    <p>If asked: the demo Pass uses separately seeded fictional households (Priya's is one). Ordinary intake does not create a pass account; linking the two is a future step.</p>
   </aside>
 </section>
 
@@ -207,7 +214,7 @@ th{background:var(--g100);font-size:20px}
       <div class="col demo">
         <h3>Intake</h3>
         <p class="url">lantern-app…azurecontainerapps.io/</p>
-        <ul class="small"><li>Paste Priya's post (any language)</li><li>"Here's what I understood": 2 people, 1 dog, walker, no stairs, Jasper → Edmonton, medication</li><li>Phone and email redacted before anything is stored</li><li>Health-critical, so a human reviews it</li></ul>
+        <ul class="small"><li>Type or paste Priya's post (screens in English or French)</li><li>"Here's what I understood": 2 people, 1 dog, walker, no stairs, Jasper → Edmonton, medication</li><li>Phone, email and likely surnames masked before storage or the model (heuristic; synthetic text only)</li><li>Health-critical, so a human reviews it</li></ul>
       </div>
       <div class="col demo">
         <h3>Coordinator board</h3>
@@ -215,7 +222,7 @@ th{background:var(--g100);font-size:20px}
         <ul class="small"><li>Load the scenario posts; duplicates collapse; <b>counters are measured live</b></li><li>Marguerite → Dale's ground-floor suite, with "why this match"</li><li>The earlier walk-up is skipped (stairs)</li><li>Deposit scam and prompt injection: held</li><li>Wheelchair van: <b>gap shown</b>, not hidden</li></ul>
       </div>
     </div>
-    <p class="xs muted" style="margin-top:auto">Both sides consent before any contact details are shared. The AI never gives medical advice. Reference evaluation set: 41 labelled posts across 5 channels and 6 languages; the board shows what the engine actually finds. If asked: with rules only (no AI), it found all 14 labelled matches with no forbidden pair; one translated cross-post stayed separate, so 24 records instead of 23 (app/README.md).</p>
+    <p class="xs muted" style="margin-top:auto">Both sides must consent before a match is confirmed; the demo stores no phone or address and exchanges no contact details. The AI never gives medical advice. Reference set: 41 fictional labelled posts in 5 channel styles and 6 languages; the board shows what the engine actually finds. If asked: with rules only (no AI), it found all 14 labelled matches with no forbidden pair; one translated cross-post stayed separate, so 24 records instead of 23 (app/README.md).</p>
   </div>
   <aside class="notes">
     <h4>1:05 to 1:35 · Say it once (30 s)</h4>
@@ -241,13 +248,13 @@ th{background:var(--g100);font-size:20px}
         <ul class="small"><li>Reception scans: household, accessibility, lodging confirmed. Nothing to re-type.</li><li>Pharmacy: "verified evacuee", patient-shared medication list (marked unverified); the pharmacist's own process decides</li><li>Tracing: "OK to tell Priya: safe". Shared only with whom Marguerite chose.</li></ul>
       </div>
     </div>
-    <div class="card warn" style="margin-top:22px"><p class="xs" style="margin:0"><b>Tonight: a web pass.</b> The live service also offers a signed Apple Wallet pass, but no phone has installed it yet, so we don't claim one. Google Wallet is off. No smartphone? Print the pass, or start a guest pass with just a first name; reception can verify it. The pass is never a prerequisite for help.</p></div>
+    <div class="card warn" style="margin-top:22px"><p class="xs" style="margin:0"><b>Tonight: a web pass.</b> Apple Wallet signing is configured on the live Pass service and the funded pass file checks out over HTTP, but no phone install is confirmed, so we don't claim one. Google Wallet is off. No smartphone? Print the pass, or start a guest pass with just a first name; reception can verify it. The pass is never a prerequisite for help.</p></div>
   </div>
   <aside class="notes">
     <h4>1:35 to 2:50 · Pass and desks (75 s)</h4>
-    <p>Sign in as Priya T. (demo PIN 2468). Show allocations and "where to use it".</p>
+    <p>Sign in as Priya T. (demo PIN 2468). Her pass already exists (a replacement was issued during testing): open it. Do not reset the demo or create a new pass. Show allocations, the current balances and "where to use it".</p>
     <p>Switch to /desk as reception, scan the QR: "Aisha sees what she needs and nothing else. No retyping." Switch the role to tracing: "the tracing desk only learns: OK to tell Priya she's safe."</p>
-    <p>Do NOT claim the pass installs in a phone Wallet or updates by push tonight. Say: "A signed Apple Wallet pass downloads from the live service, but we haven't confirmed a phone install, so tonight it's the web pass."</p>
+    <p>Do NOT claim the pass installs in a phone Wallet or updates by push tonight. Say: "A signed Apple Wallet pass downloads from the live service, but we haven't confirmed a phone install, so tonight it's the web pass." A phone would show a new balance on its next sync; we have no live push receipt.</p>
   </aside>
 </section>
 
@@ -260,6 +267,7 @@ th{background:var(--g100);font-size:20px}
         <div class="demo">
           <h3>Northfield Market (fictional), Store #1 Edmonton West</h3>
           <p class="url">lantern-pay…azurecontainerapps.io/</p>
+          <p class="xs muted" style="margin:0 0 8px"><b>Measured earlier today on the hosted demo</b> (a historical sequence). Live, we use the balance on screen.</p>
           <div class="receipt">
             Grocery allowance <span style="float:right">$200.00</span><br>
             Purchase, PIN OK <span style="float:right">− $43.18</span><br>
@@ -284,10 +292,10 @@ th{background:var(--g100);font-size:20px}
   </div>
   <aside class="notes">
     <h4>2:50 to 3:50 · Spend (60 s)</h4>
-    <p>Cashier Mei at Northfield Market (fictional). Scan Priya's pass, enter 43.18, the holder enters the PIN. "Approved. $156.82 left. Same dignity as any other card at the till."</p>
-    <p>Try 190: "Declined, calmly: up to $156.82 available. Nothing was taken."</p>
-    <p>Switch to /gov: "The program sees it in about three seconds, and the books balance: issued equals redeemed plus remaining plus voided." Optional: top up $100 and show $256.82.</p>
-    <p>The shared demo is already in its post-smoke state; do not reset it. If the numbers on screen differ, say what is on screen.</p>
+    <p>The receipt on this slide is the sequence measured earlier today. Do NOT replay $43.18 and $190 on the shared pass: its balance has moved, so $190 could now be approved. Never reset the shared ledger.</p>
+    <p>Live: cashier Mei at Northfield Market (fictional) scans Priya's pass. Read the groceries balance on screen. Charge a small amount (say $12.50); the holder enters the PIN: "Approved. Same dignity as any other card at the till." Then try an amount above the balance on screen: "Declined, calmly, with the amount available. Nothing was taken."</p>
+    <p>Switch to /gov: "The program sees it within seconds, and the books balance: issued equals redeemed plus remaining plus voided." Skip the top-up unless there is time; if you do one, say the new balance shown on screen.</p>
+    <p>If the network fails, point at the receipt and say "measured earlier today".</p>
     <p>Precedent if asked: Alberta issued preloaded debit cards to Fort McMurray evacuees in 2016 and 1,100 people showed up at two Calgary sites on day one; US D-SNAP loads grocery benefits redeemable at authorized retailers.</p>
   </aside>
 </section>
@@ -297,9 +305,9 @@ th{background:var(--g100);font-size:20px}
   <div class="body">
     <h2>Privacy and security by design</h2>
     <div class="row">
-      <div class="col card blue"><h3>Least data, least view</h3><ul class="small ticks tight"><li>QR holds only an opaque, revocable code: no name, no balance</li><li>Each desk sees only its role's fields; every scan is logged and visible to the holder</li><li>Phones, emails and addresses are redacted at intake</li><li>Contact details shared only after both sides consent</li><li>Spending needs a PIN; 3 wrong tries locks for 10 minutes</li></ul></div>
-      <div class="col card brand"><h3>AI with guardrails</h3><ul class="small ticks tight"><li>Structured output against a fixed schema; "here's what I understood" before anything is saved</li><li>Health, child, fraud and injection cases go to a human</li><li>Text inside a post is data, never instructions</li><li>Rules fallback: no model, still works</li><li>No medical advice: pharmacist, 811</li></ul></div>
-      <div class="col card ok"><h3>Platform</h3><ul class="small ticks tight"><li>Azure, Canada Central resources</li><li>Managed identity; no model keys (key auth disabled)</li><li>Secrets as platform references, never in code</li><li>Synthetic data only tonight</li></ul><p class="xs muted" style="margin-top:10px">Honest note: the small model uses Azure Global Standard deployment; Canadian-only processing would need a regional deployment.</p></div>
+      <div class="col card blue"><h3>Least data, least view</h3><ul class="small ticks tight"><li>QR holds only an opaque, revocable code: no name, no balance</li><li>Each desk sees only its role's fields; every scan is logged and visible to the holder</li><li>Phones, emails, addresses and likely surnames masked at intake (heuristic, not a de-identification guarantee)</li><li>Both sides consent before a match; the demo stores and shares no contact details</li><li>Spending needs a PIN; 3 wrong tries locks for 10 minutes</li></ul></div>
+      <div class="col card brand"><h3>AI with guardrails</h3><ul class="small ticks tight"><li>Structured output against a fixed schema; "here's what I understood" before anything is saved</li><li>Health, child, fraud and injection cases go to a human</li><li>Text inside a post is data, never instructions; injection attempts never reach the model</li><li>Rules fallback: no model, still works</li><li>No medical advice: pharmacist, 811</li></ul></div>
+      <div class="col card ok"><h3>Platform</h3><ul class="small ticks tight"><li>Azure, Canada Central resources</li><li>Managed identity; no model keys (key auth disabled)</li><li>Secrets as platform references, never in code; Wallet signing via 3 Key Vault references scoped to Pass</li><li>Synthetic data only tonight</li></ul><p class="xs muted" style="margin-top:10px">Honest note: the small model uses Azure Global Standard deployment; Canadian-only processing would need a regional deployment.</p></div>
     </div>
     <p class="xs muted" style="margin-top:auto">Real use would need a Privacy Impact Assessment, a security assessment and program and partner agreements. Sign-in, staff roles and settlement are simulated.</p>
   </div>
@@ -316,17 +324,18 @@ th{background:var(--g100);font-size:20px}
     <h2>Health equity: the hardest constraints come first</h2>
     <div class="row">
       <div class="col card ok"><h3>Accessibility is a hard rule</h3><p class="small">A walker is never matched to stairs. Oxygen goes to an offer that has it. A wheelchair van that doesn't exist shows as a <b>gap</b>, so a human can fill it.</p></div>
-      <div class="col card blue"><h3>Your language, your channel</h3><p class="small">English, French, Punjabi, Tagalog, Arabic and Spanish posts; voice transcripts; SMS. The understood card answers in the person's language.</p></div>
+      <div class="col card blue"><h3>Your language, your words</h3><p class="small">Intake and Pass screens in English and French. Posts in six languages are understood; with the model, the card restates in the person's language, and the rules fallback keeps their own words.</p></div>
       <div class="col card brand"><h3>No phone? Still served.</h3><p class="small">A printed pass, a guest pass, or assisted issue at reception. The pass is never a prerequisite, and the till always has a normal way to pay.</p></div>
     </div>
     <div class="row" style="margin-top:24px">
-      <div class="col card info"><p class="small" style="margin:0"><b>Health, not just logistics:</b> medication left behind is one of the commonest household needs. Lantern routes it to a pharmacist's existing process, so a 78-year-old doesn't go a night without her pills.</p></div>
+      <div class="col card info"><p class="small" style="margin:0"><b>Health, not just logistics:</b> chronic medication is the second most common need in household records. Lantern flags it for a human and points to the pharmacist's existing process. The aim, not a guarantee: a 78-year-old doesn't go a night without her pills.</p></div>
       <div class="col card info"><p class="small" style="margin:0"><b>Less stress, less load:</b> say it once, see what was understood, know who will see what. Hosts get one clear request instead of fourteen threads.</p></div>
     </div>
+    <p class="xs muted" style="margin-top:auto">Automated accessibility checks were run during the build; there has been no formal independent accessibility audit. Pay has five known findings on its signed-in screens; their fixes are not live yet, because redeploying resets the shared demo ledger.</p>
   </div>
   <aside class="notes">
     <h4>4:15 to 4:40 · Equity (25 s)</h4>
-    <p>"Equity means the person with the walker, the oxygen, the language, or no smartphone is served first, not last. Our dataset had one accessible-transport record out of 208. Lantern makes that missing help visible instead of letting it disappear."</p>
+    <p>"Equity means the person with the walker, the oxygen, the language, or no smartphone is served first, not last. Our dataset had one accessible-transport record out of 208, which may say more about who posts publicly than about need. Lantern treats access as a hard rule and shows the gap instead of hiding it."</p>
   </aside>
 </section>
 
@@ -336,9 +345,9 @@ th{background:var(--g100);font-size:20px}
     <h2>What's verified, and what isn't</h2>
     <div class="vs">
       <div class="card ok"><span class="tag ver">Verified, with sources</span><ul class="small ticks" style="margin-top:12px"><li>Evacuations of tens of thousands (Jasper 2024, Fort McMurray 2016)</li><li>Alberta offered preloaded debit cards to Fort McMurray evacuees in 2016; 1,100 people came to two Calgary sites on day one</li><li>Register once already exists: BC's Evacuee Registration &amp; Assistance tool</li><li>Wallet emergency passes exist (ADAC, Germany)</li><li>Grocery benefits redeemable at authorized retailers (US D-SNAP)</li><li>Alberta pharmacists can adapt or renew prescriptions in an emergency</li></ul></div>
-      <div class="card bad"><span class="tag no">Not claimed</span><ul class="small cross" style="margin-top:12px"><li>Any current Alberta grocery allowance, grocer partnership or settlement process. The $200 is illustrative.</li><li>Any public Alberta.ca Account sign-in path for third parties</li><li>Any Alberta "safe and well" registry; ours is consent-only check-in</li><li>Endorsement by any government, grocer, pharmacy, Red Cross or Blue Cross</li><li>Real money, payments or settlement tonight</li></ul></div>
+      <div class="card bad"><span class="tag no">Not claimed</span><ul class="small cross" style="margin-top:12px"><li>Any current Alberta grocery allowance, grocer partnership or settlement process. The $200 is illustrative.</li><li>Any public Alberta.ca Account sign-in path for third parties</li><li>Any Alberta "safe and well" registry; ours is consent-only check-in</li><li>Endorsement by any government, grocer, pharmacy, Red Cross or Blue Cross</li><li>Real money, payments or settlement tonight</li><li>Live Facebook, Reddit, SMS or voice feeds: posts are typed, pasted or transcribed</li></ul></div>
     </div>
-    <p class="xs muted" style="margin-top:auto">Dataset caveat: public, mostly Reddit, de-identified, without source text; only relevance was hand-validated. Our 41-post test set is fictional, written in its spirit, not copied from it.</p>
+    <p class="xs muted" style="margin-top:auto">Dataset caveat: public, mostly Reddit, de-identified, without source text; only relevance was hand-validated. Our 41-post test set is fictional, written in its spirit, not copied from it. Links for every item: slide 13 and <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener">story/evidence.md</a>.</p>
   </div>
   <aside class="notes">
     <h4>4:30 to 4:40 · Honest limits (10 s; longer in Q&amp;A)</h4>
@@ -369,7 +378,7 @@ th{background:var(--g100);font-size:20px}
   </div>
   <aside class="notes">
     <h4>4:40 to 5:15 · Path and ask (35 s)</h4>
-    <p>"Step one needs no government at all: a reception centre can use the board next season. Steps two and three need the right owners: a privacy impact assessment, an identity agreement, and a program that decides the amounts."</p>
+    <p>"Step one needs no government at all: a reception centre or mutual-aid group could pilot the board on synthetic, then consented, data. Steps two and three need the right owners: a privacy impact assessment, an identity agreement, and a program that decides the amounts."</p>
     <p>Close: "Marguerite told her story once. Every desk after that just scanned. Scan the code and try it yourself." Hold on this slide for Q&amp;A.</p>
   </aside>
 </section>
@@ -383,14 +392,47 @@ th{background:var(--g100);font-size:20px}
       <tr><td><b>Creativity</b></td><td class="small">One record carried from a messy post to a pass to a till: AI intake + role-scoped Wallet-style pass + closed-loop relief spending with live government visibility.</td></tr>
       <tr><td><b>Feasibility</b></td><td class="small">Three live services on Azure (Canada Central), Alberta design system, measured counters and a balanced ledger; each piece has precedent (BC ERA, ADAC Wallet pass, D-SNAP, Alberta's 2016 debit cards).</td></tr>
       <tr><td><b>Problem-solving &amp; relevance</b></td><td class="small">Built on the organisers' own dataset: 41% information navigation, helpers asking where, chronic medication second only to information in household records, one accessible-transport record in 208.</td></tr>
-      <tr><td><b>Health equity impact</b></td><td class="small">Accessibility and oxygen as hard constraints, health and child cases to a human, six languages, no-phone paths, a visible gap list.</td></tr>
+      <tr><td><b>Health equity impact</b></td><td class="small">Accessibility and oxygen as hard constraints, health and child cases to a human, posts in six languages understood with English and French screens, no-phone paths, a visible gap list.</td></tr>
       <tr><td><b>Pitch presentation</b></td><td class="small">One human story, three live demo beats, verified vs not-verified on one slide, and a QR to try it.</td></tr>
     </table>
-    <p class="xs muted" style="margin-top:auto">Built in one day with GitHub Copilot agents. Repo: github.com/JCrossman/lantern-wildfire-aid · story/evidence.md · story/qa.md</p>
+    <p class="xs muted" style="margin-top:auto">Built in one day with GitHub Copilot agents. Repo: <a href="https://github.com/JCrossman/lantern-wildfire-aid" target="_blank" rel="noopener">github.com/JCrossman/lantern-wildfire-aid</a> · <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener">story/evidence.md</a> · <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/qa.md" target="_blank" rel="noopener">story/qa.md</a> · sources on slide 13</p>
   </div>
   <aside class="notes">
     <h4>Backup · Rubric</h4>
     <p>Use only if asked how it maps to judging, or leave up during Q&amp;A after the QR slide.</p>
+  </aside>
+</section>
+
+<!-- 13 SOURCES -->
+<section class="slide" data-time="Appendix" data-sec="Sources">
+  <div class="body">
+    <h2>Sources</h2>
+    <div class="row" style="gap:48px">
+      <div class="col"><ol class="srcs">
+        <li><a href="https://www.publicsafety.gc.ca/cnt/trnsprnc/brfng-mtrls/prlmntry-bndrs/20250130/11-en.aspx" target="_blank" rel="noopener">Public Safety Canada</a>: 25,000 ordered to evacuate Jasper, July 2024 (V1)</li>
+        <li><a href="https://www.redcross.ca/in-your-community/alberta/major-responses/past-emergencies/alberta-fires-response-2016" target="_blank" rel="noopener">Canadian Red Cross</a>: 80,000+ evacuated, Fort McMurray 2016 (V2)</li>
+        <li><a href="https://www.cbc.ca/news/canada/edmonton/fort-mcmurray-wildfire-red-cross-donations-1.3576995" target="_blank" rel="noopener">CBC</a>: Alberta's 2016 preloaded debit cards; Red Cross $600 and $300 (V3, V5)</li>
+        <li><a href="https://www.cbc.ca/news/canada/calgary/debit-cards-calgary-fort-mcmurray-evacuees-first-day-1.3577842" target="_blank" rel="noopener">CBC</a>: 1,100 evacuees at two Calgary sites on day one (V4)</li>
+        <li><a href="https://www.redcross.ca/how-we-help/current-emergency-responses/alberta-wildfires-2024/faqs" target="_blank" rel="noopener">Canadian Red Cross FAQ</a>: Jasper 2024 household support (V6)</li>
+        <li><a href="https://ess.gov.bc.ca/" target="_blank" rel="noopener">BC ESS</a> and <a href="https://www2.gov.bc.ca/gov/content/safety/emergency-management/preparedbc/evacuation-recovery/ess-how" target="_blank" rel="noopener">how ESS works</a>: register once with ERA (V7)</li>
+        <li><a href="https://ess.gov.bc.ca/app/uploads/sites/931/2026/05/ESS-Supplier-Quick-Reference-05-2026.pdf" target="_blank" rel="noopener">ESS supplier quick reference</a>: suppliers invoice the province (V8)</li>
+        <li><a href="https://www.passcreator.com/en/case-studies/membership-card-and-emergency-pass-for-adac" target="_blank" rel="noopener">Passcreator case study</a>: ADAC wallet emergency pass; vendor source (V9)</li>
+      </ol></div>
+      <div class="col"><ol class="srcs" start="9">
+        <li><a href="https://www.fns.usda.gov/disaster/factsheet" target="_blank" rel="noopener">USDA FNS</a>: D-SNAP benefits at authorized retailers (V10)</li>
+        <li><a href="https://abpharmacy.ca/news/providing-services-to-albertans-displaced-by-wildfires/" target="_blank" rel="noopener">Alberta College of Pharmacy</a>: adapting or renewing prescriptions (V11)</li>
+        <li><a href="https://www.canada.ca/en/health-canada/services/health-concerns/controlled-substances-precursor-chemicals/policy-regulations/policy-documents/subsection-56-1-class-exemption-community-pharmacists-impacted-emergency-evacuation-canada.html" target="_blank" rel="noopener">Health Canada</a>: 56(1) exemption for controlled-substance renewals (V12)</li>
+        <li><a href="https://www.ab.bluecross.ca/pdfs/pharmacy-benefacts/pharmacy-benefact-1195.pdf" target="_blank" rel="noopener">Alberta Blue Cross Benefact 1195</a>: early refills for evacuees (V13)</li>
+        <li><a href="https://www.ualberta.ca/en/events/public-health/eventclimate-health-hackathon-mutual-aid-for-wildfire-evacuation.html" target="_blank" rel="noopener">Hackathon brief</a>: scattered feeds, missed offers, duplicated resources (V14)</li>
+        <li><a href="https://iaem.cloud/global/Fort-MacMurray-Wildfire-KPMG-Report-June2017.pdf" target="_blank" rel="noopener">KPMG 2016 review (mirror)</a>: extra effort collecting new or the same information (P1, partly verified)</li>
+        <li><a href="https://www2.gov.bc.ca/assets/gov/public-safety-and-emergency-services/emergency-preparedness-response-recovery/embc/bc-flood-and-wildfire-review-addressing-the-new-normal-21st-century-disaster-management-in-bc-web.pdf?cmp=1" target="_blank" rel="noopener">BC 2018 flood and wildfire review</a>: inconsistent information heightened stress; paper registration a weakness (P2, partly verified)</li>
+      </ol></div>
+    </div>
+    <p class="xs muted" style="margin-top:auto">Dataset: Wildfire Collective Hackathon mutual-aid dataset, release of Nov 24 2026 (organisers' copy; model-coded fields not validated). Exact wording, caveats and what we never claim: <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener">story/evidence.md</a>. Prototype numbers are ours, not facts about any program. Links open in a new tab.</p>
+  </div>
+  <aside class="notes">
+    <h4>Appendix · Sources</h4>
+    <p>Leave up if a judge asks for a source. Each link opens in a new tab; the deck stays where it is.</p>
   </aside>
 </section>
 
@@ -419,7 +461,7 @@ th{background:var(--g100);font-size:20px}
     s.appendChild(f);
     s.setAttribute('aria-label','Slide '+(k+1)+' of '+total);
   });
-  function fit(){var sc=Math.min(window.innerWidth/1600,window.innerHeight/900);deck.style.transform='scale('+sc+')';}
+  function fit(){var sc=Math.min(window.innerWidth/1600,window.innerHeight/900);deck.style.transform='translate(-50%,-50%) scale('+sc+')';}
   function show(n){
     i=Math.max(0,Math.min(total-1,n));
     slides.forEach(function(s,k){s.classList.toggle('active',k===i);s.setAttribute('aria-hidden',k===i?'false':'true');});

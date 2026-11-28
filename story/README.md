@@ -17,7 +17,7 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 
 | File | What it is |
 |---|---|
-| [deck/index.html](deck/index.html) | The pitch: 12 slides, 16:9, self-contained, with timed speaker notes. |
+| [deck/index.html](deck/index.html) | The pitch: 12 slides plus a clickable Sources appendix (slide 13), 16:9, self-contained, with timed speaker notes. |
 | [evidence.md](evidence.md) | Every claim with its source URL, split into **Verified**, **Partly verified** and **Not verified (never claimed)**; dataset counts and caveats; prototype numbers kept separate from facts. |
 | [qa.md](qa.md) | Hard questions from judges, with honest answers. |
 | [video-script.md](video-script.md) | A 90-second backup video with a shot list. |
@@ -31,7 +31,9 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 1. Open `story/deck/index.html` in Chrome, full screen (**F**).
 2. Use **←/→**, Space or click to move between slides. **N** shows the speaker notes, and the header shows the slide number and the target time.
 3. Keep three tabs ready behind the deck: the Lantern board, the Pass desk, and Pay with `/gov` side by side.
-4. If the network fails, narrate from the demo slides (5–7); they show the measured outcome.
+4. In Pay, use the balance on screen: charge a small amount under both the balance and the $150 cap, then try an amount above the balance for the decline. Do not replay $43.18 and $190 on the shared pass, and never reset it.
+5. If the network fails, narrate from the demo slides (5–7); slide 7 shows the sequence measured earlier today.
+6. To rehearse charges or top-ups, use an isolated local stack with fresh data (`docs/QA.md`), never the hosted demo.
 
 **Run sheet (5:15):** 0:00 hook · 0:10 the people · 0:25 verified problem · 1:05 say it once (Lantern) · 1:35 carry it (Pass) · 2:20 desks · 2:50 spend it (Pay) · 3:50 privacy, security and equity · 4:30 honest limits · 4:40 path and ask · rubric map on screen for questions.
 
@@ -39,19 +41,21 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 
 | Criterion | How Lantern earns it | Where to see it |
 |---|---|---|
-| **Creativity and Innovation** | One household record carried three ways. AI turns a messy post into a structured record (the test set spans six languages and five channels) and shows "here's what I understood". A pass that every desk scans, each seeing only its own slice. A closed-loop relief allowance: the cashier scans, the holder confirms with a PIN, the balance drops and government sees it live. | Slides 4–7; all three apps |
-| **Feasibility and Practicality** | Three live services on Azure (Canada Central) with managed identities and no model keys. The Alberta design system. The AI is never in the money path: a deterministic ledger whose invariant (issued = redeemed + remaining + voided) is checked in code, and a rules fallback when the model is down. Each piece has precedent: BC's ERA register-once tool, Alberta's 2016 preloaded debit cards, US D-SNAP retailer redemption, Wallet emergency passes. | Slides 4, 8, 10; [evidence.md](evidence.md) |
-| **Problem-Solving and Relevance** | Built on the organisers' dataset. 41% of 208 records involve information and navigation; about half of the requests are people asking where they can help; chronic medication is the second most common need in household records; only 1 of 208 records mentions accessible transport. The full loop runs: post → match → consent → pass → desk scan → spend → government view. | Slides 3, 5–7 |
-| **Health Equity Impact** | The pass is never a prerequisite: printed and guest passes exist, and reception can assist. Hard accessibility constraints (no stairs, a walker) are matched as hard, not as nice-to-haves. Medication needs are flagged to a human; the AI gives no medical advice. At the till the cashier sees a first name, "verified" and a balance, nothing else. Safe check-in goes only to the person the evacuee chose (Priya). The test set includes Punjabi, Tagalog, Arabic, Spanish and French posts. | Slides 6, 8, 9 |
-| **Pitch Presentation** | A human story first (Marguerite, Priya, Dale, Aisha), a live demo on hosted apps with measured numbers, a government dashboard updating while the cashier charges, and an honest verified / not-claimed slide. | The deck; [qa.md](qa.md) |
+| **Creativity and Innovation** | One household record carried three ways. AI turns a messy post into a structured record and shows "here's what I understood" (English and French screens; the fictional test set spans six languages and five channel styles). A pass that every desk scans, each seeing only its own slice. A closed-loop relief allowance: the cashier scans, the holder confirms with a PIN, the balance drops and government sees it live. | Slides 4–7; all three apps |
+| **Feasibility and Practicality** | Three live services on Azure (Canada Central) with managed identities and no model keys; Wallet signing through three scoped Key Vault references. The Alberta design system. The AI is never in the money path: a deterministic ledger whose invariant (issued = redeemed + remaining + voided) is checked in code, and a rules fallback when the model is down. Each piece has precedent: BC's ERA register-once tool, Alberta's 2016 preloaded debit cards, US D-SNAP retailer redemption, Wallet emergency passes. | Slides 4, 8, 10; [evidence.md](evidence.md) |
+| **Problem-Solving and Relevance** | Built on the organisers' dataset. 41% of 208 records involve information and navigation; about half of the requests are people asking where they can help; chronic medication is the second most common need in household records; only 1 of 208 records mentions accessible transport (a sample limit, not proof of low need). The full loop runs: post → match → consent → pass → desk scan → spend → government view. | Slides 3, 5–7 |
+| **Health Equity Impact** | The pass is never a prerequisite: printed and guest passes exist, and reception can assist. Hard accessibility constraints (no stairs, a walker) are matched as hard, not as nice-to-haves. Medication needs are flagged to a human, aiming for no missed doses; the AI gives no medical advice and the pharmacist decides. At the till the cashier sees a first name, "verified" and a balance, nothing else. Safe check-in goes only to the person the evacuee chose (Priya). Intake and the Pass are in English and French, and the test set includes Punjabi, Tagalog, Arabic, Spanish and French posts. Automated axe checks were run; no formal accessibility audit yet. | Slides 6, 8, 9 |
+| **Pitch Presentation** | A human story first (Marguerite, Priya, Dale, Aisha; a fictional scenario), a live demo on hosted apps using the balances on screen, a government dashboard updating while the cashier charges, and an honest verified / not-claimed slide. | The deck; [qa.md](qa.md) |
 
-## Measured on the hosted demo (prototype numbers, not program facts)
+## Measured on the hosted demo earlier today (prototype numbers, not program facts)
+
+A historical sequence (13:23 Central, `docs/QA.md`). The shared balance has moved since; live, say what is on screen.
 
 - An illustrative $200 grocery allowance; a $43.18 purchase leaves $156.82.
 - A $190 charge is declined, nothing is debited, and "up to $156.82 available" is shown.
 - A +$100 top-up gives $256.82 for groceries, plus $50 for pharmacy.
 - The pass and government views update within about 3 seconds.
-- Tonight's pass is a web pass. The live service offers a signed Apple Wallet pass download, but no phone install is confirmed, so we do not claim one. Google Wallet is off, and phone balances update on the next sync, not instantly.
+- Tonight's pass is a web pass. Apple Wallet signing is configured (three Key Vault references scoped to Pass), and the funded pass file was verified at $256.82 groceries and $50 pharmacy. No phone install is confirmed and there is no live push receipt, so we claim neither. Google Wallet is off, and a Wallet card would update on its next sync, not instantly.
 - The reference test set is 41 posts → 23 unique records → 14 need-to-offer matches under our reference rules. The live board shows whatever the engine actually finds.
 
 ## Honesty rules we kept

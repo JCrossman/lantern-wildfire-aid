@@ -6,8 +6,8 @@ Built for the **U of A Climate + Health Hackathon: Mutual Aid for Wildfire Evacu
 
 ## What it is
 Three parts, one story:
-1. **Lantern** (`app/`): AI triage and matching of messy needs and offers from the channels people already use.
-2. **Lantern Pass** (`pass/`): sign in once (simulated Alberta.ca Account), scan a QR, and get a web pass (with a signed Apple Wallet download; phone install not yet confirmed) showing what is allocated to you and where you can use it. Reception, lodging, pharmacy, funding and "I'm safe" desks each scan it and see only their slice.
+1. **Lantern** (`app/`): AI triage and matching of messy needs and offers, typed, pasted or transcribed in English or French screens (six languages understood). The test posts are fictional examples in the style of Facebook, Reddit, SMS, email and voice; there are no live channel integrations.
+2. **Lantern Pass** (`pass/`): sign in once (simulated Alberta.ca Account), scan a QR, and get a web pass (Apple Wallet signing is configured and the funded pass file is verified; no phone install is confirmed yet) showing what is allocated to you and where you can use it. Reception, lodging, pharmacy, funding and "I'm safe" desks each scan it and see only their slice.
 3. **Lantern Pay** (`pay/`): a mobile web app for merchants. A cashier scans the pass, sees a government-funded grocery allowance, charges it (holder PIN), and the amount is deducted, visible to the government in real time, and added to the merchant's payable. Settlement is simulated.
 
 ## Live demo (shared, simulated data)
@@ -17,7 +17,7 @@ Three parts, one story:
 | Lantern Pass (resident and desks) | https://lantern-pass.calmsea-3906c787.canadacentral.azurecontainerapps.io (`/signin`, `/desk`) |
 | Lantern Pay (cashier and government view) | https://lantern-pay.wittywater-928fe7f0.canadacentral.azurecontainerapps.io (government view: `/gov`) |
 
-The pitch deck, run sheet, evidence one-pager, judges' Q&A and demo script are in [`story/`](story/README.md). Open `story/deck/index.html` in a browser.
+The pitch deck, run sheet, evidence one-pager, judges' Q&A and demo script are in [`story/`](story/README.md). Open `story/deck/index.html` in a browser. Do not reset the shared demo; for rehearsals that charge or top up, use an isolated local stack (see `docs/QA.md`).
 
 ## Repo map
 `docs/PLAN.md` the plan and verified evidence · `docs/contract.md` shared contract · `docs/GOA-DESIGN.md` design system setup · `app/` · `pass/` · `pay/` · `story/` (scenario, data, deck, evidence) · `ui-kit/` · `infra/` (Azure, Canada Central).

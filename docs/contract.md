@@ -120,6 +120,7 @@ Rules: authorize → PIN → capture; idempotency keys; atomic balance updates (
 
 ## Seed data (`story/data/`, Session B owns; every service reads from `SEED_DIR`)
 `identities.json` (3 demo Alberta.ca identities incl. Priya for Marguerite's household), `households.json` (Household[]; Marguerite, Dale's host record, a few others), `allowances.json` (Allowance[]; Marguerite's household has **$200 groceries**, all amounts illustrative), `merchants.json` (Merchant[], fictional), `redemptions.json` (~40 seeded captured redemptions across merchants and hours so `/gov` is alive; the invariant holds), `posts.json` (41+ labelled messy posts, 5 channels, 4 languages, with ground-truth labels), `labels.json` (expected parse and clusters), `scenario.md` (story, personas, timeline). Until B ships, sessions create a minimal stub of the file they need and B's version replaces it (same shape).
+Post and label shapes, field conventions and the reference matching rules are in `story/data/SCHEMA.md` (additive; verify with `node story/data/check-labels.mjs` and `node story/data/check-invariant.mjs`).
 
 ## Honesty rules (apply to every UI string and doc)
 No real money, payment rail or settlement. $200 is illustrative. No claim that any grocer, pharmacy, Red Cross, Blue Cross or the Government of Alberta endorses or operates this. Only verified facts in evidence docs (see `docs/PLAN.md`, "NOT verified" list). Never write "Copilot" alone: "GitHub Copilot" or "GHCP".

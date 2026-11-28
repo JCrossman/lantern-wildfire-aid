@@ -1,0 +1,34 @@
+[
+  {
+    "merchant_id": "m_northfield_1",
+    "name": "Northfield Market",
+    "category": "groceries",
+    "store": "Store #1, Edmonton West",
+    "region": "edmonton",
+    "status": "active"
+  },
+  {
+    "merchant_id": "m_northfield_2",
+    "name": "Northfield Market",
+    "category": "groceries",
+    "store": "Store #2, Edmonton South",
+    "region": "edmonton",
+    "status": "active"
+  },
+  {
+    "merchant_id": "m_riverbend_1",
+    "name": "Riverbend Pharmacy",
+    "category": "pharmacy",
+    "store": "Edmonton Downtown",
+    "region": "edmonton",
+    "status": "active"
+  },
+  {
+    "merchant_id": "m_prairiefuel_1",
+    "name": "Prairie Fuel",
+    "category": "fuel",
+    "store": "Hinton Highway 16",
+    "region": "hinton",
+    "status": "active"
+  }
+]

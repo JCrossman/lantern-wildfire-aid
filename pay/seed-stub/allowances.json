@@ -1,0 +1,222 @@
+[
+  {
+    "allowance_id": "al_marguerite_groceries",
+    "household_id": "hh_marguerite",
+    "category": "groceries",
+    "amount_cents": 20000,
+    "remaining_cents": 20000,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_marguerite_pharmacy",
+    "household_id": "hh_marguerite",
+    "category": "pharmacy",
+    "amount_cents": 5000,
+    "remaining_cents": 5000,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_tomas_groceries",
+    "household_id": "hh_tomas",
+    "category": "groceries",
+    "amount_cents": 20000,
+    "remaining_cents": 4015,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_tomas_fuel",
+    "household_id": "hh_tomas",
+    "category": "fuel",
+    "amount_cents": 10000,
+    "remaining_cents": 291,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_tomas_pharmacy",
+    "household_id": "hh_tomas",
+    "category": "pharmacy",
+    "amount_cents": 5000,
+    "remaining_cents": 355,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_amrit_groceries",
+    "household_id": "hh_amrit",
+    "category": "groceries",
+    "amount_cents": 20000,
+    "remaining_cents": 14612,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_amrit_fuel",
+    "household_id": "hh_amrit",
+    "category": "fuel",
+    "amount_cents": 10000,
+    "remaining_cents": 2828,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_amrit_pharmacy",
+    "household_id": "hh_amrit",
+    "category": "pharmacy",
+    "amount_cents": 5000,
+    "remaining_cents": 2366,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_joy_groceries",
+    "household_id": "hh_joy",
+    "category": "groceries",
+    "amount_cents": 20000,
+    "remaining_cents": 8361,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_joy_fuel",
+    "household_id": "hh_joy",
+    "category": "fuel",
+    "amount_cents": 10000,
+    "remaining_cents": 5163,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_joy_pharmacy",
+    "household_id": "hh_joy",
+    "category": "pharmacy",
+    "amount_cents": 5000,
+    "remaining_cents": 68,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_louis_groceries",
+    "household_id": "hh_louis",
+    "category": "groceries",
+    "amount_cents": 20000,
+    "remaining_cents": 17635,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_louis_fuel",
+    "household_id": "hh_louis",
+    "category": "fuel",
+    "amount_cents": 10000,
+    "remaining_cents": 5841,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_louis_pharmacy",
+    "household_id": "hh_louis",
+    "category": "pharmacy",
+    "amount_cents": 5000,
+    "remaining_cents": 1692,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_nadia_groceries",
+    "household_id": "hh_nadia",
+    "category": "groceries",
+    "amount_cents": 20000,
+    "remaining_cents": 11037,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_nadia_fuel",
+    "household_id": "hh_nadia",
+    "category": "fuel",
+    "amount_cents": 10000,
+    "remaining_cents": 2065,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_nadia_pharmacy",
+    "household_id": "hh_nadia",
+    "category": "pharmacy",
+    "amount_cents": 5000,
+    "remaining_cents": 250,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_wren_groceries",
+    "household_id": "hh_wren",
+    "category": "groceries",
+    "amount_cents": 20000,
+    "remaining_cents": 587,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_wren_fuel",
+    "household_id": "hh_wren",
+    "category": "fuel",
+    "amount_cents": 10000,
+    "remaining_cents": 8544,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  },
+  {
+    "allowance_id": "al_wren_pharmacy",
+    "household_id": "hh_wren",
+    "category": "pharmacy",
+    "amount_cents": 5000,
+    "remaining_cents": 403,
+    "valid_from": "2026-11-26T00:00:00Z",
+    "valid_to": "2026-12-31T23:59:59Z",
+    "issued_by": "Government of Alberta (simulated)",
+    "status": "active"
+  }
+]

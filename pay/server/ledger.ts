@@ -1,0 +1,733 @@
+import { EventEmitter } from "node:events";
+import { declineInfo, type DeclineInfo } from "./messages.js";
+import { fmt, isCents, newId, passRef, randomCode } from "./money.js";
+import type {
+  Allowance,
+  Category,
+  DeclineReason,
+  Flag,
+  Merchant,
+  PassClient,
+  Redemption,
+  ResolveResult,
+  Seed,
+  SettlementBatch,
+} from "./types.js";
+
+export interface LedgerConfig {
+  perTxnCapCents: number;
+  voidWindowMs: number;
+  velocityWindowMs: number;
+  declineWindowMs: number;
+  declineFlagThreshold: number;
+  contextTtlMs: number;
+  now: () => Date;
+}
+
+export const DEFAULT_CONFIG: LedgerConfig = {
+  perTxnCapCents: 15000,
+  voidWindowMs: 10 * 60 * 1000,
+  velocityWindowMs: 10 * 60 * 1000,
+  declineWindowMs: 30 * 60 * 1000,
+  declineFlagThreshold: 3,
+  contextTtlMs: 15 * 60 * 1000,
+  now: () => new Date(),
+};
+
+export interface MerchantActor {
+  merchant_id: string;
+  cashier: string;
+}
+
+interface ScanContext {
+  id: string;
+  merchant_id: string;
+  cashier: string;
+  household_id: string;
+  allowance_id: string;
+  first_name: string;
+  tier: string;
+  created_at: number;
+}
+
+export interface ScanOk {
+  redemption_context_id: string;
+  first_name: string;
+  verified: true;
+  category: Category;
+  available_cents: number;
+  tier: string;
+}
+
+export interface ChargeRequest {
+  redemption_context_id: string;
+  total_cents: number;
+  idempotency_key: string;
+  pin: string;
+  /** Cover min(total, available, cap) and leave the rest to another payment method. */
+  use_available?: boolean;
+}
+
+export interface ChargeCaptured {
+  status: "captured";
+  redemption_id: string;
+  covered_cents: number;
+  remaining_cents: number;
+  pay_other_cents: number;
+  receipt_no: string;
+  void_deadline: string;
+  at: string;
+}
+
+export type ChargeDeclined = { status: "declined"; redemption_id?: string } & DeclineInfo;
+export type ChargeResult = ChargeCaptured | ChargeDeclined;
+
+export class LedgerError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+export interface JournalEntry {
+  seq: number;
+  at: string;
+  type: string;
+  data: unknown;
+}
+
+export interface FeedItem {
+  redemption_id: string;
+  status: Redemption["status"];
+  merchant_id: string;
+  merchant_name: string;
+  store: string;
+  category: Category;
+  amount_cents: number;
+  pass_ref: string;
+  at: string;
+  decline_reason?: DeclineReason;
+}
+
+export class Ledger {
+  readonly cfg: LedgerConfig;
+  readonly events = new EventEmitter();
+  allowances = new Map<string, Allowance>();
+  merchants = new Map<string, Merchant>();
+  redemptions: Redemption[] = [];
+  byRedemptionId = new Map<string, Redemption>();
+  batches: SettlementBatch[] = [];
+  flags: Flag[] = [];
+  journal: JournalEntry[] = [];
+  private contexts = new Map<string, ScanContext>();
+  private idem = new Map<string, ChargeResult>();
+  private inflight = new Map<string, Promise<ChargeResult>>();
+  private declines: { household_id: string; merchant_id: string; at: number }[] = [];
+  private firstNames = new Map<string, string>();
+  private batchSeq = 0;
+
+  constructor(private pass: PassClient, cfg: Partial<LedgerConfig> = {}) {
+    this.cfg = { ...DEFAULT_CONFIG, ...cfg };
+    this.events.setMaxListeners(200);
+  }
+
+  private nowMs(): number {
+    return this.cfg.now().getTime();
+  }
+  private nowIso(): string {
+    return this.cfg.now().toISOString();
+  }
+
+  private log(type: string, data: unknown) {
+    this.journal.push({ seq: this.journal.length + 1, at: this.nowIso(), type, data });
+  }
+
+  load(seed: Seed) {
+    this.allowances.clear();
+    this.merchants.clear();
+    this.redemptions = [];
+    this.byRedemptionId.clear();
+    this.batches = [];
+    this.flags = [];
+    this.journal = [];
+    this.contexts.clear();
+    this.idem.clear();
+    this.inflight.clear();
+    this.declines = [];
+    this.firstNames.clear();
+    this.batchSeq = 0;
+    for (const h of seed.households) this.firstNames.set(h.household_id, h.first_name);
+    for (const m of seed.merchants) this.merchants.set(m.merchant_id, { ...m });
+    for (const a of seed.allowances) {
+      if (!isCents(a.amount_cents) || !isCents(a.remaining_cents)) {
+        throw new Error(`allowance ${a.allowance_id}: amounts must be integer cents`);
+      }
+      this.allowances.set(a.allowance_id, { ...a, voided_cents: a.voided_cents ?? 0 });
+    }
+    for (const r of seed.redemptions) {
+      if (!this.allowances.has(r.allowance_id) || !this.merchants.has(r.merchant_id)) continue;
+      if (!isCents(r.amount_cents)) throw new Error(`redemption ${r.redemption_id}: amount must be integer cents`);
+      const copy: Redemption = { ...r };
+      if (!copy.pass_ref) {
+        const a = this.allowances.get(copy.allowance_id);
+        copy.pass_ref = a ? passRef(a.household_id) : "???";
+      }
+      this.redemptions.push(copy);
+      this.byRedemptionId.set(copy.redemption_id, copy);
+    }
+    // Seed data is trusted only if it reconciles; otherwise derive remaining from captured spend.
+    for (const a of this.allowances.values()) {
+      const redeemed = this.redeemedFor(a.allowance_id);
+      if (a.amount_cents !== redeemed + a.remaining_cents + (a.voided_cents ?? 0)) {
+        a.remaining_cents = Math.max(0, a.amount_cents - redeemed - (a.voided_cents ?? 0));
+      }
+    }
+    this.log("seed_loaded", {
+      allowances: this.allowances.size,
+      merchants: this.merchants.size,
+      redemptions: this.redemptions.length,
+    });
+  }
+
+  private redeemedFor(allowance_id: string): number {
+    let sum = 0;
+    for (const r of this.redemptions) if (r.allowance_id === allowance_id && r.status === "captured") sum += r.amount_cents;
+    return sum;
+  }
+
+  merchant(id: string): Merchant {
+    const m = this.merchants.get(id);
+    if (!m) throw new LedgerError(404, "unknown_merchant", "Unknown merchant");
+    return m;
+  }
+
+  private allowanceProblem(a: Allowance): DeclineReason | null {
+    const now = this.nowMs();
+    if (a.status === "revoked" || a.status === "paused") return "revoked";
+    if (a.status === "expired") return "expired";
+    if (Date.parse(a.valid_to) < now || Date.parse(a.valid_from) > now) return "expired";
+    return null;
+  }
+
+  private findAllowance(household_id: string, category: Category): Allowance | undefined {
+    const matches = [...this.allowances.values()].filter((a) => a.household_id === household_id && a.category === category);
+    return matches.find((a) => a.status === "active") ?? matches[0];
+  }
+
+  // ---------------------------------------------------------------- scan
+  async scan(actor: MerchantActor, code: string): Promise<ScanOk | DeclineInfo> {
+    const m = this.merchant(actor.merchant_id);
+    if (typeof code !== "string" || code.trim().length < 4 || code.length > 512) {
+      return declineInfo("unknown_pass");
+    }
+    if (m.status !== "active") return declineInfo("paused_merchant");
+    let resolved: ResolveResult | null;
+    try {
+      resolved = await this.pass.resolve(code.trim());
+    } catch {
+      resolved = null;
+    }
+    if (!resolved) return declineInfo("unknown_pass");
+    if (resolved.status === "revoked") return this.scanDecline(resolved.household_id, m, "revoked");
+    if (resolved.status === "expired") return this.scanDecline(resolved.household_id, m, "expired");
+    const a = this.findAllowance(resolved.household_id, m.category);
+    if (!a) return this.scanDecline(resolved.household_id, m, "wrong_category");
+    const problem = this.allowanceProblem(a);
+    if (problem) return this.scanDecline(resolved.household_id, m, problem);
+    this.firstNames.set(resolved.household_id, resolved.first_name);
+    const ctx: ScanContext = {
+      id: newId("rctx"),
+      merchant_id: m.merchant_id,
+      cashier: actor.cashier,
+      household_id: resolved.household_id,
+      allowance_id: a.allowance_id,
+      first_name: resolved.first_name,
+      tier: resolved.tier,
+      created_at: this.nowMs(),
+    };
+    this.contexts.set(ctx.id, ctx);
+    this.log("scan", { merchant_id: m.merchant_id, pass_ref: passRef(resolved.household_id) });
+    return {
+      redemption_context_id: ctx.id,
+      first_name: resolved.first_name,
+      verified: true,
+      category: a.category,
+      available_cents: a.remaining_cents,
+      tier: resolved.tier,
+    };
+  }
+
+  private scanDecline(household_id: string, m: Merchant, reason: DeclineReason): DeclineInfo {
+    this.noteDecline(household_id, m.merchant_id);
+    return declineInfo(reason, { category: m.category });
+  }
+
+  // ---------------------------------------------------------------- charge
+  charge(actor: MerchantActor, req: ChargeRequest): Promise<ChargeResult> {
+    if (typeof req.idempotency_key !== "string" || req.idempotency_key.length < 8 || req.idempotency_key.length > 128) {
+      return Promise.reject(new LedgerError(400, "bad_idempotency_key", "idempotency_key (8-128 chars) is required"));
+    }
+    if (!isCents(req.total_cents) || req.total_cents <= 0 || req.total_cents > 100_000_00) {
+      return Promise.reject(new LedgerError(400, "bad_total", "total_cents must be a positive integer number of cents"));
+    }
+    const key = `${actor.merchant_id}:${req.idempotency_key}`;
+    const done = this.idem.get(key);
+    if (done) return Promise.resolve(done);
+    const running = this.inflight.get(key);
+    if (running) return running;
+    const p = this.doCharge(actor, req)
+      .then((r) => {
+        this.idem.set(key, r);
+        return r;
+      })
+      .finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  /** Synchronous rule check. Returns the covered amount or a decline. Never awaits. */
+  private authorize(
+    ctx: ScanContext,
+    total: number,
+    useAvailable: boolean,
+  ): { ok: true; covered: number; a: Allowance } | { ok: false; info: DeclineInfo } {
+    const m = this.merchant(ctx.merchant_id);
+    const a = this.allowances.get(ctx.allowance_id);
+    if (m.status !== "active") return { ok: false, info: declineInfo("paused_merchant") };
+    if (!a) return { ok: false, info: declineInfo("unknown_pass") };
+    if (a.category !== m.category) return { ok: false, info: declineInfo("wrong_category", { category: m.category }) };
+    const problem = this.allowanceProblem(a);
+    if (problem) return { ok: false, info: declineInfo(problem, { category: m.category }) };
+    const cap = this.cfg.perTxnCapCents;
+    if (a.remaining_cents <= 0) return { ok: false, info: declineInfo("insufficient", { available_cents: 0 }) };
+    if (useAvailable) {
+      return { ok: true, covered: Math.min(total, a.remaining_cents, cap), a };
+    }
+    if (total > a.remaining_cents) {
+      return { ok: false, info: declineInfo("insufficient", { available_cents: a.remaining_cents }) };
+    }
+    if (total > cap) {
+      return { ok: false, info: declineInfo("over_cap", { available_cents: a.remaining_cents, cap_cents: cap }) };
+    }
+    return { ok: true, covered: total, a };
+  }
+
+  private async doCharge(actor: MerchantActor, req: ChargeRequest): Promise<ChargeResult> {
+    const ctx = this.contexts.get(req.redemption_context_id);
+    if (!ctx || ctx.merchant_id !== actor.merchant_id || this.nowMs() - ctx.created_at > this.cfg.contextTtlMs) {
+      return { status: "declined", ...declineInfo("unknown_pass"), message: "This scan has timed out. Scan the pass again." };
+    }
+    const useAvailable = req.use_available === true;
+    const r: Redemption = {
+      redemption_id: newId("red"),
+      allowance_id: ctx.allowance_id,
+      merchant_id: ctx.merchant_id,
+      cashier: actor.cashier,
+      amount_cents: 0,
+      requested_cents: req.total_cents,
+      idempotency_key: req.idempotency_key,
+      status: "authorized",
+      at: this.nowIso(),
+      pass_ref: passRef(ctx.household_id),
+    };
+
+    // 1. authorize (rules only)
+    const auth = this.authorize(ctx, req.total_cents, useAvailable);
+    if (!auth.ok) return this.decline(r, ctx, auth.info);
+    r.amount_cents = auth.covered;
+    this.addRedemption(r);
+    this.log("authorized", { redemption_id: r.redemption_id, amount_cents: r.amount_cents });
+
+    // 2. holder PIN (verified by lantern-pass; we never store it)
+    let pin;
+    try {
+      pin = await this.pass.verifyPin(ctx.household_id, String(req.pin ?? ""));
+    } catch {
+      pin = { ok: false, attempts_remaining: 0, locked: false };
+    }
+    if (!pin.ok) {
+      const reason: DeclineReason = pin.locked ? "pin_locked" : "bad_pin";
+      return this.decline(r, ctx, declineInfo(reason, { attempts_remaining: pin.attempts_remaining }));
+    }
+
+    // 3. capture: re-check and debit in one synchronous step (no await between check and write)
+    const cap = this.authorize(ctx, req.total_cents, useAvailable);
+    if (!cap.ok) return this.decline(r, ctx, cap.info);
+    cap.a.remaining_cents -= cap.covered;
+    const now = this.nowMs();
+    r.amount_cents = cap.covered;
+    r.status = "captured";
+    r.at = new Date(now).toISOString();
+    r.void_deadline = new Date(now + this.cfg.voidWindowMs).toISOString();
+    r.receipt_no = `LP-${randomCode(6)}`;
+    this.log("captured", { redemption_id: r.redemption_id, allowance_id: r.allowance_id, amount_cents: r.amount_cents });
+    this.emitFeed(r);
+    this.checkVelocity(ctx.household_id, r);
+    const m = this.merchant(r.merchant_id);
+    this.sideEffects(ctx.household_id, `${m.name} charged ${fmt(r.amount_cents)} to your ${cap.a.category} allowance (simulated)`, m);
+    return {
+      status: "captured",
+      redemption_id: r.redemption_id,
+      covered_cents: cap.covered,
+      remaining_cents: cap.a.remaining_cents,
+      pay_other_cents: req.total_cents - cap.covered,
+      receipt_no: r.receipt_no,
+      void_deadline: r.void_deadline,
+      at: r.at,
+    };
+  }
+
+  private addRedemption(r: Redemption) {
+    if (!this.byRedemptionId.has(r.redemption_id)) {
+      this.redemptions.push(r);
+      this.byRedemptionId.set(r.redemption_id, r);
+    }
+  }
+
+  private decline(r: Redemption, ctx: ScanContext, info: DeclineInfo): ChargeDeclined {
+    r.status = "declined";
+    r.decline_reason = info.reason;
+    r.amount_cents = 0;
+    this.addRedemption(r);
+    this.log("declined", { redemption_id: r.redemption_id, reason: info.reason });
+    this.emitFeed(r);
+    this.noteDecline(ctx.household_id, ctx.merchant_id);
+    return { status: "declined", redemption_id: r.redemption_id, ...info };
+  }
+
+  private sideEffects(household_id: string, what: string, m: Merchant) {
+    // Best effort; never blocks or fails the sale.
+    void this.pass.activity(household_id, `${m.name}, ${m.store}`, what).catch(() => {});
+    void this.pass.walletRefresh(household_id).catch(() => {});
+  }
+
+  // ---------------------------------------------------------------- void
+  void(actor: MerchantActor, redemption_id: string) {
+    const r = this.byRedemptionId.get(redemption_id);
+    if (!r || r.merchant_id !== actor.merchant_id) throw new LedgerError(404, "not_found", "We couldn't find that sale.");
+    if (r.status === "voided") return { status: "voided" as const, redemption_id, remaining_cents: this.allowances.get(r.allowance_id)?.remaining_cents ?? 0 };
+    if (r.status !== "captured") throw new LedgerError(409, "not_captured", "Only approved sales can be voided.");
+    if (!r.void_deadline || this.nowMs() > Date.parse(r.void_deadline)) {
+      throw new LedgerError(409, "void_window_closed", "The 10-minute void window has passed. Please contact the program office.");
+    }
+    const batch = this.batches.find((b) => b.redemption_ids.includes(redemption_id));
+    if (batch && batch.status !== "pending") throw new LedgerError(409, "settled", "This sale is already in an approved settlement.");
+    const a = this.allowances.get(r.allowance_id);
+    if (!a) throw new LedgerError(500, "missing_allowance", "Allowance missing");
+    a.remaining_cents += r.amount_cents;
+    r.status = "voided";
+    r.voided_at = this.nowIso();
+    if (batch) {
+      batch.redemption_ids = batch.redemption_ids.filter((id) => id !== redemption_id);
+      batch.total_cents -= r.amount_cents;
+    }
+    this.log("voided", { redemption_id, amount_cents: r.amount_cents });
+    this.emitFeed(r);
+    const m = this.merchant(r.merchant_id);
+    this.sideEffects(a.household_id, `${m.name} reversed a ${fmt(r.amount_cents)} charge. The money is back on your allowance (simulated).`, m);
+    return { status: "voided" as const, redemption_id, remaining_cents: a.remaining_cents };
+  }
+
+  // ---------------------------------------------------------------- velocity flags
+  private noteDecline(household_id: string, merchant_id: string) {
+    const now = this.nowMs();
+    this.declines.push({ household_id, merchant_id, at: now });
+    const recent = this.declines.filter((d) => d.household_id === household_id && now - d.at <= this.cfg.declineWindowMs);
+    if (recent.length >= this.cfg.declineFlagThreshold) {
+      const ref = passRef(household_id);
+      const open = this.flags.find((f) => f.rule === "repeated_declines" && f.pass_ref === ref && now - Date.parse(f.at) <= this.cfg.declineWindowMs);
+      if (open) {
+        open.count = recent.length;
+        return;
+      }
+      const merchant_ids = [...new Set(recent.map((d) => d.merchant_id))];
+      this.raiseFlag({
+        rule: "repeated_declines",
+        pass_ref: ref,
+        merchant_ids,
+        count: recent.length,
+        explanation: `Pass ending ${ref} was declined ${recent.length} times in ${Math.round(this.cfg.declineWindowMs / 60000)} minutes. A person should check in; this is not an accusation.`,
+      });
+    }
+  }
+
+  private checkVelocity(household_id: string, r: Redemption) {
+    const now = this.nowMs();
+    const ref = passRef(household_id);
+    const allowanceIds = new Set([...this.allowances.values()].filter((a) => a.household_id === household_id).map((a) => a.allowance_id));
+    const other = this.redemptions.find(
+      (x) =>
+        x !== r &&
+        x.status === "captured" &&
+        allowanceIds.has(x.allowance_id) &&
+        x.merchant_id !== r.merchant_id &&
+        now - Date.parse(x.at) <= this.cfg.velocityWindowMs,
+    );
+    if (!other) return;
+    const open = this.flags.find((f) => f.rule === "two_merchants" && f.pass_ref === ref && now - Date.parse(f.at) <= this.cfg.velocityWindowMs);
+    if (open) return;
+    const a = this.merchant(other.merchant_id);
+    const b = this.merchant(r.merchant_id);
+    const mins = Math.max(1, Math.round((now - Date.parse(other.at)) / 60000));
+    this.raiseFlag({
+      rule: "two_merchants",
+      pass_ref: ref,
+      allowance_id: r.allowance_id,
+      merchant_ids: [other.merchant_id, r.merchant_id],
+      count: 2,
+      explanation: `Pass ending ${ref} was used at ${a.name} (${a.store}) and ${b.name} (${b.store}) within ${mins} minute${mins === 1 ? "" : "s"}. This can be normal; please review.`,
+    });
+  }
+
+  private raiseFlag(f: Omit<Flag, "flag_id" | "at" | "status">) {
+    const flag: Flag = { ...f, flag_id: newId("flag"), at: this.nowIso(), status: "open" };
+    this.flags.push(flag);
+    this.log("flag", { flag_id: flag.flag_id, rule: flag.rule });
+    this.events.emit("flag", flag);
+  }
+
+  reviewFlag(flag_id: string) {
+    const f = this.flags.find((x) => x.flag_id === flag_id);
+    if (!f) throw new LedgerError(404, "not_found", "Flag not found");
+    f.status = "reviewed";
+    return f;
+  }
+
+  // ---------------------------------------------------------------- reads
+  feedItem(r: Redemption): FeedItem {
+    const m = this.merchants.get(r.merchant_id);
+    const a = this.allowances.get(r.allowance_id);
+    return {
+      redemption_id: r.redemption_id,
+      status: r.status,
+      merchant_id: r.merchant_id,
+      merchant_name: m?.name ?? r.merchant_id,
+      store: m?.store ?? "",
+      category: (a?.category ?? m?.category ?? "groceries") as Category,
+      amount_cents: r.status === "declined" ? r.requested_cents : r.amount_cents,
+      pass_ref: r.pass_ref,
+      at: r.at,
+      decline_reason: r.decline_reason,
+    };
+  }
+
+  private emitFeed(r: Redemption) {
+    this.events.emit("feed", this.feedItem(r));
+  }
+
+  feed(limit = 50): FeedItem[] {
+    return this.redemptions
+      .filter((r) => r.status !== "authorized")
+      .slice()
+      .sort((a, b) => Date.parse(b.voided_at ?? b.at) - Date.parse(a.voided_at ?? a.at))
+      .slice(0, limit)
+      .map((r) => this.feedItem(r));
+  }
+
+  totals() {
+    let issued = 0, redeemed = 0, remaining = 0, voided = 0;
+    const broken: string[] = [];
+    for (const a of this.allowances.values()) {
+      const red = this.redeemedFor(a.allowance_id);
+      issued += a.amount_cents;
+      redeemed += red;
+      remaining += a.remaining_cents;
+      voided += a.voided_cents ?? 0;
+      if (a.amount_cents !== red + a.remaining_cents + (a.voided_cents ?? 0) || a.remaining_cents < 0) broken.push(a.allowance_id);
+    }
+    return {
+      issued_cents: issued,
+      redeemed_cents: redeemed,
+      remaining_cents: remaining,
+      voided_cents: voided,
+      invariant_ok: broken.length === 0 && issued === redeemed + remaining + voided,
+      invariant_broken_allowances: broken,
+    };
+  }
+
+  summary() {
+    const t = this.totals();
+    const captured = this.redemptions.filter((r) => r.status === "captured");
+    const byMerchant = [...this.merchants.values()].map((m) => {
+      const mine = captured.filter((r) => r.merchant_id === m.merchant_id);
+      return {
+        merchant_id: m.merchant_id,
+        name: m.name,
+        store: m.store,
+        category: m.category,
+        region: m.region,
+        status: m.status,
+        count: mine.length,
+        redeemed_cents: mine.reduce((s, r) => s + r.amount_cents, 0),
+        payable_cents: this.payableFor(m.merchant_id).payable_cents,
+      };
+    });
+    const byHour = new Map<string, number>();
+    for (const r of captured) {
+      const h = r.at.slice(0, 13) + ":00:00Z";
+      byHour.set(h, (byHour.get(h) ?? 0) + r.amount_cents);
+    }
+    return {
+      ...t,
+      invariant: "issued = redeemed + remaining + voided",
+      allowances: this.allowances.size,
+      allowances_active: [...this.allowances.values()].filter((a) => a.status === "active").length,
+      captured_count: captured.length,
+      voided_sales_count: this.redemptions.filter((r) => r.status === "voided").length,
+      declined_count: this.redemptions.filter((r) => r.status === "declined").length,
+      open_flags: this.flags.filter((f) => f.status === "open").length,
+      per_txn_cap_cents: this.cfg.perTxnCapCents,
+      by_merchant: byMerchant,
+      by_hour: [...byHour.entries()].sort().map(([hour, cents]) => ({ hour, redeemed_cents: cents })),
+    };
+  }
+
+  allowanceList() {
+    return [...this.allowances.values()].map((a) => ({
+      allowance_id: a.allowance_id,
+      pass_ref: passRef(a.household_id),
+      category: a.category,
+      amount_cents: a.amount_cents,
+      remaining_cents: a.remaining_cents,
+      redeemed_cents: this.redeemedFor(a.allowance_id),
+      voided_cents: a.voided_cents ?? 0,
+      status: a.status,
+      valid_to: a.valid_to,
+    }));
+  }
+
+  payableFor(merchant_id: string) {
+    const captured = this.redemptions.filter((r) => r.merchant_id === merchant_id && r.status === "captured");
+    const paidIds = new Set(this.batches.filter((b) => b.merchant_id === merchant_id && b.status === "paid").flatMap((b) => b.redemption_ids));
+    const paid = captured.filter((r) => paidIds.has(r.redemption_id)).reduce((s, r) => s + r.amount_cents, 0);
+    const total = captured.reduce((s, r) => s + r.amount_cents, 0);
+    return {
+      payable_cents: total - paid,
+      paid_cents: paid,
+      captured_cents: total,
+      batches: this.batches.filter((b) => b.merchant_id === merchant_id),
+    };
+  }
+
+  transactionsFor(merchant_id: string, limit = 50) {
+    const now = this.nowMs();
+    return this.redemptions
+      .filter((r) => r.merchant_id === merchant_id && r.status !== "authorized")
+      .slice()
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+      .slice(0, limit)
+      .map((r) => ({
+        redemption_id: r.redemption_id,
+        status: r.status,
+        amount_cents: r.amount_cents,
+        requested_cents: r.requested_cents,
+        decline_reason: r.decline_reason,
+        cashier: r.cashier,
+        at: r.at,
+        receipt_no: r.receipt_no,
+        pass_ref: r.pass_ref,
+        void_deadline: r.void_deadline,
+        can_void: r.status === "captured" && !!r.void_deadline && now <= Date.parse(r.void_deadline),
+      }));
+  }
+
+  householdView(household_id: string) {
+    const allowances = [...this.allowances.values()].filter((a) => a.household_id === household_id);
+    const ids = new Set(allowances.map((a) => a.allowance_id));
+    const recent = this.redemptions
+      .filter((r) => ids.has(r.allowance_id) && (r.status === "captured" || r.status === "voided"))
+      .slice()
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+      .slice(0, 20)
+      .map((r) => ({ ...r, merchant_name: this.merchants.get(r.merchant_id)?.name, store: this.merchants.get(r.merchant_id)?.store }));
+    return { allowances, recent };
+  }
+
+  // ---------------------------------------------------------------- government actions
+  pauseMerchant(merchant_id: string, paused = true) {
+    const m = this.merchant(merchant_id);
+    m.status = paused ? "paused" : "active";
+    this.log(paused ? "merchant_paused" : "merchant_resumed", { merchant_id });
+    this.events.emit("change", { type: "merchant", merchant_id, status: m.status });
+    return m;
+  }
+
+  revokeAllowance(allowance_id: string) {
+    const a = this.allowances.get(allowance_id);
+    if (!a) throw new LedgerError(404, "not_found", "Allowance not found");
+    if (a.status !== "revoked") {
+      a.voided_cents = (a.voided_cents ?? 0) + a.remaining_cents;
+      a.remaining_cents = 0;
+      a.status = "revoked";
+      this.log("allowance_revoked", { allowance_id, voided_cents: a.voided_cents });
+      this.events.emit("change", { type: "allowance", allowance_id, status: a.status });
+      void this.pass.walletRefresh(a.household_id).catch(() => {});
+    }
+    return { allowance_id, status: a.status, voided_cents: a.voided_cents, pass_ref: passRef(a.household_id) };
+  }
+
+  runSettlement() {
+    const batched = new Set(this.batches.flatMap((b) => b.redemption_ids));
+    const created: SettlementBatch[] = [];
+    const day = this.nowIso().slice(0, 10).replace(/-/g, "");
+    for (const m of this.merchants.values()) {
+      const items = this.redemptions.filter((r) => r.merchant_id === m.merchant_id && r.status === "captured" && !batched.has(r.redemption_id));
+      if (items.length === 0) continue;
+      this.batchSeq += 1;
+      const b: SettlementBatch = {
+        batch_id: newId("batch"),
+        merchant_id: m.merchant_id,
+        redemption_ids: items.map((r) => r.redemption_id),
+        total_cents: items.reduce((s, r) => s + r.amount_cents, 0),
+        status: "pending",
+        reference: `SIM-${day}-${String(this.batchSeq).padStart(4, "0")}`,
+        created_at: this.nowIso(),
+      };
+      this.batches.push(b);
+      created.push(b);
+      this.log("batch_created", { batch_id: b.batch_id, total_cents: b.total_cents });
+    }
+    this.events.emit("change", { type: "settlement" });
+    return created;
+  }
+
+  settlementAction(batch_id: string, action: "approve" | "pay") {
+    const b = this.batches.find((x) => x.batch_id === batch_id);
+    if (!b) throw new LedgerError(404, "not_found", "Batch not found");
+    if (action === "approve") {
+      if (b.status !== "pending") throw new LedgerError(409, "bad_state", "Only pending batches can be approved.");
+      b.status = "approved";
+      b.approved_at = this.nowIso();
+    } else {
+      if (b.status !== "approved") throw new LedgerError(409, "bad_state", "Approve the batch before marking it paid.");
+      b.status = "paid";
+      b.paid_at = this.nowIso();
+    }
+    this.log(`batch_${b.status}`, { batch_id });
+    this.events.emit("change", { type: "settlement" });
+    return b;
+  }
+
+  batchesView() {
+    return this.batches.map((b) => ({ ...b, merchant_name: this.merchants.get(b.merchant_id)?.name, store: this.merchants.get(b.merchant_id)?.store }));
+  }
+
+  exportCsv(): string {
+    const rows = [["redemption_id", "at_utc", "status", "merchant", "store", "category", "amount_cents", "amount", "pass_ref", "receipt_no", "decline_reason", "batch_reference"]];
+    const batchOf = new Map<string, string>();
+    for (const b of this.batches) for (const id of b.redemption_ids) batchOf.set(id, b.reference);
+    for (const r of this.redemptions.filter((x) => x.status !== "authorized")) {
+      const it = this.feedItem(r);
+      rows.push([
+        r.redemption_id, r.at, r.status, it.merchant_name, it.store, it.category, String(r.amount_cents),
+        (r.amount_cents / 100).toFixed(2), r.pass_ref, r.receipt_no ?? "", r.decline_reason ?? "", batchOf.get(r.redemption_id) ?? "",
+      ]);
+    }
+    return rows.map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
+  }
+}
+
+function csvCell(v: string): string {
+  let s = v;
+  if (/^[=+\-@]/.test(s)) s = `'${s}`; // spreadsheet formula injection guard
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}

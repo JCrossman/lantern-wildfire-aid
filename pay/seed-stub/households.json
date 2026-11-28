@@ -1,0 +1,50 @@
+[
+  {
+    "household_id": "hh_marguerite",
+    "first_name": "Marguerite",
+    "lang": "en",
+    "pass_tier": "signed_in"
+  },
+  {
+    "household_id": "hh_tomas",
+    "first_name": "Tomas",
+    "lang": "es",
+    "pass_tier": "guest"
+  },
+  {
+    "household_id": "hh_amrit",
+    "first_name": "Amrit",
+    "lang": "pa",
+    "pass_tier": "desk_verified"
+  },
+  {
+    "household_id": "hh_joy",
+    "first_name": "Joy",
+    "lang": "tl",
+    "pass_tier": "signed_in"
+  },
+  {
+    "household_id": "hh_louis",
+    "first_name": "Louis",
+    "lang": "fr",
+    "pass_tier": "signed_in"
+  },
+  {
+    "household_id": "hh_nadia",
+    "first_name": "Nadia",
+    "lang": "ar",
+    "pass_tier": "guest"
+  },
+  {
+    "household_id": "hh_dale",
+    "first_name": "Dale",
+    "lang": "en",
+    "pass_tier": "signed_in"
+  },
+  {
+    "household_id": "hh_wren",
+    "first_name": "Wren",
+    "lang": "en",
+    "pass_tier": "guest"
+  }
+]

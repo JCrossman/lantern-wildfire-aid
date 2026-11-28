@@ -329,7 +329,7 @@ export function createApp(opts: AppOptions) {
     app.use((req, res, next) => {
       if (req.method !== "GET") return next();
       res.setHeader("cache-control", "no-cache");
-      res.sendFile(join(staticDir, "index.html"));
+      res.sendFile("index.html", { root: staticDir });
     });
   }
 

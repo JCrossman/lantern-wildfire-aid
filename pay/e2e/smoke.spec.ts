@@ -1,0 +1,86 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// Headline story against the in-process Pass mock: demo pass DEMO-0200, PIN 1234, $200 groceries.
+const fill = async (page: Page, testId: string, value: string) => {
+  // GoA inputs put the test id on the inner <input> inside the web component's shadow root.
+  await page.getByTestId(testId).fill(value);
+};
+const typeDigits = async (page: Page, digits: string) => {
+  for (const d of digits) await page.getByRole("button", { name: d, exact: true }).click();
+};
+
+test("cashier charges $43.18, a $190 charge is declined, and the program office sees it live", async ({ page, browser }) => {
+  const banner = "Prototype for a hackathon. Simulated data. Not a Government of Alberta service.";
+
+  // Program office in a separate browser session, watching the live feed.
+  const govCtx = await browser.newContext();
+  const gov = await govCtx.newPage();
+  await gov.goto("/gov");
+  await expect(gov.getByText(banner)).toBeVisible();
+  await fill(gov, "gov-officer", "Sam");
+  await fill(gov, "gov-passcode", "1357");
+  await gov.getByTestId("gov-signin").click();
+  await expect(gov.getByTestId("gov-invariant")).toContainText("Ledger balances");
+  await expect(gov.locator(".lp-live")).toHaveText("Live");
+
+  // Cashier
+  await page.goto("/");
+  await expect(page.getByText(banner)).toBeVisible();
+  await fill(page, "merchant-cashier", "Alex");
+  await fill(page, "merchant-passcode", "2468");
+  await page.getByTestId("merchant-signin").click();
+  await fill(page, "merchant-code", "DEMO-0200");
+  await page.getByTestId("merchant-check").click();
+  await expect(page.getByText("Verified evacuee (simulated)")).toBeVisible();
+  await expect(page.getByTestId("merchant-available")).toHaveText("$200.00");
+
+  await page.getByTestId("merchant-enter-total").click();
+  await typeDigits(page, "4318");
+  await expect(page.getByTestId("merchant-total")).toHaveText("$43.18");
+  await page.getByTestId("merchant-continue").click();
+  await typeDigits(page, "1234");
+  await page.getByTestId("merchant-confirm").click();
+  await expect(page.getByTestId("merchant-remaining")).toHaveText("$156.82");
+  await expect(page.getByTestId("merchant-receipt")).toHaveText(/^LP-/);
+  await expect(page.getByTestId("merchant-void")).toBeVisible();
+
+  // The sale appears on the government feed without a reload.
+  const firstItem = gov.getByTestId("gov-feed-item").first();
+  await expect(firstItem).toContainText("Sale");
+  await expect(firstItem).toContainText("$43.18");
+  await expect(gov.getByTestId("gov-feed")).not.toContainText("Marguerite");
+
+  // Second charge of $190 is declined with what the cashier can say.
+  await page.getByTestId("merchant-next").click();
+  await fill(page, "merchant-code", "DEMO-0200");
+  await page.getByTestId("merchant-check").click();
+  await expect(page.getByTestId("merchant-available")).toHaveText("$156.82");
+  await page.getByTestId("merchant-enter-total").click();
+  await typeDigits(page, "19000");
+  await page.getByTestId("merchant-continue").click();
+  await typeDigits(page, "1234");
+  await page.getByTestId("merchant-confirm").click();
+  // The callout's test id div holds the rendered heading (slotted body text sits outside it).
+  await expect(page.getByTestId("decline-message")).toContainText("Up to $156.82 is available.");
+  await expect(gov.getByTestId("gov-feed-item").first()).toContainText("Declined");
+
+  // Program office adds $50 to the same pass; the cashier's open pass updates without a reload.
+  await page.getByTestId("merchant-next").click();
+  await fill(page, "merchant-code", "DEMO-0200");
+  await page.getByTestId("merchant-check").click();
+  await expect(page.getByTestId("merchant-available")).toHaveText("$156.82");
+
+  await gov.goto("/gov/funds");
+  await fill(gov, "gov-lookup-code", "DEMO-0200");
+  await gov.getByTestId("gov-lookup-submit").click();
+  await expect(gov.getByTestId("gov-balance-groceries")).toHaveText("$156.82");
+  await fill(gov, "gov-fund-amount", "50");
+  await gov.getByTestId("gov-fund-submit").click();
+  await expect(gov.getByTestId("gov-fund-result")).toContainText("Now available: $206.82");
+  await expect(gov.getByTestId("gov-balance-groceries")).toHaveText("$206.82");
+  await expect(page.getByTestId("merchant-available")).toHaveText("$206.82", { timeout: 8000 });
+
+  await gov.goto("/gov");
+  await expect(gov.getByTestId("gov-invariant")).toContainText("Ledger balances");
+  await govCtx.close();
+});

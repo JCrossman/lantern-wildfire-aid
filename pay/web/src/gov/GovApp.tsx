@@ -343,7 +343,7 @@ function Funds({ version }: { version: number }) {
             <GoabFormItem label="Reason" requirement="optional" helpText="Recorded in the audit log. Do not include health or personal details.">
               <GoabInput name="reason" value={reason} onChange={(d) => setReason(d.value)} width="100%" testId="gov-fund-reason" maxLength={140} />
             </GoabFormItem>
-            {result && <GoabCallout type={result.kind} heading={result.kind === "success" ? "Funds added (simulated)" : "Not added"} ariaLive="assertive" testId="gov-fund-result">{result.text}</GoabCallout>}
+            {result && <GoabCallout type={result.kind} heading={result.kind === "success" ? "Funds added (simulated)" : "Not added"} ariaLive="assertive" testId="gov-fund-result-callout"><p data-testid="gov-fund-result">{result.text}</p></GoabCallout>}
             <div className="lp-row">
               {dup ? (
                 <GoabButton type="primary" disabled={busy} onClick={() => fund(true)} testId="gov-fund-confirm-duplicate">Yes, add it again</GoabButton>

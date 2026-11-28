@@ -34,8 +34,13 @@ app.use("/api/wallet", createWalletRouter({
 
 `refreshPass(householdId)` (and `router.refreshPass`) never throws. Call it after Pay captures a charge **and** after funds are
 added, so the pass shows the new balance. Balances always come from `getPassView` (Pay's ledger through Pass); this module has
-no ledger of its own. Apple is sent a push that asks the iPhone to refresh the pass, and delivery is up to Apple and the device,
-so do not promise it is instant. Google is updated through the Wallet Objects API. The web link on the pass is always current.
+no ledger of its own. Apple is sent a push (`apns-priority: 10`, Apple's "deliver immediately"; priority 5 lets Apple group, delay or
+drop it) that asks the iPhone to refresh the pass. Delivery is still up to Apple and the device, so do not promise it is instant.
+Google is updated through the Wallet Objects API. The web link on the pass is always current.
+
+Each refresh logs one line of counts and fixed codes, e.g. `Lantern Wallet refresh: {"devices":2,"apns":{"sent":2},"google":"skipped"}`,
+and each Wallet call logs `Lantern Wallet PassKit: <method> <devices|passes|log> <status>`. A `GET passes 200` after a refresh means a
+device fetched the new pass. No id, serial, token or body is ever logged.
 
 If `getPassView` **throws** (the live ledger is not available), the download routes and Apple's pass fetch answer `503 balance_unavailable`
 with `Retry-After: 30`. Wallet keeps the pass it already has, and nothing is built from stale funds. Returning `null` means no such pass (404).
@@ -88,12 +93,16 @@ Deployment needs: the three Apple secrets as container secrets (Key Vault refere
   deployed logs contain no key, certificate, token or `LP1.` code.
 - **Funded holder pass, read-only on the same revision:** the front shows the groceries balance and the back shows the pharmacy
   balance, both matching Pay's current ledger; the QR is the active `LP1.` code only; the signature and manifest are valid.
-- **Not verified:** a real iPhone has not yet added this pass, so a device install is **not confirmed**, and push-driven refresh on a
-  device is untested (Apple only requests a refresh; delivery is not instant). Google Wallet is off. Mocked or HTTP checks are not a phone install.
+- **Hosted refresh trace (20:18 UTC, read-only):** after a real grocery purchase, Pass's state shows the pass's update tag moved at
+  20:13:35 (Pay's refresh callback ran) and 2 devices are registered for that pass; from the deployed container, APNs production
+  accepted the Lantern certificate, topic and priority 10 (a fake all-zero token got `400 BadDeviceToken`; no real device was pushed).
+  The deployed revision (image `687b488`) still sends priority 5 and logs nothing, so whether those devices fetched the update is **not known**.
+- **Not verified:** push-driven refresh reaching a real device is not confirmed (Apple only requests a refresh; delivery is not
+  instant). Google Wallet is off. Mocked or HTTP checks are not a phone install.
 
 ## Security notes
 
-- Nothing is logged: failures are fixed reason codes; no code, name, token or key is ever printed.
+- Logs carry fixed reason codes and counts only (see above); no code, name, id, token or key is ever printed.
 - Signing material is read only from `WALLET_*` env, validated, and never written to disk or the repo. `.gitignore` excludes `*.pem`, `*.p12`, `*.key`, `*.pkpass` and `.env`.
 - Download routes are guarded by `deps.authorize` (fail closed); `/refresh` needs the service secret (constant-time compare); Apple web-service calls need a per-pass HMAC token.
 

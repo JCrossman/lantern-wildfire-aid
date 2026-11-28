@@ -44,7 +44,9 @@ export function apnsClient(options: { certPem: string; keyPem: string; topic: st
             ":method": "POST",
             ":path": `/3/device/${encodeURIComponent(pushToken)}`,
             "apns-topic": options.topic,
-            "apns-priority": "5",
+            // 10 = deliver now. Apple delivers 5 "based on power considerations": grouped, throttled, stored or dropped,
+            // which left balances stale in Wallet. Apple defines no apns-push-type for Wallet passes, so none is sent.
+            "apns-priority": "10",
             "content-type": "application/json",
           });
         } catch {

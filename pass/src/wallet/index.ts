@@ -115,6 +115,14 @@ export function createWalletRouter(deps: WalletDeps): WalletRouter {
   const apple = Router();
   const ours = (req: Request): boolean => service.availability().apple && req.params.passTypeId === service.passTypeId;
 
+  // One line per Wallet call, e.g. "GET passes 200", so an operator can see whether a device fetched an update.
+  // Method, route kind and status only: never a device id, serial, token or body.
+  apple.use((req, res, next) => {
+    const kind = /^\/v1\/(devices|passes|log)(\/|$)/.exec(req.path)?.[1] ?? "other";
+    res.on("finish", () => console.info("Lantern Wallet PassKit:", req.method, kind, res.statusCode));
+    next();
+  });
+
   apple.post("/v1/devices/:deviceId/registrations/:passTypeId/:serial", (req, res) => {
     const { deviceId = "", serial = "" } = req.params;
     if (!ours(req) || !idPattern.test(serial) || !devicePattern.test(deviceId)) return void res.status(404).end();

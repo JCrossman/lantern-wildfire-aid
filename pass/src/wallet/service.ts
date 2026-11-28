@@ -93,6 +93,7 @@ export class WalletService {
   /** After a charge: tell both wallets the pass changed. Best effort, never throws, reports counts and codes only. */
   async refresh(householdId: string): Promise<RefreshResult> {
     const result: RefreshResult = { apple: { devices: 0, pushed: 0 }, google: "skipped" };
+    const outcomes: Record<string, number> = {};
     try {
       if (this.config.apple) {
         this.registrations.touch(householdId, this.now().getTime(), this.started);
@@ -102,6 +103,7 @@ export class WalletService {
         if (apns) {
           for (const device of devices) {
             const outcome = await apns.push(device.pushToken).catch(() => "retry" as const);
+            outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
             if (outcome === "sent") result.apple.pushed++;
             else if (outcome === "unregistered") this.registrations.unregister(householdId, device.deviceId);
           }
@@ -118,6 +120,8 @@ export class WalletService {
     } catch {
       result.google = "error";
     }
+    // Counts and fixed codes only, so an operator can see a refresh ran and what APNs said; never an id or token.
+    console.info("Lantern Wallet refresh:", JSON.stringify({ devices: result.apple.devices, apns: outcomes, google: result.google }));
     return result;
   }
 

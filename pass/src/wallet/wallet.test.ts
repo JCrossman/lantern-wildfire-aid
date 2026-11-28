@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import http2 from "node:http2";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import express from "express";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { apnsClient } from "./apns.js";
 import { applePassJson, buildApplePass } from "./apple.js";
 import { walletConfig } from "./config.js";
 import { GoogleWallet } from "./google-api.js";
@@ -53,7 +56,7 @@ beforeEach(() => {
   for (const method of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, method).mockImplementation((...args) => void logs.push(args));
 });
 afterEach(() => {
-  // No wallet code path may print anything, let alone a code, a name or a key.
+  // Wallet code prints only fixed codes and counts: never a code, a name or a key.
   expect(JSON.stringify(logs)).not.toMatch(/LP1\.|Amira|ABCD-2345|PRIVATE KEY|CERTIFICATE/);
   vi.restoreAllMocks();
 });
@@ -299,6 +302,14 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     expect((await request(app).get(`/api/wallet/apple/v1/passes/${pass.passTypeIdentifier}/hh_known`).set(auth(pass.authenticationToken)).set("If-Modified-Since", lastModified)).status).toBe(304);
     expect((await request(app).get(`/api/wallet/apple/v1/passes/${pass.passTypeIdentifier}/hh_known`).set(auth("x".repeat(43)))).status).toBe(401);
 
+    // Operators can see that the refresh ran, what APNs said and that the device fetched the new pass, without any id.
+    const printed = logs.map((line) => line.join(" "));
+    expect(printed).toContain('Lantern Wallet refresh: {"devices":1,"apns":{"sent":1},"google":"skipped"}');
+    expect(printed).toContain("Lantern Wallet PassKit: POST devices 201");
+    expect(printed).toContain("Lantern Wallet PassKit: GET passes 200");
+    expect(printed).toContain("Lantern Wallet PassKit: GET passes 304");
+    expect(JSON.stringify(logs)).not.toMatch(new RegExp(`hh_known|dev123|${pushToken}|${pass.authenticationToken}`));
+
     expect((await request(app).delete(`${registrations}/hh_known`).set(auth(pass.authenticationToken))).status).toBe(200);
     expect((await request(app).get(registrations)).status).toBe(204);
     expect((await request(app).post("/api/wallet/apple/v1/log").send({ logs: ["anything"] })).status).toBe(200);
@@ -352,6 +363,38 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     const app = appOf(throwing);
     expect(app).toBeDefined();
     await expect(refreshPass("hh_known")).resolves.toEqual({ apple: { devices: 0, pushed: 0 }, google: "error" });
+  });
+});
+
+describe("APNs push request", () => {
+  it("asks Apple for immediate delivery (priority 10) with the Pass Type ID topic and an empty payload", async () => {
+    const seen: { headers: http2.IncomingHttpHeaders; body: string }[] = [];
+    const server = http2.createServer();
+    server.on("stream", (stream, headers) => {
+      let body = "";
+      stream.setEncoding("utf8");
+      stream.on("data", (chunk: string) => (body += chunk));
+      stream.on("end", () => {
+        seen.push({ headers, body });
+        stream.respond({ ":status": seen.length === 1 ? 200 : 410 });
+        stream.end();
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const client = apnsClient({ certPem: "", keyPem: "", topic: "pass.test.lantern", origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+    try {
+      expect(await client.push(pushToken)).toBe("sent");
+      expect(await client.push(pushToken)).toBe("unregistered");
+    } finally {
+      client.close();
+      await new Promise((done) => server.close(done));
+    }
+    expect(seen[0]!.headers[":method"]).toBe("POST");
+    expect(seen[0]!.headers[":path"]).toBe(`/3/device/${pushToken}`);
+    expect(seen[0]!.headers["apns-topic"]).toBe("pass.test.lantern");
+    expect(seen[0]!.headers["apns-priority"]).toBe("10");
+    expect(seen[0]!.headers["apns-push-type"]).toBeUndefined();
+    expect(seen[0]!.body).toBe("{}");
   });
 });
 

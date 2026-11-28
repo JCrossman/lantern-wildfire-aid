@@ -1,9 +1,12 @@
 // First provision only: a fresh deployment generates a new shared service secret.
 param environmentGroup string
 param environmentName string
+param walletEnvironmentGroup string
+param walletEnvironmentName string
 param registryName string
 param openaiName string
 param pullIdentityName string
+param inferenceIdentityName string
 param placeholderTag string
 @secure()
 param serviceSecret string = '${newGuid()}${newGuid()}'
@@ -12,15 +15,20 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: environmentName
   scope: resourceGroup(environmentGroup)
 }
+resource walletEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
+  name: walletEnvironmentName
+  scope: resourceGroup(walletEnvironmentGroup)
+}
 resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' existing = { name: registryName }
 resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = { name: openaiName }
 resource pullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = { name: pullIdentityName }
+resource inferenceIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = { name: inferenceIdentityName }
 
 var services = ['app', 'pass', 'pay']
 var domain = environment.properties.defaultDomain
 var urls = [
   { name: 'APP_URL', value: 'https://lantern-app.${domain}' }
-  { name: 'PASS_URL', value: 'https://lantern-pass.${domain}' }
+  { name: 'PASS_URL', value: 'https://lantern-pass.${walletEnvironment.properties.defaultDomain}' }
   { name: 'PAY_URL', value: 'https://lantern-pay.${domain}' }
 ]
 resource apps 'Microsoft.App/containerApps@2024-03-01' = [for (service, i) in services: {
@@ -28,17 +36,15 @@ resource apps 'Microsoft.App/containerApps@2024-03-01' = [for (service, i) in se
   location: resourceGroup().location
   identity: {
     type: 'UserAssigned'
-    userAssignedIdentities: { '${pullIdentity.id}': {} }
+    userAssignedIdentities: union({ '${pullIdentity.id}': {} }, service == 'app' ? { '${inferenceIdentity.id}': {} } : {})
   }
   properties: {
-    managedEnvironmentId: environment.id
+    managedEnvironmentId: service == 'pass' ? walletEnvironment.id : environment.id
     configuration: {
       activeRevisionsMode: 'Single'
       ingress: { external: true, targetPort: 4001 + i, allowInsecure: false, transport: 'auto' }
       registries: [{ server: registry.properties.loginServer, identity: pullIdentity.id }]
-      secrets: concat([{ name: 'service-secret', value: serviceSecret }], service == 'app' ? [
-        { name: 'openai-key', value: openai.listKeys().key1 }
-      ] : [])
+      secrets: [{ name: 'service-secret', value: serviceSecret }]
     }
     template: {
       scale: { minReplicas: service == 'app' ? 0 : 1, maxReplicas: 1 }
@@ -54,7 +60,7 @@ resource apps 'Microsoft.App/containerApps@2024-03-01' = [for (service, i) in se
         ], service == 'app' ? [
           { name: 'AZURE_OPENAI_ENDPOINT', value: openai.properties.endpoint }
           { name: 'AZURE_OPENAI_DEPLOYMENT', value: 'lantern-chat' }
-          { name: 'AZURE_OPENAI_API_KEY', secretRef: 'openai-key' }
+          { name: 'AZURE_CLIENT_ID', value: inferenceIdentity.properties.clientId }
         ] : [])
       }]
     }

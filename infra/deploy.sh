@@ -12,6 +12,10 @@ registry=$(azl acr list -g "$group" --query '[].name' -o tsv)
 [[ "$registry" =~ ^[a-z0-9]+$ ]] || { echo "Expected exactly one registry in $group in your subscription." >&2; exit 1; }
 login_server=$(azl acr show -g "$group" -n "$registry" --query loginServer -o tsv)
 app=lantern-$service
+expected_environment=${LANTERN_ENVIRONMENT:-cae-poc-factory}
+if [[ "$service" == pass ]]; then expected_environment=${LANTERN_ENVIRONMENT:-cae-homeward}; fi
+actual_environment=$(azl containerapp show -g "$group" -n "$app" --query properties.environmentId -o tsv)
+[[ "${actual_environment##*/}" == "$expected_environment" ]] || { echo "Environment mismatch for $app (expected $expected_environment)." >&2; exit 1; }
 fqdn=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
 [[ -n "$fqdn" ]] || { echo "No ingress for $app." >&2; exit 1; }
 git cat-file -e "HEAD:$service/Dockerfile" || { echo "Commit $service/Dockerfile before deploying." >&2; exit 1; }

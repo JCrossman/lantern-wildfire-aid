@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { languages } from "./model.js";
+import { held } from "./matcher.js";
 import { parseIntake, type AIConfig } from "./parser.js";
 import { loadSeed, Store } from "./store.js";
 
@@ -95,7 +96,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     // Free-text notes can contain personal data; keep only the action, never the note.
     void note;
     store.refresh();
-    res.json({ record, message: "Manual check recorded. Matching constraints still apply." });
+    res.json({ record, message: held(record) ? "Manual check recorded. Suspected fraud and instruction attacks stay held from matching; handle them directly." : "Manual check recorded. Matching constraints still apply." });
   });
   app.post("/api/matches/:id/accept", staff, (req, res) => {
     const { side } = z.object({ side: z.enum(["need", "offer"]) }).parse(req.body);

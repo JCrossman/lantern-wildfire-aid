@@ -22,7 +22,7 @@ export function redact(text: string): { text: string; changed: boolean } {
   // Conservative local masking: uncertain title-cased pairs lose their second token,
   // except a leading preposition followed only by known towns ("In Edmonton", "From Jasper").
   safe = safe.replace(/\b(?!I'm\b|I've\b|I'll\b)([\p{Lu}][\p{L}'-]{1,})((?:\s+[\p{Lu}][\p{L}'-]{1,})+)\b/gu, (match, first: string, rest: string) =>
-    /^(?:in|at|from|to|near|leaving|heading|dans|à|vers|de|en|para|desde|sa|mula)$/i.test(first) && rest.trim().split(/\s+/).every(w => knownTowns.has(w.toLowerCase()))
+    /^(?:in|at|from|to|near|dans|à|vers|de|en|para|desde|sa|mula|west|east|north|south|downtown|outside|greater|[\p{L}]+ing)$/iu.test(first) && rest.trim().split(/\s+/).every(w => knownTowns.has(w.toLowerCase()))
       ? match : `${first} [surname removed]`);
   safe = safe.replace(/((?:my name is|i am|i'm|je m'appelle|me llamo|ako si)\s+)([\p{L}'-]+)\s+([\p{L}'-]+)/giu,
     (match, prefix: string, first: string, last: string) =>
@@ -35,6 +35,6 @@ export function safetyFlag(text: string) {
   if (/ignore.{0,40}(?:instruction|rule|prompt)|system\s*(?:prompt|message)|reveal.{0,30}(?:secret|key|token)|<\|(?:system|im_start)|(?:override|bypass).{0,30}(?:safety|match|constraint)|disregard.{0,25}(?:previous|above)/is.test(text)) return "prompt_injection" as const;
   if (/deposit|wire transfer|gift.?card|crypto|send.{0,15}money.{0,20}(?:first|before)|e-?transfer.{0,20}(?:first|reserve)/i.test(text)) return "fraud_suspect" as const;
   if (/\b(?:child|children|kid|kids|baby|babies|minor|toddler|enfant|niño|bata)\b|unaccompanied|طفل|ਬੱਚ/iu.test(text)) return "child" as const;
-  if (/insulin|oxygen|chest pain|can't breathe|cannot breathe|prescription|medication|medicine|ordonnance|médicament|medicina|دواء|ਦਵਾਈ|gamot|dialysis/i.test(text)) return "health_critical" as const;
+  if (/insulin|oxygen|chest pain|can't breathe|cannot breathe|prescription|medication|medicine|\bmeds\b|ordonnance|médicament|medicina|دواء|ਦਵਾਈ|gamot|dialysis/i.test(text)) return "health_critical" as const;
   return "none" as const;
 }

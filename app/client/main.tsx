@@ -223,7 +223,7 @@ function Board() {
   const shown = records.filter(r => (filter === "all" || r.direction === filter || (filter === "review" && r.needs_human_review && !r.human_reviewed)) && (!accessOnly || r.accessibility.length > 0));
   const matches = data?.matches.filter(m => m.status !== "declined" && (filter === "all" || shown.some(r => r.id === m.need_id || r.id === m.offer_id)) && (!accessOnly || records.some(r => r.id === m.need_id && r.accessibility.length))) ?? [];
   const reviewRecords = shown.filter(r => r.needs_human_review && !r.human_reviewed);
-  const unmatched = shown.filter(r => r.direction === "need" && !(r.needs_human_review && !r.human_reviewed) && !data?.matches.some(m => m.need_id === r.id && m.status !== "declined"));
+  const unmatched = shown.filter(r => r.direction === "need" && r.safety_flag !== "fraud_suspect" && r.safety_flag !== "prompt_injection" && !(r.needs_human_review && !r.human_reviewed) && !data?.matches.some(m => m.need_id === r.id && m.status !== "declined"));
   return <GoabWorkspaceLayout
     sideMenu={compact ? undefined : <nav className="board-nav" aria-label="Workspace"><strong>Coordination</strong><a href="#main">Next actions</a><a href="#records">All records</a><a href="/">Citizen intake</a><p>Demo coordinator<br /><span>Simulated role</span></p></nav>}
     pageHeader={<div className="board-heading"><div><h1>Next actions</h1><p>Help people move forward, one step at a time.</p></div><GoabButton type="secondary" disabled={busy} onClick={() => action("/api/ingest/seed", {}, "Scenario reloaded. Consent starts fresh.")}>{busy ? "Loading..." : "Reload fictional scenario"}</GoabButton></div>}

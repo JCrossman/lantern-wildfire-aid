@@ -119,6 +119,23 @@ describe("deterministic matching hard constraints", () => {
     const o = record("o", "I can offer accessible transport from Hinton to Edmonton for 4 people, wheelchair ramp.");
     expect(matchRecords([n, o])).toEqual([]);
   });
+  it("lets a prescription drop-off reach a walker user with a pet, but not an in-person service without step-free access", () => {
+    const resident = record("r", "I need my blood pressure medication refilled in Edmonton today. I use a walker and have 1 dog.", { human_reviewed: true });
+    const dropOff = record("d", "I can do prescription pickups and drop-offs in Edmonton today for up to 5 people.", { human_reviewed: true });
+    const counter = record("c", "I can fill prescriptions at my pharmacy counter in Edmonton today for up to 5 people.", { human_reviewed: true });
+    expect(dropOff.accessibility).toContain("no_visit_needed");
+    expect(counter.accessibility).not.toContain("no_visit_needed");
+    expect(eligible(resident, dropOff, "chronic_care_medication")).toContain("They come to you");
+    expect(eligible(resident, counter, "chronic_care_medication")).toBeNull();
+    // Coming to the person never waives step-free access for a bed.
+    expect(eligible(need(), { ...offer(), accessibility: ["no_visit_needed"] }, "accommodation")).toBeNull();
+  });
+  it("keeps suspected fraud and instruction attacks held even after a manual check", () => {
+    for (const flag of ["fraud_suspect", "prompt_injection"] as const) {
+      expect(matchRecords([need(), { ...offer(), safety_flag: flag, needs_human_review: true, human_reviewed: true }])).toEqual([]);
+      expect(matchRecords([{ ...need(), safety_flag: flag, needs_human_review: true, human_reviewed: true }, offer()])).toEqual([]);
+    }
+  });
 });
 
 describe("cross-channel dedupe", () => {
@@ -130,12 +147,22 @@ describe("cross-channel dedupe", () => {
     await store.intake({ text: "I need a ground-floor room in Edmonton for 2 people and 1 dog tonight.", channel: "social" }, true);
     expect(store.board().counters).toMatchObject({ posts_received: 3, unique_records: 2, duplicates_collapsed: 1, suggested_matches: 1, confirmed_matches: 0, channels: 3 });
   });
-  it("keeps distinct households and changed capacity separate", async () => {
+  it("keeps distinct households separate and merges a household follow-up without loosening it", async () => {
     const store = new Store();
     const text = "I need a room in Edmonton tonight for 2 people.";
     await store.intake({ text, household_id: "one" }, true);
     await store.intake({ text, household_id: "two" }, true);
-    await store.intake({ text: text.replace("2 people", "3 people"), household_id: "one" }, true);
-    expect(store.records).toHaveLength(3);
+    await store.intake({ text: "Still need a room in Edmonton, now 3 people. My dad uses a walker.", household_id: "one" }, true);
+    expect(store.records).toHaveLength(2);
+    expect(store.records[0]).toMatchObject({ quantity: { people: 3, pets: 0 }, accessibility: ["walker"], source_ids: expect.arrayContaining([expect.any(String)]) });
+    expect(store.records[0].source_ids).toHaveLength(2);
+  });
+  it("collapses reposts whose prefix names the source group", async () => {
+    const store = new Store();
+    const text = "Leaving Jasper now with my dog. Does anyone around Edson have space for 1 adult and 1 big dog tonight?";
+    await store.intake({ text, first_name: "Wren" }, true);
+    await store.intake({ text: `Cross-posting from reddit: ${text}`, first_name: "Wren" }, true);
+    expect(store.records).toHaveLength(1);
+    expect(store.records[0]).toMatchObject({ direction: "need", region_from: "jasper", region_to: "edson", quantity: { people: 1, pets: 1 } });
   });
 });

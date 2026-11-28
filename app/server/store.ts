@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { z } from "zod";
 import { isDuplicate } from "./dedupe.js";
-import { matchRecords } from "./matcher.js";
+import { held, matchRecords } from "./matcher.js";
 import { languages, type AidRecord, type HouseholdSummary, type Match, type SeedPost } from "./model.js";
 import { parseIntake, type AIConfig } from "./parser.js";
 import { redact } from "./privacy.js";
@@ -42,6 +42,18 @@ export class Store {
     if (duplicate) {
       duplicate.source_ids.push(...record.source_ids);
       duplicate.channels = [...new Set([...duplicate.channels, record.channel])];
+      // A follow-up can only add needs and constraints, or raise a safety flag; it never loosens anything.
+      if (duplicate.direction === "need") {
+        duplicate.aid_types = [...new Set([...duplicate.aid_types, ...record.aid_types])];
+        duplicate.accessibility = [...new Set([...duplicate.accessibility, ...record.accessibility])];
+        duplicate.quantity = { people: Math.max(duplicate.quantity.people, record.quantity.people), pets: Math.max(duplicate.quantity.pets, record.quantity.pets) };
+        duplicate.region_from ??= record.region_from;
+        duplicate.region_to ??= record.region_to;
+      }
+      if (duplicate.safety_flag === "none" && record.safety_flag !== "none") { duplicate.safety_flag = record.safety_flag; duplicate.human_reviewed = false; }
+      duplicate.needs_human_review ||= record.needs_human_review;
+      if (record.needs_human_review && !duplicate.human_reviewed) duplicate.human_reviewed = false;
+      this.refresh();
       return duplicate;
     }
     this.records.push(record);
@@ -57,7 +69,7 @@ export class Store {
     const records = this.records.filter(r => r.confirmed);
     const active = this.matches.filter(m => m.status !== "declined");
     const review = records.filter(r => r.needs_human_review && !r.human_reviewed);
-    const unmatched = records.filter(r => r.direction === "need" && !active.some(m => m.need_id === r.id));
+    const unmatched = records.filter(r => r.direction === "need" && !held(r) && !active.some(m => m.need_id === r.id));
     return {
       records, matches: this.matches,
       next_actions: [
@@ -71,7 +83,7 @@ export class Store {
         duplicates_collapsed: records.reduce((sum, r) => sum + r.source_ids.length - 1, 0),
         suggested_matches: active.filter(m => m.status !== "confirmed").length,
         confirmed_matches: active.filter(m => m.status === "confirmed").length,
-        unmatched_needs: unmatched.length, needs_human_review: review.length,
+        unmatched_needs: unmatched.length, needs_human_review: review.length, held_from_matching: records.filter(held).length,
         channels: new Set(records.flatMap(r => r.channels)).size,
       },
       ai_mode: records.some(r => r.parser_mode === "rules") || !this.ai.endpoint ? "rules" : "azure",

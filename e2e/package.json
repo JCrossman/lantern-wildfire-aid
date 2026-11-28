@@ -1,0 +1,15 @@
+{
+  "name": "lantern-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "smoke": "playwright test smoke.spec.mjs",
+    "journey": "playwright test journey.spec.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.10.2",
+    "@playwright/test": "1.58.2"
+  }
+}

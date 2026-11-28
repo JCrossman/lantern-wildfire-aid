@@ -1,0 +1,37 @@
+import { test, expect } from '@playwright/test';
+import { assertService, checkError, checkPage, desktop, phone, url } from './helpers.mjs';
+
+for (const [service, path, device] of [
+  ['app', '/', phone], ['app', '/board', desktop], ['pass', '/signin', phone],
+  ['pass', '/desk', desktop], ['pass', '/scan', phone], ['pass', '/p/DEMO-0000', phone],
+  ['pay', '/', phone], ['pay', '/gov', desktop],
+]) {
+  test(`${service} ${path}: page, prototype label and WCAG checks`, async ({ browser, request }, testInfo) => {
+    await assertService(request, service);
+    const ctx = await browser.newContext(device);
+    try {
+      const page = await ctx.newPage();
+      const uncaught = [];
+      page.on('pageerror', err => uncaught.push(err.name));
+      const response = await page.goto(`${url[service]}${path}`, { waitUntil: 'domcontentloaded' });
+      expect(response.status()).toBe(200);
+      await checkPage(page, `${service}-${path.replaceAll('/', '_')}`, testInfo);
+      expect(uncaught).toEqual([]);
+    } finally { await ctx.close(); }
+  });
+}
+
+for (const service of ['app', 'pass', 'pay']) {
+  test(`${service}: unauthenticated or invalid requests have no stack trace`, async ({ request }) => {
+    await assertService(request, service);
+    const base = url[service];
+    await checkError(await request.get(`${base}/api/no-such-lantern-resource`), [404]);
+    if (service === 'pay') {
+      await checkError(await request.get(`${base}/api/ledger/households/demo/allowances`), [401, 403]);
+      await checkError(await request.get(`${base}/api/gov/summary`), [401, 403]);
+    } else if (service === 'pass') {
+      await checkError(await request.post(`${base}/api/internal/resolve`, { data: {} }), [401, 403]);
+      await checkError(await request.get(`${base}/api/pass/demo`), [401, 403]);
+    }
+  });
+}

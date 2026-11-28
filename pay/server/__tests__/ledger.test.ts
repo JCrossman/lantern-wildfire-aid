@@ -275,3 +275,60 @@ describe("government actions and invariant", () => {
     expect(l.redemptions.filter((r) => r.status === "captured").length).toBeGreaterThanOrEqual(30);
   });
 });
+
+describe("government top-up (simulated funds)", () => {
+  const fundReq = (over: Record<string, unknown> = {}) => ({ household_id: "hh_m", category: "groceries" as const, amount_cents: 5000, idempotency_key: key(), officer: "Alex", ...over });
+
+  it("adds to issued and remaining, keeps the invariant, updates the open scan and notifies the pass", async () => {
+    const before = ledger.totals().issued_cents;
+    const s = await scanOk(cashier1);
+    await ledger.charge(cashier1, { redemption_context_id: s.redemption_context_id, total_cents: 4318, idempotency_key: key(), pin: "1234" });
+    clock += 1000;
+    const r = ledger.fund(fundReq());
+    expect(r.allowance).toMatchObject({ allowance_id: "al_m", amount_cents: 25000, remaining_cents: 20682 });
+    expect(ledger.totals().issued_cents).toBe(before + 5000);
+    expect(ledger.contextView(cashier1, s.redemption_context_id).available_cents).toBe(20682);
+    expect(svc.walletRefreshes).toContain("hh_m");
+    expect(svc.activityLog.at(-1)?.what).toMatch(/added \$50\.00 to your groceries allowance \(simulated\)/);
+    expect(ledger.feed(1)[0]).toMatchObject({ kind: "funding", status: "funded", amount_cents: 5000 });
+    expect(ledger.journal.at(-1)).toMatchObject({ type: "allowance_funded" });
+    assertInvariant();
+  });
+
+  it("is idempotent per key and refuses a reused key with a different body", () => {
+    const k1 = key();
+    const a = ledger.fund(fundReq({ idempotency_key: k1 }));
+    const b = ledger.fund(fundReq({ idempotency_key: k1 }));
+    expect(b.replayed).toBe(true);
+    expect(b.funding.funding_id).toBe(a.funding.funding_id);
+    expect(ledger.allowances.get("al_m")!.remaining_cents).toBe(25000);
+    expect(() => ledger.fund(fundReq({ idempotency_key: k1, amount_cents: 9000 }))).toThrow(/different top-up/);
+    assertInvariant();
+  });
+
+  it("blocks an accidental double submit with a new key unless confirmed", () => {
+    ledger.fund(fundReq());
+    expect(() => ledger.fund(fundReq())).toThrow(/less than a minute ago/);
+    ledger.fund(fundReq({ confirm_duplicate: true }));
+    expect(ledger.allowances.get("al_m")!.remaining_cents).toBe(30000);
+    assertInvariant();
+  });
+
+  it("rejects invalid amounts and categories", () => {
+    for (const amount_cents of [0, -100, 99, 10.5, 100_001, Number.NaN]) {
+      expect(() => ledger.fund(fundReq({ amount_cents }))).toThrow(/amount/i);
+    }
+    expect(() => ledger.fund(fundReq({ category: "casino" }))).toThrow(/category|groceries/i);
+    expect(ledger.fundings).toHaveLength(0);
+  });
+
+  it("creates a new allowance when the pass has none in that category, or the old one is revoked", () => {
+    const r = ledger.fund(fundReq({ category: "pharmacy", amount_cents: 7500 }));
+    expect(r.funding.created_allowance).toBe(true);
+    expect(r.allowance).toMatchObject({ category: "pharmacy", amount_cents: 7500, remaining_cents: 7500, status: "active" });
+    ledger.revokeAllowance("al_t");
+    const t = ledger.fund(fundReq({ household_id: "hh_t", amount_cents: 2000 }));
+    expect(t.allowance.allowance_id).not.toBe("al_t");
+    assertInvariant();
+  });
+});

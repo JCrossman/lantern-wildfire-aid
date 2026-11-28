@@ -143,10 +143,10 @@ export class HttpPassClient implements PassClient {
     );
   }
 
-  async activity(household_id: string, actor: string, what: string) {
+  async activity(household_id: string, actor: string, what: string, role = "merchant") {
     await this.withFallback(
       async () => {
-        await this.call("POST", "/api/internal/activity", { household_id, role: "merchant", actor, what });
+        await this.call("POST", "/api/internal/activity", { household_id, role, actor, what });
       },
       () => {
         this.mock.activityLog.push({ household_id, actor, what, at: new Date().toISOString() });
@@ -183,7 +183,7 @@ export class MockPassClient implements PassClient {
     await this.wait();
     return this.svc.verifyPin(household_id, pin);
   }
-  async activity(household_id: string, actor: string, what: string) {
+  async activity(household_id: string, actor: string, what: string, role = "merchant") {
     this.svc.activityLog.push({ household_id, actor, what, at: new Date().toISOString() });
   }
   async walletRefresh(household_id: string) {

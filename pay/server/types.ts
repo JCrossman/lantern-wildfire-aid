@@ -96,7 +96,7 @@ export interface PinResult {
 export interface PassClient {
   resolve(code: string): Promise<ResolveResult | null>;
   verifyPin(household_id: string, pin: string): Promise<PinResult>;
-  activity(household_id: string, actor: string, what: string): Promise<void>;
+  activity(household_id: string, actor: string, what: string, role?: string): Promise<void>;
   walletRefresh(household_id: string): Promise<void>;
   mode(): string;
 }

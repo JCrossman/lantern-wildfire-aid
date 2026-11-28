@@ -51,7 +51,7 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 - A $190 charge is declined, nothing is debited, and "up to $156.82 available" is shown.
 - A +$100 top-up gives $256.82 for groceries, plus $50 for pharmacy.
 - The pass and government views update within about 3 seconds.
-- Tonight's pass is a web pass. Apple and Google Wallet versions wait on signing access, so we do not claim a phone install.
+- Tonight's pass is a web pass. The live service offers a signed Apple Wallet pass download, but no phone install is confirmed, so we do not claim one. Google Wallet is off, and phone balances update on the next sync, not instantly.
 - The reference test set is 41 posts → 23 unique records → 14 need-to-offer matches under our reference rules. The live board shows whatever the engine actually finds.
 
 ## Honesty rules we kept

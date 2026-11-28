@@ -86,7 +86,7 @@ These come from our own demo, not from any program.
   - A +$100 top-up gave $256.82 for groceries, plus $50 for pharmacy.
   - The pass and government web views updated within about 3 seconds (the pass page polls every 3 s).
 - **Matching reference:** our 41 labelled posts collapse to 23 unique records, and our reference rules find 14 need-to-offer matches. A scam post and a prompt-injection post are held, and one need has no match. 14 is a reference count for evaluation, not a target; the live matcher reports what it measures.
-- **Wallet:** tonight is a web pass. Apple and Google Wallet passes are designed, but native install waits on signing access. We do not claim phone install or instant push.
+- **Wallet:** tonight is a web pass. the live service offers a signed Apple Wallet pass download (checked over HTTP), but no phone install is confirmed. Google Wallet is off. We do not claim a phone install or instant push.
 
 ## 6. Platform facts (from `infra/README.md`)
 

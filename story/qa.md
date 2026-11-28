@@ -101,7 +101,7 @@ See [evidence.md](evidence.md):
 No. It is a hackathon prototype with simulated data. Northfield Market, Riverbend Pharmacy and Prairie Fuel are fictional.
 
 **25. Does the pass really go into Apple or Google Wallet?**
-Not tonight. The Wallet module is built, and its signing is tested with throwaway test certificates only. A native install needs real signing credentials, so tonight's demo uses the web pass with the same QR. Its balance updates within about 3 seconds on the hosted demo.
+Not confirmed yet. The live service now offers a signed Apple Wallet pass for the signed-in holder, and its signature and contents check out over HTTP, but no phone has added it yet. Google Wallet is off. On a phone, a new balance would arrive on the next sync, not instantly. So tonight's demo uses the web pass with the same QR. Its balance updates within about 3 seconds on the hosted demo.
 
 **26. How does this get to real use?**
 1. A program owner (Province or partner) decides funding, eligibility and categories.

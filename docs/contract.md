@@ -77,6 +77,14 @@ Service-to-service (header `x-lantern-service-secret`)
 * `GET /api/internal/households/:id/summary` (also served to `lantern-app`) → role-agnostic minimum `{household_id, first_name, size, pets, accessibility, lodging:{status, host_first_name?}}`.
 * `POST /api/internal/activity {household_id, role, actor, what}` append to the holder's activity log (Pay posts here after each capture/void).
 
+### Pass browser sessions and live-balance metadata (additive)
+* `GET /api/auth/identities` → `{identities:[{identity_id,display_name,household_id}],simulated:true}`; `POST /api/auth/demo {identity_id}` creates the HTTP-only simulated resident session and returns `{household_id,redirect,simulated:true}`.
+* `POST /api/desk/login {role}` creates the simulated staff session. `/api/desk/verify` and `/api/desk/claim` reject a body `role` different from that session's role.
+* `GET /api/pass/:householdId` requires the household session (or service secret) and returns `{household,pass,qr_svg,ledger,lodging,read_only,simulated:true}`. `ledger` includes the existing `{allowances,recent}` plus `source:"live"|"stale"|"demo_fallback"` and `refreshed_at:string|null`. Stale means a last-known live snapshot, not a current balance; initial demo fallback amounts are explicitly illustrative. The resident page polls every three seconds while visible and on returning to the tab.
+* `POST /api/printed/unlock {code,pin}` shares the household's PIN lockout and creates a read-only session. No public route returns household details before PIN verification.
+* `POST /api/pass` requires household ownership or the reception role. A no-account guest can instead send `{tier:"guest",first_name,pin}` to create a new opaque household with food/information only. Only reception or an authenticated internal service may issue `desk_verified`.
+* `GET /api/auth/session`, `POST /api/auth/logout`, `GET /api/wallet/availability` support browser session and independent native-platform state. Native downloads use household authorization; Apple device-update endpoints retain their own pass-token authentication.
+
 ## API: `lantern-app` (Session A)
 * `POST /api/intake {text, lang?, channel}` → parsed record (see "Parsed record") + `{understood_card, confidence, needs_human_review, safety_flag}`.
 * `POST /api/ingest/seed` load the scenario posts; `GET /api/board` ranked next actions and counters; `POST /api/matches/:id/accept {side}`; `GET /api/households/:id/summary` (same shape as above, A is the source for `lodging`).

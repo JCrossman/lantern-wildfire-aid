@@ -25,7 +25,7 @@ An unshipped service intentionally responds **503** to page requests and marks `
 | pay | `MERCHANT_PASSCODE` | `merchant-passcode` | cashier sign-in |
 | pay | `GOV_PASSCODE` | `gov-passcode` | `/gov` |
 
-There are no default values. With `NODE_ENV=production` a service refuses to start if its passcode is missing or shorter than 12 characters. Local runs without one generate a random passcode and print it.
+There are no default values. With `NODE_ENV=production` a service refuses to start if its passcode is missing or shorter than 12 characters; longer than 128 is refused everywhere. Local runs without one generate a random passcode and print it.
 
 Keep the values in a private file outside the repository, one `NAME=value` per line (other lines are ignored), `chmod 600`. `deploy.sh` and `pass-lossless.sh stage` read each value from the environment, else from `LANTERN_SECRETS_FILE`, store it as a Container Apps secret and reference it from the new revision. If neither supplies a value, the secret already on the app is kept; if there is none, the script stops before building or staging.
 

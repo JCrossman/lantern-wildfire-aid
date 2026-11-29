@@ -95,6 +95,8 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   app.post("/api/intake", intakeLimit, async (req, res) => {
     const input = intakeSchema.parse(req.body);
     const record = await store.intake(input, false, false, takeAiCall);
+    // Another intake finishing at the record limit, or a reset, may have dropped this draft already.
+    if (!store.records.includes(record)) { res.status(503).json({ error: "The demo is very busy and your message was not saved. Please send it again." }); return; }
     const token = randomBytes(24).toString("hex");
     store.access.set(record.id, token);
     res.status(201).json({

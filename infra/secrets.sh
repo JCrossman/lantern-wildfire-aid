@@ -28,7 +28,7 @@ lantern_ensure_passcodes() {
     value=${value%"${value##*[![:space:]]}"}
     case "$value" in *[\"\'[:space:]]*) echo "$name must not contain quotes or spaces." >&2; return 1 ;; esac
     if [[ -n "$value" ]]; then
-      [[ ${#value} -ge 12 ]] || { echo "$name must be at least 12 characters." >&2; return 1; }
+      [[ ${#value} -ge 12 && ${#value} -le 128 ]] || { echo "$name must be 12 to 128 characters." >&2; return 1; }
       export "$name=$value"
       supplied+=("$name")
     elif ! grep -qx "$(lantern_secret_name "$name")" <<<"$stored"; then

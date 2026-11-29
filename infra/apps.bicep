@@ -13,15 +13,19 @@ param serviceSecret string = '${newGuid()}${newGuid()}'
 // Sign-in passcodes have no defaults: supply them at deployment time and never commit them.
 @secure()
 @minLength(12)
+@maxLength(128)
 param coordinatorPasscode string
 @secure()
 @minLength(12)
+@maxLength(128)
 param deskPasscode string
 @secure()
 @minLength(12)
+@maxLength(128)
 param merchantPasscode string
 @secure()
 @minLength(12)
+@maxLength(128)
 param govPasscode string
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {

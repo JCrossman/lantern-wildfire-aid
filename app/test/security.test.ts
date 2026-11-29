@@ -98,6 +98,18 @@ describe("intake limits", () => {
     expect((await correction).status).toBe(200);
     await request(app).post(`/api/intake/${first.id}/confirm`).set("x-lantern-intake-token", first.intake_token).expect(200);
   });
+  it("asks for a resend when a new draft is dropped before its reply", async () => {
+    const store = new Store();
+    const intake = store.intake.bind(store);
+    store.intake = async (...args) => {
+      const record = await intake(...args);
+      store.records.splice(store.records.indexOf(record), 1);
+      return record;
+    };
+    const lost = await request(createApp(store)).post("/api/intake").send(message).expect(503);
+    expect(lost.body.intake_token).toBeUndefined();
+    expect(store.access.size).toBe(0);
+  });
   it("drops the oldest unconfirmed draft at the record limit and never a confirmed record", async () => {
     const store = new Store();
     store.recordLimit = 2;
@@ -122,6 +134,8 @@ describe("passcode configuration", () => {
       expect(() => passcodeFromEnv("X", { NODE_ENV: "production", X: value })).toThrow(/X must be set/);
     }
     expect(passcodeFromEnv("X", { NODE_ENV: "production", X: "long-enough-value" })).toBe("long-enough-value");
+    expect(passcodeFromEnv("X", { X: "a".repeat(128) })).toHaveLength(128);
+    expect(() => passcodeFromEnv("X", { X: "a".repeat(129) })).toThrow(/at most 128/);
   });
   it("generates a different passcode for each local run", () => {
     const lines: string[] = [];

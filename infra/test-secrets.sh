@@ -25,6 +25,7 @@ run 0 apply 'MERCHANT_PASSCODE=cashier-value-1' $'  export GOV_PASSCODE=officer-
 [[ $(cat "$work/applied") == "MERCHANT=cashier-value-1 GOV=officer-value-1" ]] || fail "values not read as written"
 run 1 check 'MERCHANT_PASSCODE="cashier-value-1"' 'GOV_PASSCODE=officer-value-1'
 run 1 check 'MERCHANT_PASSCODE=short      ' 'GOV_PASSCODE=officer-value-1'
+run 1 check "MERCHANT_PASSCODE=$(printf 'a%.0s' {1..129})" 'GOV_PASSCODE=officer-value-1'
 on_app="merchant-passcode gov-passcode"
 run 0 apply '# nothing here'
 [[ ! -e "$work/applied" ]] || fail "stored secrets must be left alone"

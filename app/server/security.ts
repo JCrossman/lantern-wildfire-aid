@@ -2,6 +2,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const MIN_PASSCODE_LENGTH = 12;
+/** Matches the length limit of the sign-in fields. */
+export const MAX_PASSCODE_LENGTH = 128;
 // High enough that a few mistyped or hostile attempts on a shared network do not lock staff out;
 // passcodes of 12 or more random characters are still far out of reach of guessing.
 export const LOGIN_FAILURE_LIMIT = 30;
@@ -10,6 +12,7 @@ export const LOGIN_WINDOW_MS = 15 * 60_000;
 /** Passcodes come only from the environment. Production refuses to start without a strong one; local runs get a random one. */
 export function passcodeFromEnv(name: string, env: Record<string, string | undefined> = process.env, log: (line: string) => void = console.log): string {
   const value = env[name]?.trim();
+  if (value && value.length > MAX_PASSCODE_LENGTH) throw new Error(`${name} must be at most ${MAX_PASSCODE_LENGTH} characters.`);
   if (env.NODE_ENV === "production") {
     if (!value || value.length < MIN_PASSCODE_LENGTH) throw new Error(`${name} must be set to at least ${MIN_PASSCODE_LENGTH} characters.`);
     return value;

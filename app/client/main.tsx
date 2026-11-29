@@ -63,7 +63,7 @@ async function api<T>(url: string, body?: object, token?: string): Promise<T> {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "That step did not work. Please try again.");
+  if (!response.ok) throw Object.assign(new Error(result.error ?? "That step did not work. Please try again."), { status: response.status });
   return result as T;
 }
 
@@ -119,11 +119,19 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
   useEffect(() => () => speech.current?.stop(), []);
   // Focus after React has rendered the edit composer; GoA button events can flush late.
   useEffect(() => { if (editing) composer.current?.focus(); }, [editing]);
+  // The server no longer holds this draft (dropped at the record limit, or the demo was reloaded):
+  // forget it and its token so that sending the same details again starts a new request.
+  function failed(error: unknown, draft: string) {
+    const { status, message } = error as Error & { status?: number };
+    if (!record || (status !== 403 && status !== 404)) { setError(message); return; }
+    setRecord(undefined); setToken(""); setEditing(false); setText(draft);
+    setError(lang === "fr" ? "Cette demande n'est plus disponible. Envoyez-la de nouveau." : "This request is no longer available. Please send it again.");
+  }
   async function send(reply = text) {
     if (!reply.trim() || busy) return;
     setBusy(true); setError("");
+    const combined = record && !editing ? `${record.redacted_text}\n${reply.trim()}` : reply.trim();
     try {
-      const combined = record && !editing ? `${record.redacted_text}\n${reply.trim()}` : reply.trim();
       if (combined.length > 6000) throw new Error(lang === "fr" ? "Raccourcissez votre message à 6 000 caractères." : "Please keep the complete message under 6,000 characters.");
       const result = await api<Intake>(record ? `/api/intake/${record.id}/correct` : "/api/intake", { text: combined, lang, channel: "web" }, token);
       setRecord(result); if (result.intake_token) setToken(result.intake_token);
@@ -133,7 +141,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
         { id: previous.length + 1, role: "automated", ...(next ? { field: next } : { kind: "ready" as const }) },
       ]);
       setText(""); setEditing(false);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { failed(e, combined); } finally { setBusy(false); }
   }
   async function confirm() {
     if (!record) return;
@@ -143,7 +151,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
       setConfirmed(true);
       setMessages(previous => [...previous, { id: previous.length, role: "automated", kind: "confirmed" }]);
     }
-    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    catch (e) { failed(e, record.redacted_text); } finally { setBusy(false); }
   }
   function edit() {
     if (!record) return;

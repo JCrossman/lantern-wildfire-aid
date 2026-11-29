@@ -119,10 +119,13 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     }
     const input = intakeSchema.parse(req.body);
     const release = store.hold(record.id);
-    const result = await parseIntake(input.text, input.lang, store.ai, takeAiCall).finally(release);
-    Object.assign(record, result.parsed, { redacted_text: result.redacted.text, pii_redacted: result.redacted.changed, parser_mode: result.mode, confirmed: false, human_reviewed: false });
-    store.refresh();
-    res.json({ ...record, understood_card: { title: "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true } });
+    // Hold the draft until the change is saved: another intake must not drop it in between.
+    try {
+      const result = await parseIntake(input.text, input.lang, store.ai, takeAiCall);
+      Object.assign(record, result.parsed, { redacted_text: result.redacted.text, pii_redacted: result.redacted.changed, parser_mode: result.mode, confirmed: false, human_reviewed: false });
+      store.refresh();
+      res.json({ ...record, understood_card: { title: "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true } });
+    } finally { release(); }
   });
   app.get("/api/board", staff, (_req, res) => res.json(store.board()));
   app.post("/api/records/:id/review", staff, (req, res) => {

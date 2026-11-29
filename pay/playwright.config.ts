@@ -9,7 +9,11 @@ export default defineConfig({
   timeout: 60_000,
   retries: 0,
   reporter: [["list"]],
-  use: { baseURL: BASE, trace: "retain-on-failure" },
+  use: {
+    baseURL: BASE,
+    // A trace records sign-in request bodies, so keep none when real passcodes are supplied.
+    trace: process.env.MERCHANT_PASSCODE || process.env.GOV_PASSCODE ? "off" : "retain-on-failure",
+  },
   projects: [{ name: "phone", use: { ...devices["Pixel 7"] } }],
   webServer: process.env.E2E_BASE_URL
     ? undefined

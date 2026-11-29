@@ -14,7 +14,12 @@ export const seedSchema = z.array(z.object({
   household_id: z.string().max(100).optional(), first_name: z.string().max(100).optional(),
   created_at: z.string().datetime().optional(),
 }));
+export const RECORD_LIMIT = 2000;
+export class RecordLimitError extends Error {
+  constructor() { super("Demo record limit reached. Ask a coordinator to reset the scenario."); }
+}
 export class Store {
+  recordLimit = RECORD_LIMIT;
   records: AidRecord[] = [];
   matches: Match[] = [];
   posts = 0;
@@ -24,9 +29,10 @@ export class Store {
   seedSource = "Small local example";
   constructor(public ai: AIConfig = {}) {}
 
-  async intake(post: SeedPost, confirmed = false, rulesOnly = false) {
-    if (this.records.length >= 2000) throw new Error("Demo record limit reached. Ask a coordinator to reset the scenario.");
-    const { parsed, redacted, mode } = await parseIntake(post.text, post.lang, rulesOnly ? {} : this.ai);
+  async intake(post: SeedPost, confirmed = false, rulesOnly = false, takeCall?: () => boolean) {
+    // Refuse before any AI call when nothing could be dropped to make room.
+    if (this.records.length >= this.recordLimit && this.oldestDraft() < 0) throw new RecordLimitError();
+    const { parsed, redacted, mode } = await parseIntake(post.text, post.lang, rulesOnly ? {} : this.ai, takeCall);
     const id = randomUUID();
     const record: AidRecord = {
       ...parsed, id, household_id: post.household_id, first_name: post.first_name ? redact(post.first_name).text.split(/\s/)[0] : undefined,
@@ -56,9 +62,29 @@ export class Store {
       this.refresh();
       return duplicate;
     }
+    this.makeRoom();
     this.records.push(record);
     this.refresh();
     return record;
+  }
+  private held = new Map<string, number>();
+  /** Keeps a draft from being dropped while a change to it is in progress. Call the result when done. */
+  hold(id: string) {
+    this.held.set(id, (this.held.get(id) ?? 0) + 1);
+    return () => {
+      const left = this.held.get(id)! - 1;
+      if (left) this.held.set(id, left); else this.held.delete(id);
+    };
+  }
+  /** A draft that was never confirmed and is not being changed: private, unmatched and safe to drop. */
+  private oldestDraft() { return this.records.findIndex(r => !r.confirmed && !r.household_id && !this.held.has(r.id)); }
+  /** At the limit, abandoned drafts give way so that they cannot block new requests. Confirmed records are kept. */
+  private makeRoom() {
+    if (this.records.length < this.recordLimit) return;
+    const index = this.oldestDraft();
+    if (index < 0) throw new RecordLimitError();
+    const [dropped] = this.records.splice(index, 1);
+    this.access.delete(dropped.id);
   }
   refresh() { this.matches = matchRecords(this.records, this.matches); }
   log(action: string, record_id: string) {

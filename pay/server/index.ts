@@ -1,6 +1,7 @@
 import { createApp, reseed } from "./app.js";
 import { Ledger } from "./ledger.js";
 import { HttpPassClient, MockPassService } from "./passClient.js";
+import { passcodeFromEnv } from "./security.js";
 
 const port = Number(process.env.PORT ?? 4003);
 const serviceSecret = process.env.SERVICE_SECRET || undefined;
@@ -18,8 +19,8 @@ const app = createApp({
   mock,
   serviceSecret,
   seedDir: process.env.SEED_DIR,
-  merchantPasscode: process.env.MERCHANT_PASSCODE,
-  govPasscode: process.env.GOV_PASSCODE,
+  merchantPasscode: passcodeFromEnv("MERCHANT_PASSCODE"),
+  govPasscode: passcodeFromEnv("GOV_PASSCODE"),
   secureCookies: process.env.NODE_ENV === "production",
 });
 

@@ -12,13 +12,13 @@ npm run build --prefix app
 npm start --prefix app
 ```
 
-Open `http://localhost:4001/` for the English/French conversational intake and `/board` for the simulated coordinator workspace. Resident intake is a message transcript with clearly labelled automated replies, a composer, relevant missing-fact questions, quick replies and an editable confirmation. It is not a general chatbot. Enter sends; Shift+Enter adds a line; errors preserve the draft. The coordinator login deliberately grants an open **demo** role; it is not production identity verification. Only fictional data belongs here. The same Express server serves the UI and API.
+Open `http://localhost:4001/` for the English/French conversational intake and `/board` for the simulated coordinator workspace. Resident intake is a message transcript with clearly labelled automated replies, a composer, relevant missing-fact questions, quick replies and an editable confirmation. It is not a general chatbot. Enter sends; Shift+Enter adds a line; errors preserve the draft. The coordinator workspace needs the shared `COORDINATOR_PASSCODE` (printed at start-up for local runs); it is not production identity verification. Only fictional data belongs here. The same Express server serves the UI and API.
 
 `npm test --prefix app` runs the privacy, parser, dedupe, matching, auth and consent tests. `npm run dev:ui --prefix app` starts Vite with an API proxy to port 4001; run `npm run dev --prefix app` alongside it.
 
 ## Configuration
 
-Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `SERVICE_SECRET`, `SEED_DIR`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_CLIENT_ID`, optional `AZURE_OPENAI_API_KEY`.
+Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `SERVICE_SECRET`, `SEED_DIR`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_CLIENT_ID`, optional `AZURE_OPENAI_API_KEY`, `COORDINATOR_PASSCODE` (required in production, at least 12 characters), `INTAKE_LIMIT_PER_ADDRESS` (30 per 10 minutes), `AI_CALLS_PER_HOUR` (300; beyond it intake uses local rules). At 2,000 records the oldest unconfirmed draft is dropped to make room.
 
 Azure uses `DefaultAzureCredential` with the user-assigned managed identity selected by `AZURE_CLIENT_ID`, including the Container Apps identity endpoint. API-key authentication is also supported for compatible development resources. Structured output is validated at runtime. Missing credentials, malformed output or a failed AI request switches to explicit local-rule mode. Seed loading always uses rules for a repeatable demonstration.
 
@@ -63,7 +63,7 @@ The one missed merge is p15, an English translation of p14 posted by a different
 The shared endpoints are implemented as documented in `docs/contract.md`. The UI also uses:
 
 - `GET /api/config`
-- `POST /api/coordinator/login` (open simulated role)
+- `POST /api/coordinator/login {passcode}` (30 wrong passcodes per address per 15 minutes)
 - `POST /api/intake/:id/confirm` and `/correct` with `x-lantern-intake-token`
 - `POST /api/records/:id/review {note}` (coordinator); notes are validated then discarded to avoid storing new personal data
 - `POST /api/matches/:id/decline` and `/override {reason}` (coordinator)

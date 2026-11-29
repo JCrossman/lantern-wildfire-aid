@@ -7,7 +7,7 @@ describe("intake, consent and household integration", () => {
   it("keeps drafts private, enforces ownership and service authentication, and requires both consents", async () => {
     const store = new Store();
     await store.intake({ text: "I can host 4 people and 2 pets in Edmonton in a ground-floor room with a ramp.", first_name: "Dale" }, true);
-    const app = createApp(store, { serviceSecret: "test-service-only" });
+    const app = createApp(store, { serviceSecret: "test-service-only", coordinatorPasscode: "test-coordinator-passcode" });
     const citizen = await request(app).post("/api/intake").send({ text: "I need a ground-floor room in Edmonton tonight for 2 people and 1 dog.", channel: "web" }).expect(201);
     const { id, intake_token } = citizen.body;
     expect(store.matches).toHaveLength(0);
@@ -19,7 +19,7 @@ describe("intake, consent and household integration", () => {
     await request(app).get(`/api/households/${household}/summary`).expect(401);
     await request(app).post(`/api/matches/${match.id}/accept`).send({ side: "need" }).expect(401);
     const staff = request.agent(app);
-    await staff.post("/api/coordinator/login").send({}).expect(200);
+    await staff.post("/api/coordinator/login").send({ passcode: "test-coordinator-passcode" }).expect(200);
     const first = await staff.post(`/api/matches/${match.id}/accept`).send({ side: "need" }).expect(200);
     expect(first.body.status).toBe("awaiting_consent");
     expect(first.body.contact_sharing_authorized).toBe(false);

@@ -12,7 +12,8 @@ def git(*args):
 
 
 os.chdir(git("rev-parse", "--show-toplevel").decode().strip())
-names = ("AZURE_SUBSCRIPTION_ID", "AZURE_TENANT_ID", "COPILOT_GH_ACCOUNT_github_2E_com_jcrossman")
+names = ("AZURE_SUBSCRIPTION_ID", "AZURE_TENANT_ID", "COPILOT_GH_ACCOUNT_github_2E_com_jcrossman",
+         "COORDINATOR_PASSCODE", "DESK_PASSCODE", "MERCHANT_PASSCODE", "GOV_PASSCODE")
 missing = [name for name in names if not os.environ.get(name)]
 if missing:
     sys.exit("Cannot attest exact-value checks; supply: " + ", ".join(missing))

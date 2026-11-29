@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
+import { passcodeFromEnv } from "./security.js";
 import { PassStore } from "./store.js";
 import { createWalletRouter, type PassView } from "./wallet/index.js";
 
@@ -27,13 +28,15 @@ const walletRouter = createWalletRouter({
     return { first_name: household.first_name, code: pass.code, short_code: pass.short_code, balances: categories.map(category => ({ category, remaining_cents: active.filter(a => a.category === category).reduce((sum, a) => sum + a.remaining_cents, 0) })), entitlements: household.entitlements.map(e => ({ service: e.service, status: e.status })) };
   },
 });
+const demoAuth = process.env.DEMO_AUTH_ENABLED !== "false";
 const service = createApp({
   store, seedDir,
   serviceSecret: process.env.SERVICE_SECRET,
   appUrl: process.env.APP_URL,
   payUrl: process.env.PAY_URL,
   passUrl: process.env.PASS_URL,
-  demoAuth: process.env.DEMO_AUTH_ENABLED !== "false",
+  demoAuth,
+  deskPasscode: demoAuth ? passcodeFromEnv("DESK_PASSCODE") : undefined,
   walletRouter,
   staticDir: existsSync(resolve(root, "dist")) ? resolve(root, "dist") : undefined,
 });

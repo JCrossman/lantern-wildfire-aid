@@ -156,7 +156,7 @@ function GovLogin({ onDone }: { onDone: (o: string) => void }) {
       <GoabFormItem label="Your name">
         <GoabInput name="officer" value={name} onChange={(d) => setName(d.value)} width="100%" testId="gov-officer" autoComplete="name" />
       </GoabFormItem>
-      <GoabFormItem label="Passcode" helpText="Demo passcode: 1357 (simulated).">
+      <GoabFormItem label="Passcode" helpText="Ask your demo host for the officer passcode.">
         <GoabInput name="passcode" type="password" value={passcode} onChange={(d) => setPasscode(d.value)} width="12rem" testId="gov-passcode" onKeyPress={(d) => d.key === "Enter" && submit()} />
       </GoabFormItem>
       {err && <Notice type="important" heading="Can't sign in yet" ariaLive="assertive">{err}</Notice>}

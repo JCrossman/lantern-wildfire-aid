@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { offerCameraFrame } from './live-observation.mjs';
-import { url } from './helpers.mjs';
+import { passcode, url } from './helpers.mjs';
 
 export async function openResident(page, pin) {
   await page.goto(`${url.pass}/signin`);
@@ -31,6 +31,7 @@ export async function openResident(page, pin) {
 export async function checkReception(page, pass) {
   await page.goto(`${url.pass}/desk`);
   await page.getByLabel('Choose a role').selectOption('reception');
+  await page.getByLabel('Desk passcode', { exact: true }).fill(passcode('DESK_PASSCODE'));
   await page.getByRole('button', { name: 'Use this role' }).click();
   await offerCameraFrame(page, pass.qr);
   await page.getByRole('button', { name: 'Scan with camera' }).click();

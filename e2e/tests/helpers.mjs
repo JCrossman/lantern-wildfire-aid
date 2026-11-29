@@ -7,6 +7,12 @@ export const url = {
   pass: process.env.PASS_URL || 'https://lantern-pass.calmsea-3906c787.canadacentral.azurecontainerapps.io',
   pay: process.env.PAY_URL || `https://lantern-pay.${factory}`,
 };
+// Sign-in passcodes of the stack under test. They are secrets: pass them in the environment.
+export function passcode(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Set ${name} to the passcode of the stack under test.`);
+  return value;
+}
 export const notice = 'Prototype for a hackathon. Simulated data. Not a Government of Alberta service.';
 export const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
 export const desktop = { viewport: { width: 1366, height: 900 } };

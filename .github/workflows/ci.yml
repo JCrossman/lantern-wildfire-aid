@@ -100,6 +100,8 @@ jobs:
       - name: Shell syntax
         # `bash -n a b` only parses `a`, so check one file at a time.
         run: for f in infra/*.sh scripts/*.sh; do echo "$f"; bash -n "$f"; done
+      - name: Deployment script checks (stub Azure CLI)
+        run: ./infra/test-secrets.sh
       - name: Compile Bicep
         run: az bicep build --file infra/apps.bicep --stdout > /dev/null
       - name: Install and load the hosted-site browser specs (not run; they target live services)

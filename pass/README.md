@@ -13,7 +13,7 @@ npm run build
 npm start
 ```
 
-Open `http://localhost:4002/signin`. Pick a fictional identity, choose a four-digit PIN and create a pass. In a separate browser, open `/desk`, select a simulated role, then scan the QR or type the short code. The QR encodes only an opaque `LP1.` token. A claim and every scan appear in the holder's activity.
+Open `http://localhost:4002/signin`. Pick a fictional identity, choose a four-digit PIN and create a pass. In a separate browser, open `/desk`, enter the desk passcode (`DESK_PASSCODE`; printed at start-up for local runs), select a simulated role, then scan the QR or type the short code. The QR encodes only an opaque `LP1.` token. A claim and every scan appear in the holder's activity.
 
 For development, run `npm run dev` and `npm run dev:web` in separate terminals. The Vite page uses port 4102 and proxies API calls to 4002.
 
@@ -37,10 +37,11 @@ Set environment variables outside version control; never commit `.env` files, ke
 | `SERVICE_SECRET` | Required for service-to-service and reset calls. Missing configuration fails closed. |
 | `SEED_DIR` | `../story/data` relative to the service root |
 | `DATA_FILE` | `.data/pass.json` under the service root |
+| `DESK_PASSCODE` | Desk sign-in. Production refuses to start without at least 12 characters (unless `DEMO_AUTH_ENABLED=false`); local runs without it print a random one. |
 | `DEMO_AUTH_ENABLED` | `true`; set `false` to disable simulated citizen and staff sign-in |
 | `OIDC_REDIRECT_URIS` | Optional comma-separated exact allowlist; built-in callback is `/oidc/callback` |
 
-Session cookies are HTTP-only, same-site and expire after 12 hours. Cross-origin browser writes are rejected. Simulated sign-in is intentionally a public role/identity chooser, **not production authentication**. Never load real personal information.
+Session cookies are HTTP-only, same-site and expire after 12 hours. Cross-origin browser writes are rejected. Resident sign-in is intentionally a public identity chooser. Desks share one passcode, with 30 wrong passcodes per address allowed per 15 minutes. Neither is **production authentication**. Never load real personal information.
 
 With `NODE_ENV=production` and `PASS_URL` configured, requests must use that URL's exact `Host` header; other hosts receive HTTP 421 before any route or body parsing. `X-Forwarded-Host` cannot bypass this guard. Only `GET /healthz` and `GET /api/wallet/availability` allow alternate hosts, so a zero-traffic revision can be checked without exposing its write routes through its revision hostname.
 
@@ -68,7 +69,7 @@ Additional UI endpoints:
 | `POST /api/auth/demo {identity_id}` | Create the simulated resident session |
 | `GET /api/auth/session` | Current resident or staff session |
 | `POST /api/auth/logout` | End session |
-| `POST /api/desk/login {role}` | Create a simulated staff session; verification rejects body-role spoofing |
+| `POST /api/desk/login {role,passcode}` | Create a simulated staff session; verification rejects body-role spoofing |
 | `POST /api/desk/upgrade {code,role:"reception"}` | Mark the existing pass desk-verified without changing its code/PIN or issuing funds |
 | `GET /api/pass/:householdId` | Owner-only household, pass, QR SVG, ledger and lodging |
 | `POST /api/printed/unlock {code,pin}` | PIN-protected read-only resident session |

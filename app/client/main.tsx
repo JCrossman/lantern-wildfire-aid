@@ -63,7 +63,7 @@ async function api<T>(url: string, body?: object, token?: string): Promise<T> {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "That step did not work. Please try again.");
+  if (!response.ok) throw Object.assign(new Error(result.error ?? "That step did not work. Please try again."), { status: response.status });
   return result as T;
 }
 
@@ -119,11 +119,19 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
   useEffect(() => () => speech.current?.stop(), []);
   // Focus after React has rendered the edit composer; GoA button events can flush late.
   useEffect(() => { if (editing) composer.current?.focus(); }, [editing]);
+  // The server no longer holds this draft (dropped at the record limit, or the demo was reloaded):
+  // forget it and its token so that sending the same details again starts a new request.
+  function failed(error: unknown, draft: string) {
+    const { status, message } = error as Error & { status?: number };
+    if (!record || (status !== 403 && status !== 404)) { setError(message); return; }
+    setRecord(undefined); setToken(""); setEditing(false); setText(draft);
+    setError(lang === "fr" ? "Cette demande n'est plus disponible. Envoyez-la de nouveau." : "This request is no longer available. Please send it again.");
+  }
   async function send(reply = text) {
     if (!reply.trim() || busy) return;
     setBusy(true); setError("");
+    const combined = record && !editing ? `${record.redacted_text}\n${reply.trim()}` : reply.trim();
     try {
-      const combined = record && !editing ? `${record.redacted_text}\n${reply.trim()}` : reply.trim();
       if (combined.length > 6000) throw new Error(lang === "fr" ? "Raccourcissez votre message à 6 000 caractères." : "Please keep the complete message under 6,000 characters.");
       const result = await api<Intake>(record ? `/api/intake/${record.id}/correct` : "/api/intake", { text: combined, lang, channel: "web" }, token);
       setRecord(result); if (result.intake_token) setToken(result.intake_token);
@@ -133,7 +141,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
         { id: previous.length + 1, role: "automated", ...(next ? { field: next } : { kind: "ready" as const }) },
       ]);
       setText(""); setEditing(false);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { failed(e, combined); } finally { setBusy(false); }
   }
   async function confirm() {
     if (!record) return;
@@ -143,7 +151,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
       setConfirmed(true);
       setMessages(previous => [...previous, { id: previous.length, role: "automated", kind: "confirmed" }]);
     }
-    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+    catch (e) { failed(e, record.redacted_text); } finally { setBusy(false); }
   }
   function edit() {
     if (!record) return;
@@ -204,6 +212,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
 function Board() {
   const [data, setData] = useState<BoardData>();
   const [loggedIn, setLoggedIn] = useState(false);
+  const [passcode, setPasscode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("all");
@@ -223,7 +232,8 @@ function Board() {
     try { await api(url, body); await refresh(); setLoggedIn(true); setNotice(message); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  if (!loggedIn) return <main id="main" className="public-main"><h1>Coordinator workspace</h1><p className="lead">One clear list. Fewer repeated messages.</p><Callout type="important" heading="Simulated coordinator access">This is an open demo, not real staff authentication. All records are fictional. Never enter real personal details.</Callout>{error && <p role="alert">{error}</p>}<div className="button-row"><GoabButton disabled={busy} onClick={() => action("/api/coordinator/login", {}, "Demo coordinator session started.")}>{busy ? "Opening..." : "Enter as demo coordinator"}</GoabButton></div></main>;
+  function signIn() { if (passcode && !busy) void action("/api/coordinator/login", { passcode }, "Demo coordinator session started."); }
+  if (!loggedIn) return <main id="main" className="public-main"><h1>Coordinator workspace</h1><p className="lead">One clear list. Fewer repeated messages.</p><Callout type="important" heading="Simulated coordinator access">A shared demo passcode protects this page; it is not real staff authentication. All records are fictional. Never enter real personal details.</Callout>{error && <p role="alert">{error}</p>}<form className="coordinator-login" onSubmit={event => { event.preventDefault(); signIn(); }}><label htmlFor="coordinator-passcode">Coordinator passcode</label><input id="coordinator-passcode" type="password" autoComplete="current-password" maxLength={128} value={passcode} onChange={event => setPasscode(event.target.value)} /><div className="button-row"><GoabButton disabled={busy || !passcode} onClick={signIn}>{busy ? "Opening..." : "Enter as demo coordinator"}</GoabButton></div></form></main>;
   const records = data?.records ?? [];
   const shown = records.filter(r => (filter === "all" || r.direction === filter || (filter === "review" && r.needs_human_review && !r.human_reviewed)) && (!accessOnly || r.accessibility.length > 0));
   const matches = data?.matches.filter(m => m.status !== "declined" && (filter === "all" || shown.some(r => r.id === m.need_id || r.id === m.offer_id)) && (!accessOnly || records.some(r => r.id === m.need_id && r.accessibility.length))) ?? [];

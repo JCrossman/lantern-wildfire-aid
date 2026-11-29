@@ -10,6 +10,23 @@ param inferenceIdentityName string
 param placeholderTag string
 @secure()
 param serviceSecret string = '${newGuid()}${newGuid()}'
+// Sign-in passcodes have no defaults: supply them at deployment time and never commit them.
+@secure()
+@minLength(12)
+@maxLength(128)
+param coordinatorPasscode string
+@secure()
+@minLength(12)
+@maxLength(128)
+param deskPasscode string
+@secure()
+@minLength(12)
+@maxLength(128)
+param merchantPasscode string
+@secure()
+@minLength(12)
+@maxLength(128)
+param govPasscode string
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: environmentName
@@ -25,6 +42,16 @@ resource pullIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-
 resource inferenceIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' existing = { name: inferenceIdentityName }
 
 var services = ['app', 'pass', 'pay']
+var passcodeSecrets = {
+  app: [{ name: 'coordinator-passcode', value: coordinatorPasscode }]
+  pass: [{ name: 'desk-passcode', value: deskPasscode }]
+  pay: [{ name: 'merchant-passcode', value: merchantPasscode }, { name: 'gov-passcode', value: govPasscode }]
+}
+var passcodeEnv = {
+  app: [{ name: 'COORDINATOR_PASSCODE', secretRef: 'coordinator-passcode' }]
+  pass: [{ name: 'DESK_PASSCODE', secretRef: 'desk-passcode' }]
+  pay: [{ name: 'MERCHANT_PASSCODE', secretRef: 'merchant-passcode' }, { name: 'GOV_PASSCODE', secretRef: 'gov-passcode' }]
+}
 var domain = environment.properties.defaultDomain
 var urls = [
   { name: 'APP_URL', value: 'https://lantern-app.${domain}' }
@@ -44,7 +71,7 @@ resource apps 'Microsoft.App/containerApps@2024-03-01' = [for (service, i) in se
       activeRevisionsMode: 'Single'
       ingress: { external: true, targetPort: 4001 + i, allowInsecure: false, transport: 'auto' }
       registries: [{ server: registry.properties.loginServer, identity: pullIdentity.id }]
-      secrets: [{ name: 'service-secret', value: serviceSecret }]
+      secrets: concat([{ name: 'service-secret', value: serviceSecret }], passcodeSecrets[service])
     }
     template: {
       scale: { minReplicas: service == 'app' ? 0 : 1, maxReplicas: 1 }
@@ -57,7 +84,7 @@ resource apps 'Microsoft.App/containerApps@2024-03-01' = [for (service, i) in se
           { name: 'NODE_ENV', value: 'production' }
           { name: 'SERVICE_NAME', value: 'lantern-${service}' }
           { name: 'SERVICE_SECRET', secretRef: 'service-secret' }
-        ], service == 'app' ? [
+        ], passcodeEnv[service], service == 'app' ? [
           { name: 'AZURE_OPENAI_ENDPOINT', value: openai.properties.endpoint }
           { name: 'AZURE_OPENAI_DEPLOYMENT', value: 'lantern-chat' }
           { name: 'AZURE_CLIENT_ID', value: inferenceIdentity.properties.clientId }

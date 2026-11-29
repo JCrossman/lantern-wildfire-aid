@@ -16,13 +16,34 @@ Use synthetic data only. All three new apps and the dedicated registry, model ac
 
 An unshipped service intentionally responds **503** to page requests and marks `/healthz` with `"placeholder":true`. That is infrastructure readiness, not a working demo.
 
+## Sign-in passcodes
+
+| Service | Environment variable | Container Apps secret | Protects |
+|---|---|---|---|
+| app | `COORDINATOR_PASSCODE` | `coordinator-passcode` | `/board` and coordinator actions |
+| pass | `DESK_PASSCODE` | `desk-passcode` | `/desk` and `/scan` |
+| pay | `MERCHANT_PASSCODE` | `merchant-passcode` | cashier sign-in |
+| pay | `GOV_PASSCODE` | `gov-passcode` | `/gov` |
+
+There are no default values. With `NODE_ENV=production` a service refuses to start if its passcode is missing or shorter than 12 characters; longer than 128 is refused everywhere. Local runs without one generate a random passcode and print it.
+
+Keep the values in a private file outside the repository, one `NAME=value` per line (other lines are ignored), `chmod 600`. `deploy.sh` and `pass-lossless.sh stage` read each value from the environment, else from `LANTERN_SECRETS_FILE`, store it as a Container Apps secret and reference it from the new revision. If neither supplies a value, the secret already on the app is kept; if there is none, the script stops before building or staging.
+
+```sh
+LANTERN_SECRETS_FILE=/path/to/private-file ./infra/deploy.sh app
+```
+
+To rotate, change the file and deploy again (for `pass`, use the lossless rollout). Deploying `app` or `pay` restarts it and re-seeds its in-memory data.
+
+Wrong passcodes are limited to 30 per client address per 15 minutes on each service; everyone behind one network shares that count, so sign in before presenting. Restarting clears it, but never restart `pass` for that (see below). A board filled to its 2,000 record limit with confirmed records is recovered with **Reload fictional scenario**. Intake allows 30 messages per address per 10 minutes (`INTAKE_LIMIT_PER_ADDRESS`), and at most 300 AI parsing calls per hour in total (`AI_CALLS_PER_HOUR`), after which intake uses the local rules. Counters are in memory and reset on restart.
+
 ## Lossless Pass rollout
 
 `lantern-pass` keeps issued passes, PINs, claims and Apple Wallet registrations in `/srv/pass/.data/pass.json` and `wallet-registrations.json` on its single running replica. A new revision starts empty and reseeds, so a plain image update loses every holder's pass. Sessions, sign-in codes and install transfers live in memory and are always lost: holders sign in again.
 
 `infra/pass-lossless.sh` moves the exact files to a new revision. Set `LANTERN_PRIVATE_DIR` to a private folder **outside** the repository; it prints only hashes and counts.
 
-1. `LANTERN_BUILD_ONLY=1 LANTERN_REF=<sha> ./infra/deploy.sh pass` builds the image.
+1. `LANTERN_BUILD_ONLY=1 LANTERN_REF=<sha> ./infra/deploy.sh pass` builds the image. Set `LANTERN_SECRETS_FILE` (or `DESK_PASSCODE`) for the `stage` step.
 2. `prepare` switches to Multiple revision mode with 100% pinned to the serving revision (no restart).
 3. `snapshot` copies both files, checking the replica's hashes before and after and against the copy.
 4. `arm` stores them as two Lantern-only Container Apps secrets and confirms the stored values.
@@ -31,11 +52,12 @@ An unshipped service intentionally responds **503** to page requests and marks `
 7. Pause every writer: residents, desk, cashiers and Pay top-ups (Pay calls Pass to resolve, verify PINs, log activity and refresh Wallet passes) and Wallet adds or removes. If the incumbent changed since the snapshot, run `snapshot`, `arm`, `restage`, `verify` inside the pause.
 Container Apps throttles `exec` (HTTP 429), so each in-container read can take 20–90 s; plan on a pause of about 10 minutes.
 8. `LANTERN_PAUSE_CONFIRMED=yes ... promote` re-checks both hashes, switches traffic, drains 45 s and checks both again. It never overwrites or rolls back automatically: any mismatch stops for an operator decision.
-9. `disarm` afterwards, so an unexpected replica restart fails closed instead of silently restoring an older snapshot.
+9. `release` once the promotion is confirmed good. Until then every older revision stays active and answers on its own address, and revisions built before the passcodes (or before the main-host guard) accept desk sign-in without one. `release` deactivates all but the promoted revision, which ends the option to roll back. Never reactivate or route traffic to a revision from before the passcodes, on any of the three apps.
+10. `disarm` afterwards, so an unexpected replica restart fails closed instead of silently restoring an older snapshot.
 
 ## Configuration and local development
 
-`PORT`, `APP_URL`, `PASS_URL`, `PAY_URL` are set on all three apps. `SERVICE_SECRET` references the same random ACA secret. The new OpenAI account disables key authentication: **no `AZURE_OPENAI_API_KEY` is configured**. Only `lantern-app` gets the identity with `Cognitive Services OpenAI User` scoped to this account, plus `AZURE_CLIENT_ID`, `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_DEPLOYMENT=lantern-chat`. Request a token for `https://cognitiveservices.azure.com/.default` with `DefaultAzureCredential`. The small model uses **Global Standard**: the Azure resource is Canadian, but global inference is not a Canadian-only processing guarantee.
+`PORT`, `APP_URL`, `PASS_URL`, `PAY_URL` are set on all three apps, plus the passcodes above. `SERVICE_SECRET` references the same random ACA secret. The new OpenAI account disables key authentication: **no `AZURE_OPENAI_API_KEY` is configured**. Only `lantern-app` gets the identity with `Cognitive Services OpenAI User` scoped to this account, plus `AZURE_CLIENT_ID`, `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_DEPLOYMENT=lantern-chat`. Request a token for `https://cognitiveservices.azure.com/.default` with `DefaultAzureCredential`. The small model uses **Global Standard**: the Azure resource is Canadian, but global inference is not a Canadian-only processing guarantee.
 
 Wallet signing material belongs **only on lantern-pass**, as Container Apps secret references or Key Vault references. The Wallet owner supplies the exact names and real values separately. Do not write private keys, pass certificates, passphrases, `.env` files or signed passes to source control, build context, CLI output or tickets. No signing material is required for basic web passes.
 

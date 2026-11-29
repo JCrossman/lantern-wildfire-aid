@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { url, phone, desktop, checkPage } from './helpers.mjs';
+import { url, phone, desktop, checkPage, passcode } from './helpers.mjs';
 import { openResident } from './pass-flow.mjs';
 import { offerCameraFrame, measureVisibleBalances } from './live-observation.mjs';
 
@@ -43,7 +43,7 @@ test('resident, cashier and program office stay in step through sale, decline an
     const feed = await officeCtx.newPage();
     await feed.goto(`${url.pay}/gov`);
     await fill(feed, 'gov-officer', 'Sam');
-    await fill(feed, 'gov-passcode', '1357');
+    await fill(feed, 'gov-passcode', passcode('GOV_PASSCODE'));
     await feed.getByTestId('gov-signin').click();
     await expect(feed.getByTestId('gov-invariant')).toContainText('Ledger balances');
     await expect(feed.locator('.lp-live')).toHaveText('Live');
@@ -60,7 +60,7 @@ test('resident, cashier and program office stay in step through sale, decline an
     await vendor.goto(`${url.pay}/`);
     await offerCameraFrame(vendor, pass.qr);
     await fill(vendor, 'merchant-cashier', 'Alex');
-    await fill(vendor, 'merchant-passcode', PIN);
+    await fill(vendor, 'merchant-passcode', passcode('MERCHANT_PASSCODE'));
     await vendor.getByTestId('merchant-signin').click();
     const available = vendor.getByTestId('merchant-available');
     await expect(available, 'merchant camera must decode the resident QR').toHaveText('$200.00');

@@ -11,6 +11,7 @@
 #   infra/pass-lossless.sh verify             # candidate and incumbent hashes equal the snapshot
 #   infra/pass-lossless.sh restage            # restart candidate after a fresh snapshot + arm
 #   LANTERN_PAUSE_CONFIRMED=yes infra/pass-lossless.sh promote
+#   infra/pass-lossless.sh release            # deactivate every revision except the promoted one (ends rollback)
 #   infra/pass-lossless.sh disarm             # replace restore secrets so a later restart fails closed
 #
 # Requires LANTERN_PRIVATE_DIR outside the repository. Never commit or share its contents.
@@ -235,6 +236,19 @@ promote)
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)/")
   [[ "$code" == 200 ]] || die "canonical host returned $code after the switch; candidate is still unwritten, so traffic can be returned to $inc"
   echo "Promoted. Incumbent and candidate both equal the snapshot after drain; canonical host 200. $inc stays active at 0% until released."
+  echo "Old revisions still answer on their own addresses with their old sign-in rules. Once satisfied, run release."
+  ;;
+release)
+  inc=$(incumbent); cand=$(candidate)
+  [[ "$inc" == "$cand" ]] || die "traffic is on $inc, not the promoted candidate $cand; promote first"
+  others=$(azl containerapp revision list -g "$group" -n "$app" --all --query '[?properties.active].name' -o tsv | grep -vx "$cand" || true)
+  for old in $others; do
+    azl containerapp revision deactivate -g "$group" -n "$app" --revision "$old" -o none
+    echo "Deactivated $old."
+  done
+  left=$(azl containerapp revision list -g "$group" -n "$app" --all --query '[?properties.active].name' -o tsv)
+  [[ "$left" == "$cand" ]] || die "other revisions are still active: $(tr '\n' ' ' <<<"$left")"
+  echo "Only $cand is active."
   ;;
 *) echo "Unknown command: $cmd" >&2; exit 2 ;;
 esac

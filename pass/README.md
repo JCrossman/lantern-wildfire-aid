@@ -41,7 +41,7 @@ Set environment variables outside version control; never commit `.env` files, ke
 | `DEMO_AUTH_ENABLED` | `true`; set `false` to disable simulated citizen and staff sign-in |
 | `OIDC_REDIRECT_URIS` | Optional comma-separated exact allowlist; built-in callback is `/oidc/callback` |
 
-Session cookies are HTTP-only, same-site and expire after 12 hours. Cross-origin browser writes are rejected. Resident sign-in is intentionally a public identity chooser. Desks share one passcode, with 10 failed attempts per address allowed per 15 minutes. Neither is **production authentication**. Never load real personal information.
+Session cookies are HTTP-only, same-site and expire after 12 hours. Cross-origin browser writes are rejected. Resident sign-in is intentionally a public identity chooser. Desks share one passcode, with 30 wrong passcodes per address allowed per 15 minutes. Neither is **production authentication**. Never load real personal information.
 
 With `NODE_ENV=production` and `PASS_URL` configured, requests must use that URL's exact `Host` header; other hosts receive HTTP 421 before any route or body parsing. `X-Forwarded-Host` cannot bypass this guard. Only `GET /healthz` and `GET /api/wallet/availability` allow alternate hosts, so a zero-traffic revision can be checked without exposing its write routes through its revision hostname.
 

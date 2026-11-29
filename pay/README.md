@@ -49,7 +49,7 @@ After a capture, void or top-up, Pay calls Pass `POST /api/internal/activity` an
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `4003` | HTTP port |
-| `MERCHANT_PASSCODE`, `GOV_PASSCODE` | none | Cashier and officer sign-in. Production refuses to start unless both are at least 12 characters; local runs without them print a random one. 10 failed sign-ins per address pause sign-in for 15 minutes. |
+| `MERCHANT_PASSCODE`, `GOV_PASSCODE` | none | Cashier and officer sign-in. Production refuses to start unless both are at least 12 characters; local runs without them print a random one. 30 wrong passcodes from one address pause sign-in for 15 minutes. |
 | `SERVICE_SECRET` | none | Shared service-to-service secret (Container Apps secret, never committed). Without it the service endpoints are off. |
 | `PASS_URL` | `http://localhost:4002` | Lantern Pass base URL |
 | `PASS_MOCK` | `auto` | `on` = in-process Pass mock, `off` = real Pass only, `auto` = mock only when Pass is unreachable |

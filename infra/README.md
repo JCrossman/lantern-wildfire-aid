@@ -35,7 +35,7 @@ LANTERN_SECRETS_FILE=/path/to/private-file ./infra/deploy.sh app
 
 To rotate, change the file and deploy again (for `pass`, use the lossless rollout). Deploying `app` or `pay` restarts it and re-seeds its in-memory data.
 
-Failed sign-ins are limited to 10 per client address per 15 minutes on each service. Intake allows 30 messages per address per 10 minutes (`INTAKE_LIMIT_PER_ADDRESS`), and at most 300 AI parsing calls per hour in total (`AI_CALLS_PER_HOUR`), after which intake uses the local rules. Counters are in memory and reset on restart.
+Wrong passcodes are limited to 30 per client address per 15 minutes on each service; everyone behind one network shares that count, so sign in before presenting. Restarting clears it, but never restart `pass` for that (see below). A board filled to its 2,000 record limit with confirmed records is recovered with **Reload fictional scenario**. Intake allows 30 messages per address per 10 minutes (`INTAKE_LIMIT_PER_ADDRESS`), and at most 300 AI parsing calls per hour in total (`AI_CALLS_PER_HOUR`), after which intake uses the local rules. Counters are in memory and reset on restart.
 
 ## Lossless Pass rollout
 
@@ -52,7 +52,8 @@ Failed sign-ins are limited to 10 per client address per 15 minutes on each serv
 7. Pause every writer: residents, desk, cashiers and Pay top-ups (Pay calls Pass to resolve, verify PINs, log activity and refresh Wallet passes) and Wallet adds or removes. If the incumbent changed since the snapshot, run `snapshot`, `arm`, `restage`, `verify` inside the pause.
 Container Apps throttles `exec` (HTTP 429), so each in-container read can take 20–90 s; plan on a pause of about 10 minutes.
 8. `LANTERN_PAUSE_CONFIRMED=yes ... promote` re-checks both hashes, switches traffic, drains 45 s and checks both again. It never overwrites or rolls back automatically: any mismatch stops for an operator decision.
-9. `disarm` afterwards, so an unexpected replica restart fails closed instead of silently restoring an older snapshot.
+9. `release` once the promotion is confirmed good. Until then every older revision stays active and answers on its own address, and revisions built before the passcodes (or before the main-host guard) accept desk sign-in without one. `release` deactivates all but the promoted revision, which ends the option to roll back. Never reactivate or route traffic to a revision from before the passcodes, on any of the three apps.
+10. `disarm` afterwards, so an unexpected replica restart fails closed instead of silently restoring an older snapshot.
 
 ## Configuration and local development
 

@@ -21,8 +21,12 @@ lantern_ensure_passcodes() {
     value=${!name:-}
     if [[ -z "$value" && -n "${LANTERN_SECRETS_FILE:-}" ]]; then
       [[ -r "$LANTERN_SECRETS_FILE" ]] || { echo "Cannot read LANTERN_SECRETS_FILE." >&2; return 1; }
-      value=$(sed -n "s/^$name=//p" "$LANTERN_SECRETS_FILE" | head -1 | tr -d '\r')
+      value=$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?$name=//p" "$LANTERN_SECRETS_FILE" | head -1)
     fi
+    # Trim as the services do, so the length checked here is the length they see.
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    case "$value" in *[\"\'[:space:]]*) echo "$name must not contain quotes or spaces." >&2; return 1 ;; esac
     if [[ -n "$value" ]]; then
       [[ ${#value} -ge 12 ]] || { echo "$name must be at least 12 characters." >&2; return 1; }
       export "$name=$value"
@@ -30,6 +34,8 @@ lantern_ensure_passcodes() {
     elif ! grep -qx "$(lantern_secret_name "$name")" <<<"$stored"; then
       echo "$app has no $name yet. Set it in the environment or point LANTERN_SECRETS_FILE at your private file." >&2
       return 1
+    elif [[ "$action" == apply ]]; then
+      echo "No new $name supplied; keeping the one stored on $app."
     fi
   done
   [[ "$action" == apply && ${#supplied[@]} -gt 0 ]] || return 0

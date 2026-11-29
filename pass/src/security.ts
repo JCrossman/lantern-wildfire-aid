@@ -2,7 +2,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const MIN_PASSCODE_LENGTH = 12;
-export const LOGIN_FAILURE_LIMIT = 10;
+// High enough that a few mistyped or hostile attempts on a shared network do not lock staff out;
+// passcodes of 12 or more random characters are still far out of reach of guessing.
+export const LOGIN_FAILURE_LIMIT = 30;
 export const LOGIN_WINDOW_MS = 15 * 60_000;
 
 /** Passcodes come only from the environment. Production refuses to start without a strong one; local runs get a random one. */
@@ -19,6 +21,8 @@ export function passcodeFromEnv(name: string, env: Record<string, string | undef
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
+/** Only a submitted but wrong passcode counts as a guess; blank or malformed requests do not. */
+export const isGuess = (supplied: unknown) => typeof supplied === "string" && supplied.length > 0;
 export const passcodeMatches = (supplied: unknown, expected: string) => typeof supplied === "string" && timingSafeEqual(digest(supplied), digest(expected));
 
 /** Fixed-window counter held in memory, which is enough for services that run as a single replica. */

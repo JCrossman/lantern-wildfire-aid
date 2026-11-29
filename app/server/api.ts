@@ -5,7 +5,7 @@ import { z } from "zod";
 import { languages } from "./model.js";
 import { held } from "./matcher.js";
 import { parseIntake, type AIConfig } from "./parser.js";
-import { createLimiter, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
+import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { loadSeed, RecordLimitError, Store } from "./store.js";
 
 export const INTAKE_LIMIT_PER_ADDRESS = 30;
@@ -82,7 +82,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     const wait = loginFailures.retryAfter(address);
     if (wait) { res.set("Retry-After", String(wait)).status(429).json({ error: "Too many sign-in attempts. Please wait 15 minutes and try again." }); return; }
     if (!passcodeMatches(req.body?.passcode, config.coordinatorPasscode)) {
-      loginFailures.hit(address);
+      if (isGuess(req.body?.passcode)) loginFailures.hit(address);
       res.status(401).json({ error: "That passcode did not match. Please try again." }); return;
     }
     for (const [key, expires] of sessions) if (expires < Date.now()) sessions.delete(key);

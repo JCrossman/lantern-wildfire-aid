@@ -25,7 +25,8 @@ describe("coordinator sign-in", () => {
   });
   it("locks an address after repeated failures", async () => {
     const app = createApp(new Store(), { coordinatorPasscode });
-    for (let i = 0; i < 10; i++) await login(app, "wrong").expect(401);
+    for (let i = 0; i < 40; i++) await login(app, "").expect(401);
+    for (let i = 0; i < 30; i++) await login(app, "wrong").expect(401);
     const locked = await login(app, coordinatorPasscode).expect(429);
     expect(Number(locked.headers["retry-after"])).toBeGreaterThan(0);
     await request(app).post("/api/coordinator/login").set("X-Forwarded-For", "203.0.113.9").send({ passcode: coordinatorPasscode }).expect(200);

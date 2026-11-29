@@ -3,7 +3,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createLimiter, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
+import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { CATEGORIES, Ledger, LedgerError, type ChargeRequest } from "./ledger.js";
 import type { Category } from "./types.js";
 import type { MockPassService } from "./passClient.js";
@@ -65,6 +65,15 @@ export function createApp(opts: AppOptions) {
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
+    next();
+  });
+
+  // Browser writes must come from Pay's own pages, so another site cannot spend a visitor's sign-in attempts.
+  app.use((req, res, next) => {
+    const origin = req.get("origin");
+    if (origin && !["GET", "HEAD", "OPTIONS"].includes(req.method) && (!URL.canParse(origin) || new URL(origin).host !== req.get("host"))) {
+      return res.status(403).json({ error: "cross_origin", message: "This action must start from Lantern Pay." });
+    }
     next();
   });
 
@@ -130,8 +139,9 @@ export function createApp(opts: AppOptions) {
     const { merchant_id, passcode } = req.body ?? {};
     const cashier = cleanName(req.body?.cashier);
     const m = typeof merchant_id === "string" ? ledger.merchants.get(merchant_id) : undefined;
-    if (!m || !cashier || !passcodeMatches(passcode, merchantPasscode)) {
-      loginFailures.hit(req.ip ?? "unknown");
+    const right = passcodeMatches(passcode, merchantPasscode);
+    if (!right && isGuess(passcode)) loginFailures.hit(req.ip ?? "unknown");
+    if (!m || !cashier || !right) {
       return res.status(401).json({ error: "bad_login", message: "That store, name or passcode didn't match. Please check and try again." });
     }
     res.cookie(M_COOKIE, newSession({ role: "merchant", merchant_id: m.merchant_id, cashier }), cookieOpts);
@@ -201,8 +211,9 @@ export function createApp(opts: AppOptions) {
     if (!govPasscode) return res.status(503).json(notSetUp);
     const officer = cleanName(req.body?.officer);
     const passcode = req.body?.passcode;
-    if (!officer || !passcodeMatches(passcode, govPasscode)) {
-      loginFailures.hit(req.ip ?? "unknown");
+    const right = passcodeMatches(passcode, govPasscode);
+    if (!right && isGuess(passcode)) loginFailures.hit(req.ip ?? "unknown");
+    if (!officer || !right) {
       return res.status(401).json({ error: "bad_login", message: "That name or passcode didn't match. Please try again." });
     }
     res.cookie(G_COOKIE, newSession({ role: "gov", officer }), cookieOpts);

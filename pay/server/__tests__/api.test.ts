@@ -154,7 +154,8 @@ describe("sign-in protection", () => {
   });
 
   it("counts failures across both sign-ins and locks only that address", async () => {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 40; i++) await cashier("").expect(401);
+    for (let i = 0; i < 15; i++) {
       await cashier("wrong").expect(401);
       await officer("wrong").expect(401);
     }
@@ -166,7 +167,21 @@ describe("sign-in protection", () => {
   });
 
   it("does not count successful sign-ins", async () => {
-    for (let i = 0; i < 12; i++) await cashier(CASHIER_PASSCODE).expect(200);
+    for (let i = 0; i < 32; i++) await cashier(CASHIER_PASSCODE).expect(200);
+  });
+
+  it("does not count a right passcode sent with a missing name", async () => {
+    for (let i = 0; i < 32; i++) await request(app).post("/api/gov/login").send({ passcode: OFFICER_PASSCODE }).expect(401);
+    await officer(OFFICER_PASSCODE).expect(200);
+  });
+
+  it("refuses cross-origin writes before they count as sign-in attempts", async () => {
+    for (const origin of ["https://evil.example", "null"]) {
+      for (let i = 0; i < 20; i++) {
+        await officer("wrong").set("Host", "pay.example").set("Origin", origin).expect(403);
+      }
+    }
+    await officer(OFFICER_PASSCODE).set("Host", "pay.example").set("Origin", "https://pay.example").expect(200);
   });
 });
 

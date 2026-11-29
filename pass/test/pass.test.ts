@@ -392,7 +392,8 @@ describe("desk sign-in", () => {
     await request(unset).post("/api/desk/login").send({ role: "reception", passcode: "" }).expect(503);
   });
   it("locks an address after repeated failures, then lets it back in", async () => {
-    for (let i = 0; i < 10; i++) await login({ role: "food", passcode: "wrong" }).expect(401);
+    for (let i = 0; i < 40; i++) await login({ role: "food" }).expect(401);
+    for (let i = 0; i < 30; i++) await login({ role: "food", passcode: "wrong" }).expect(401);
     const locked = await login({ role: "food", passcode: deskPasscode }).expect(429);
     expect(Number(locked.headers["retry-after"])).toBe(900);
     // A spoofed earlier hop does not change the address the proxy reported.

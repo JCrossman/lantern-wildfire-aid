@@ -63,7 +63,7 @@ The one missed merge is p15, an English translation of p14 posted by a different
 The shared endpoints are implemented as documented in `docs/contract.md`. The UI also uses:
 
 - `GET /api/config`
-- `POST /api/coordinator/login {passcode}` (10 failed attempts per address per 15 minutes)
+- `POST /api/coordinator/login {passcode}` (30 wrong passcodes per address per 15 minutes)
 - `POST /api/intake/:id/confirm` and `/correct` with `x-lantern-intake-token`
 - `POST /api/records/:id/review {note}` (coordinator); notes are validated then discarded to avoid storing new personal data
 - `POST /api/matches/:id/decline` and `/override {reason}` (coordinator)

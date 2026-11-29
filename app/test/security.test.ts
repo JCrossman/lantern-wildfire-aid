@@ -98,6 +98,20 @@ describe("intake limits", () => {
     expect((await correction).status).toBe(200);
     await request(app).post(`/api/intake/${first.id}/confirm`).set("x-lantern-intake-token", first.intake_token).expect(200);
   });
+  it("does not report a correction as saved when the scenario was reloaded while it was read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = () => new Response("{}", { status: 500 });
+    vi.stubGlobal("fetch", vi.fn(async () => failed()));
+    const app = createApp(new Store(ai), { ai, serviceSecret: "test-service-only" });
+    const first = (await request(app).post("/api/intake").send(message).expect(201)).body;
+    let answer: (() => void) | undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(done => { answer = () => done(failed()); })));
+    const correction = request(app).post(`/api/intake/${first.id}/correct`).set("x-lantern-intake-token", first.intake_token).send(message).then(r => r);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await request(app).post("/api/admin/reset").set("x-lantern-service-secret", "test-service-only").expect(200);
+    answer!();
+    expect((await correction).status).toBe(404);
+  });
   it("asks for a resend when a new draft is dropped before its reply", async () => {
     const store = new Store();
     const intake = store.intake.bind(store);

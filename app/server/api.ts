@@ -120,10 +120,13 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
       res.status(409).json({ error: "A coordinator must release the existing reservation before changing these details." }); return;
     }
     const input = intakeSchema.parse(req.body);
-    const release = store.hold(record.id);
+    const owning = store;
+    const release = owning.hold(record.id);
     // Hold the draft until the change is saved: another intake must not drop it in between.
     try {
-      const result = await parseIntake(input.text, input.lang, store.ai, takeAiCall);
+      const result = await parseIntake(input.text, input.lang, owning.ai, takeAiCall);
+      // A scenario reload while the message was being read replaced the store that held this draft.
+      if (store !== owning) { res.status(404).json({ error: "This request was not found." }); return; }
       Object.assign(record, result.parsed, { redacted_text: result.redacted.text, pii_redacted: result.redacted.changed, parser_mode: result.mode, confirmed: false, human_reviewed: false });
       store.refresh();
       res.json({ ...record, understood_card: { title: "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true } });

@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  service:
+    name: ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ui-kit, app, pass, pay]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.service }}/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        if: matrix.service == 'pay'
+        run: npm run typecheck
+      - name: Test
+        # ui-kit has no tests; its build type-checks it and bundles the demo.
+        if: matrix.service != 'ui-kit'
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  pay-e2e:
+    name: pay browser journey
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: pay
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: pay/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  repo:
+    name: seed data, scripts and e2e install
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node story/data/check-invariant.mjs
+      - run: node story/data/check-labels.mjs
+      - run: bash -n infra/deploy.sh infra/pass-lossless.sh scripts/run-all-local.sh
+      - name: Compile Bicep
+        run: az bicep build --file infra/apps.bicep --stdout > /dev/null
+      - name: Install and load the hosted-site browser specs (not run; they target live services)
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright test --list

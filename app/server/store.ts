@@ -29,10 +29,10 @@ export class Store {
   seedSource = "Small local example";
   constructor(public ai: AIConfig = {}) {}
 
-  async intake(post: SeedPost, confirmed = false, rulesOnly = false) {
+  async intake(post: SeedPost, confirmed = false, rulesOnly = false, takeCall?: () => boolean) {
     // Refuse before any AI call when nothing could be dropped to make room.
     if (this.records.length >= this.recordLimit && this.oldestDraft() < 0) throw new RecordLimitError();
-    const { parsed, redacted, mode } = await parseIntake(post.text, post.lang, rulesOnly ? {} : this.ai);
+    const { parsed, redacted, mode } = await parseIntake(post.text, post.lang, rulesOnly ? {} : this.ai, takeCall);
     const id = randomUUID();
     const record: AidRecord = {
       ...parsed, id, household_id: post.household_id, first_name: post.first_name ? redact(post.first_name).text.split(/\s/)[0] : undefined,
@@ -67,8 +67,17 @@ export class Store {
     this.refresh();
     return record;
   }
-  /** A draft that was never confirmed: private, unmatched and safe to drop. */
-  private oldestDraft() { return this.records.findIndex(r => !r.confirmed && !r.household_id); }
+  private held = new Map<string, number>();
+  /** Keeps a draft from being dropped while a change to it is in progress. Call the result when done. */
+  hold(id: string) {
+    this.held.set(id, (this.held.get(id) ?? 0) + 1);
+    return () => {
+      const left = this.held.get(id)! - 1;
+      if (left) this.held.set(id, left); else this.held.delete(id);
+    };
+  }
+  /** A draft that was never confirmed and is not being changed: private, unmatched and safe to drop. */
+  private oldestDraft() { return this.records.findIndex(r => !r.confirmed && !r.household_id && !this.held.has(r.id)); }
   /** At the limit, abandoned drafts give way so that they cannot block new requests. Confirmed records are kept. */
   private makeRoom() {
     if (this.records.length < this.recordLimit) return;

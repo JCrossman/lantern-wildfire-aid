@@ -94,7 +94,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   });
   app.post("/api/intake", intakeLimit, async (req, res) => {
     const input = intakeSchema.parse(req.body);
-    const record = await store.intake(input, false, !takeAiCall());
+    const record = await store.intake(input, false, false, takeAiCall);
     const token = randomBytes(24).toString("hex");
     store.access.set(record.id, token);
     res.status(201).json({
@@ -118,7 +118,8 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
       res.status(409).json({ error: "A coordinator must release the existing reservation before changing these details." }); return;
     }
     const input = intakeSchema.parse(req.body);
-    const result = await parseIntake(input.text, input.lang, takeAiCall() ? store.ai : {});
+    const release = store.hold(record.id);
+    const result = await parseIntake(input.text, input.lang, store.ai, takeAiCall).finally(release);
     Object.assign(record, result.parsed, { redacted_text: result.redacted.text, pii_redacted: result.redacted.changed, parser_mode: result.mode, confirmed: false, human_reviewed: false });
     store.refresh();
     res.json({ ...record, understood_card: { title: "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true } });

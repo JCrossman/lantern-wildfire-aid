@@ -125,10 +125,11 @@ export interface AIConfig {
   deployment?: string;
   clientId?: string;
 }
-export async function parseIntake(raw: string, lang: Language | undefined, ai: AIConfig = {}) {
+/** takeCall is asked only when a request to the AI service is about to be made; false means use the local rules. */
+export async function parseIntake(raw: string, lang: Language | undefined, ai: AIConfig = {}, takeCall: () => boolean = () => true) {
   const redacted = redact(raw);
   const fallback = parseRules(redacted.text, lang);
-  if (!ai.endpoint || (!ai.key && !ai.clientId) || !ai.deployment || fallback.safety_flag === "prompt_injection") {
+  if (!ai.endpoint || (!ai.key && !ai.clientId) || !ai.deployment || fallback.safety_flag === "prompt_injection" || !takeCall()) {
     return { parsed: fallback, redacted, mode: "rules" as const };
   }
   try {

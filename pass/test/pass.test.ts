@@ -10,6 +10,7 @@ import { createWalletRouter } from "../src/wallet/index.js";
 import { roles, type Role } from "../src/types.js";
 
 const secret = "unit-test-only-service-secret";
+const deskPasscode = "unit-test-desk-passcode";
 const unavailable = async () => { throw new Error("Upstream offline in test"); };
 let clock: number;
 let store: PassStore;
@@ -21,7 +22,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   clock = Date.UTC(2026, 10, 28, 19);
   store = new PassStore("/missing-test-seeds", undefined, () => clock);
-  api = createApp({ store, serviceSecret: secret, fetcher: unavailable }).app;
+  api = createApp({ store, serviceSecret: secret, deskPasscode, fetcher: unavailable }).app;
   householdId = store.state.households[0].household_id;
   const pass = store.issue(store.state.households[0], "signed_in", "2468");
   code = pass.code; id = pass.id;
@@ -30,7 +31,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 const service = (path: string) => request(api).post(path).set("x-lantern-service-secret", secret);
 async function desk(role: Role) {
   const agent = request.agent(api);
-  await agent.post("/api/desk/login").send({ role }).expect(200);
+  await agent.post("/api/desk/login").send({ role, passcode: deskPasscode }).expect(200);
   return agent;
 }
 
@@ -374,5 +375,30 @@ describe("authorization and integrations", () => {
     const info = await agent.get("/oidc/userinfo").set("Authorization", `Bearer ${token.body.access_token}`).expect(200);
     expect(info.body).toEqual({ sub: householdId, given_name: "Marguerite", locale: "en", simulated: true });
     await agent.post("/oidc/token").send(grant).expect(400);
+  });
+});
+
+describe("desk sign-in", () => {
+  const login = (body: object, address = "203.0.113.5") => request(api).post("/api/desk/login").set("X-Forwarded-For", address).send(body);
+  it("needs the desk passcode and starts no session without it", async () => {
+    for (const body of [{ role: "pharmacy" }, { role: "pharmacy", passcode: "wrong" }, { role: "pharmacy", passcode: [deskPasscode] }]) {
+      const refused = await login(body).expect(401);
+      expect(refused.headers["set-cookie"]).toBeUndefined();
+    }
+    await login({ role: "pharmacy", passcode: deskPasscode }).expect(200);
+  });
+  it("stays closed when no passcode is configured", async () => {
+    const unset = createApp({ store, fetcher: unavailable }).app;
+    await request(unset).post("/api/desk/login").send({ role: "reception", passcode: "" }).expect(503);
+  });
+  it("locks an address after repeated failures, then lets it back in", async () => {
+    for (let i = 0; i < 10; i++) await login({ role: "food", passcode: "wrong" }).expect(401);
+    const locked = await login({ role: "food", passcode: deskPasscode }).expect(429);
+    expect(Number(locked.headers["retry-after"])).toBe(900);
+    // A spoofed earlier hop does not change the address the proxy reported.
+    await login({ role: "food", passcode: deskPasscode }, "198.51.100.1, 203.0.113.5").expect(429);
+    await login({ role: "food", passcode: deskPasscode }, "203.0.113.6").expect(200);
+    clock += 15 * 60_000;
+    await login({ role: "food", passcode: deskPasscode }).expect(200);
   });
 });

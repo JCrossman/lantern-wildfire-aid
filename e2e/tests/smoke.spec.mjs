@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { assertService, checkError, checkPage, desktop, phone, url } from './helpers.mjs';
+import { assertService, checkError, checkPage, desktop, passcode, phone, url } from './helpers.mjs';
 
 for (const [service, path, device] of [
   ['app', '/', phone], ['app', '/board', desktop], ['pass', '/signin', phone],
@@ -17,6 +17,7 @@ for (const [service, path, device] of [
       expect(response.status()).toBe(200);
       await checkPage(page, `${service}-${path.replaceAll('/', '_')}`, testInfo);
       if (service === 'app' && path === '/board') {
+        await page.getByLabel('Coordinator passcode').fill(passcode('COORDINATOR_PASSCODE'));
         await page.getByRole('button', { name: 'Enter as demo coordinator' }).click();
         await expect(page.getByRole('heading', { name: 'Next actions' })).toBeVisible();
         await checkPage(page, 'coordinator-workspace', testInfo);

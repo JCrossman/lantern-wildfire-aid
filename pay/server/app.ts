@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createLimiter, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { CATEGORIES, Ledger, LedgerError, type ChargeRequest } from "./ledger.js";
 import type { Category } from "./types.js";
 import type { MockPassService } from "./passClient.js";
@@ -13,6 +14,7 @@ export interface AppOptions {
   mock: MockPassService;
   serviceSecret?: string;
   seedDir?: string;
+  /** Cashier and officer sign-in stay closed when their passcode is not set. */
   merchantPasscode?: string;
   govPasscode?: string;
   secureCookies?: boolean;
@@ -47,8 +49,9 @@ export function reseed(opts: Pick<AppOptions, "ledger" | "mock" | "seedDir">) {
 
 export function createApp(opts: AppOptions) {
   const { ledger, mock } = opts;
-  const merchantPasscode = opts.merchantPasscode ?? "2468";
-  const govPasscode = opts.govPasscode ?? "1357";
+  const { merchantPasscode, govPasscode } = opts;
+  // One counter for both sign-ins, so switching between them does not buy more guesses.
+  const loginFailures = createLimiter({ limit: LOGIN_FAILURE_LIMIT, windowMs: LOGIN_WINDOW_MS });
   const sessions = new Map<string, MerchantSession | GovSession>();
   const lookups = new Map<string, GovLookup>();
   const LOOKUP_TTL = 60 * 60 * 1000;
@@ -94,6 +97,13 @@ export function createApp(opts: AppOptions) {
     next();
   }
 
+  function loginGate(req: Request, res: Response, next: NextFunction) {
+    const wait = loginFailures.retryAfter(req.ip ?? "unknown");
+    if (wait) return res.set("Retry-After", String(wait)).status(429).json({ error: "too_many_attempts", message: "Too many sign-in attempts. Please wait 15 minutes and try again." });
+    next();
+  }
+  const notSetUp = { error: "login_not_configured", message: "Sign-in is not set up for this service." };
+
   // -------------------------------------------------------------- health / admin
   app.get("/healthz", (_req, res) => {
     res.json({ ok: true, service: "lantern-pay", invariant_ok: ledger.totals().invariant_ok });
@@ -115,11 +125,13 @@ export function createApp(opts: AppOptions) {
       merchants: [...ledger.merchants.values()].map((m) => ({ merchant_id: m.merchant_id, name: m.name, store: m.store, category: m.category })),
     });
   });
-  app.post("/api/merchant/login", (req, res) => {
+  app.post("/api/merchant/login", loginGate, (req, res) => {
+    if (!merchantPasscode) return res.status(503).json(notSetUp);
     const { merchant_id, passcode } = req.body ?? {};
     const cashier = cleanName(req.body?.cashier);
     const m = typeof merchant_id === "string" ? ledger.merchants.get(merchant_id) : undefined;
-    if (!m || !cashier || typeof passcode !== "string" || !safeEq(passcode, merchantPasscode)) {
+    if (!m || !cashier || !passcodeMatches(passcode, merchantPasscode)) {
+      loginFailures.hit(req.ip ?? "unknown");
       return res.status(401).json({ error: "bad_login", message: "That store, name or passcode didn't match. Please check and try again." });
     }
     res.cookie(M_COOKIE, newSession({ role: "merchant", merchant_id: m.merchant_id, cashier }), cookieOpts);
@@ -185,10 +197,12 @@ export function createApp(opts: AppOptions) {
   });
 
   // -------------------------------------------------------------- government
-  app.post("/api/gov/login", (req, res) => {
+  app.post("/api/gov/login", loginGate, (req, res) => {
+    if (!govPasscode) return res.status(503).json(notSetUp);
     const officer = cleanName(req.body?.officer);
     const passcode = req.body?.passcode;
-    if (!officer || typeof passcode !== "string" || !safeEq(passcode, govPasscode)) {
+    if (!officer || !passcodeMatches(passcode, govPasscode)) {
+      loginFailures.hit(req.ip ?? "unknown");
       return res.status(401).json({ error: "bad_login", message: "That name or passcode didn't match. Please try again." });
     }
     res.cookie(G_COOKIE, newSession({ role: "gov", officer }), cookieOpts);

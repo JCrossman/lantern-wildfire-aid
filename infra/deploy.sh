@@ -15,6 +15,7 @@ cd "$root"
 group=rg-lantern-hackathon
 subscription=${AZURE_SUBSCRIPTION_ID:-$(az account show --query id -o tsv)}
 azl() { az "$@" --subscription "$subscription" --only-show-errors; }
+source "$root/infra/secrets.sh"
 registry=$(azl acr list -g "$group" --query '[].name' -o tsv)
 [[ "$registry" =~ ^[a-z0-9]+$ ]] || { echo "Expected exactly one registry in $group in your subscription." >&2; exit 1; }
 login_server=$(azl acr show -g "$group" -n "$registry" --query loginServer -o tsv)
@@ -31,6 +32,9 @@ if [[ "${LANTERN_REF:-HEAD}" == HEAD && -n $(git status --porcelain -- "$service
   echo "Commit service, seed and kit changes before deploying; only committed files can be uploaded." >&2; exit 1
 fi
 
+# A new image refuses to start without its passcodes, so check for them before building.
+if [[ "$build_only" != 1 ]]; then lantern_ensure_passcodes "$service" "$group" "$app" check; fi
+
 # Assemble an allowlisted build context; never upload the worktree or local signing material.
 stage=$(mktemp -d "${TMPDIR:-/tmp}/lantern-build.XXXXXXXX")
 trap 'find "$stage" -depth -delete' EXIT
@@ -44,7 +48,10 @@ tag="$(git rev-parse --short=12 "$ref")-$(openssl rand -hex 3)"
 image="$login_server/lantern/$service:$tag"
 azl acr build -r "$registry" -t "lantern/$service:$tag" --platform linux/amd64 "$stage"
 if [[ "$build_only" == 1 ]]; then printf 'Built %s (no revision created)\n' "$image"; exit 0; fi
-revision=$(azl containerapp update -g "$group" -n "$app" --image "$image" --revision-suffix "r$tag" --query properties.latestRevisionName -o tsv)
+lantern_ensure_passcodes "$service" "$group" "$app" apply
+env_vars=()
+for name in $(lantern_passcode_names "$service"); do env_vars+=("$name=secretref:$(lantern_secret_name "$name")"); done
+revision=$(azl containerapp update -g "$group" -n "$app" --image "$image" --revision-suffix "r$tag" --set-env-vars "${env_vars[@]}" --query properties.latestRevisionName -o tsv)
 [[ "$revision" == "$app--r$tag" ]] || { echo "Unexpected revision: $revision" >&2; exit 1; }
 for _ in {1..60}; do
   ready=$(azl containerapp show -g "$group" -n "$app" --query properties.latestReadyRevisionName -o tsv)

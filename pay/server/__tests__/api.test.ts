@@ -7,6 +7,8 @@ import { PAY_ROOT } from "../seed.js";
 import { join } from "node:path";
 
 const SECRET = "test-secret-123";
+const CASHIER_PASSCODE = "test-cashier-passcode";
+const OFFICER_PASSCODE = "test-officer-passcode";
 let app: ReturnType<typeof createApp>;
 let ledger: Ledger;
 
@@ -15,17 +17,17 @@ beforeEach(() => {
   ledger = new Ledger(new MockPassClient(mock));
   const seedDir = join(PAY_ROOT, "seed-stub");
   reseed({ ledger, mock, seedDir });
-  app = createApp({ ledger, mock, seedDir, serviceSecret: SECRET, staticDir: "/nonexistent" });
+  app = createApp({ ledger, mock, seedDir, serviceSecret: SECRET, staticDir: "/nonexistent", merchantPasscode: CASHIER_PASSCODE, govPasscode: OFFICER_PASSCODE });
 });
 
 async function merchantAgent(merchant_id = "m_northfield_1", cashier = "Sam") {
   const agent = request.agent(app);
-  await agent.post("/api/merchant/login").send({ merchant_id, cashier, passcode: "2468" }).expect(200);
+  await agent.post("/api/merchant/login").send({ merchant_id, cashier, passcode: CASHIER_PASSCODE }).expect(200);
   return agent;
 }
 async function govAgent() {
   const agent = request.agent(app);
-  await agent.post("/api/gov/login").send({ officer: "Alex", passcode: "1357" }).expect(200);
+  await agent.post("/api/gov/login").send({ officer: "Alex", passcode: OFFICER_PASSCODE }).expect(200);
   return agent;
 }
 
@@ -50,7 +52,7 @@ describe("http api", () => {
 
   it("rejects bad logins", async () => {
     await request(app).post("/api/merchant/login").send({ merchant_id: "m_northfield_1", cashier: "Sam", passcode: "0000" }).expect(401);
-    await request(app).post("/api/gov/login").send({ officer: "Alex", passcode: "2468" }).expect(401);
+    await request(app).post("/api/gov/login").send({ officer: "Alex", passcode: CASHIER_PASSCODE }).expect(401);
   });
 
   it("headline flow over HTTP, visible on /gov and to the pass service", async () => {
@@ -128,3 +130,39 @@ describe("http api", () => {
     expect(refreshed.body.topups).toHaveLength(1);
   });
 });
+
+describe("sign-in protection", () => {
+  const cashier = (passcode: unknown, address = "203.0.113.5") =>
+    request(app).post("/api/merchant/login").set("X-Forwarded-For", address).send({ merchant_id: "m_northfield_1", cashier: "Sam", passcode });
+  const officer = (passcode: unknown, address = "203.0.113.5") =>
+    request(app).post("/api/gov/login").set("X-Forwarded-For", address).send({ officer: "Alex", passcode });
+
+  it("refuses the old published passcodes and non-string values", async () => {
+    await cashier("2468").expect(401);
+    await officer("1357").expect(401);
+    await officer([OFFICER_PASSCODE]).expect(401);
+  });
+
+  it("stays closed when no passcode is configured", async () => {
+    const unset = createApp({ ledger, mock: new MockPassService(), serviceSecret: SECRET, staticDir: "/nonexistent" });
+    await request(unset).post("/api/merchant/login").send({ merchant_id: "m_northfield_1", cashier: "Sam", passcode: "2468" }).expect(503);
+    await request(unset).post("/api/gov/login").send({ officer: "Alex", passcode: "1357" }).expect(503);
+  });
+
+  it("counts failures across both sign-ins and locks only that address", async () => {
+    for (let i = 0; i < 5; i++) {
+      await cashier("wrong").expect(401);
+      await officer("wrong").expect(401);
+    }
+    const locked = await officer(OFFICER_PASSCODE).expect(429);
+    expect(locked.body.error).toBe("too_many_attempts");
+    expect(Number(locked.headers["retry-after"])).toBeGreaterThan(0);
+    await cashier(CASHIER_PASSCODE).expect(429);
+    await cashier(CASHIER_PASSCODE, "203.0.113.6").expect(200);
+  });
+
+  it("does not count successful sign-ins", async () => {
+    for (let i = 0; i < 12; i++) await cashier(CASHIER_PASSCODE).expect(200);
+  });
+});
+

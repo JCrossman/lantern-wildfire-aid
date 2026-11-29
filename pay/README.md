@@ -14,13 +14,13 @@ One Express service (port 4003) serves three things:
 
 ## Demo
 
-1. Cashier: open `/`, pick **Northfield Market, Store #1**, type a first name, passcode **2468**.
+1. Cashier: open `/`, pick **Northfield Market, Store #1**, type a first name and the cashier passcode (`MERCHANT_PASSCODE`).
 2. Scan the resident's Lantern pass QR (camera, bundled jsQR decoder) or type its code. With the built-in Pass mock (`PASS_MOCK=on`), use `DEMO-0200`, PIN `1234`.
 3. Enter **$43.18**, the holder enters the PIN: approved, **$156.82** left. A second charge of **$190.00** is declined: "Up to $156.82 is available." with what to say and what to do; the cashier can use the available amount and take the rest another way.
-4. Program office: open `/gov` in another browser, any name, passcode **1357**. The sale and the decline appear on the live feed without a reload.
+4. Program office: open `/gov` in another browser, any name, the officer passcode (`GOV_PASSCODE`). The sale and the decline appear on the live feed without a reload.
 5. **Add funds to a pass**: type or scan the pass code, pick the category, enter an amount ($1 to $1,000) and a reason. The new balance shows on the gov page, on the cashier's open pass (within about 3 seconds) and on the resident's Lantern pass page (Pass polls every 3 seconds).
 
-Passcodes and PINs are simulated and published on purpose. They are not security controls.
+Passcodes are never published: they come from the environment (see Configuration). The mock holder PIN above is fictional test data. Neither is real identity verification.
 
 ## Ledger rules (no AI in the money path)
 
@@ -49,6 +49,7 @@ After a capture, void or top-up, Pay calls Pass `POST /api/internal/activity` an
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `4003` | HTTP port |
+| `MERCHANT_PASSCODE`, `GOV_PASSCODE` | none | Cashier and officer sign-in. Production refuses to start unless both are at least 12 characters; local runs without them print a random one. 10 failed sign-ins per address pause sign-in for 15 minutes. |
 | `SERVICE_SECRET` | none | Shared service-to-service secret (Container Apps secret, never committed). Without it the service endpoints are off. |
 | `PASS_URL` | `http://localhost:4002` | Lantern Pass base URL |
 | `PASS_MOCK` | `auto` | `on` = in-process Pass mock, `off` = real Pass only, `auto` = mock only when Pass is unreachable |
@@ -66,6 +67,6 @@ npm test               # Vitest: ledger rules, concurrency, idempotency, void wi
 npm run build && npm run test:e2e   # Playwright phone smoke test (Pass mock): $43.18, $156.82 left, $190 declined, gov feed, add $50 live
 ```
 
-Run the smoke test against a deployment with `E2E_BASE_URL=https://... npm run test:e2e` only when the deployment uses the Pass mock, because it writes to the ledger.
+Run the smoke test against a deployment with `E2E_BASE_URL=https://... npm run test:e2e` only when the deployment uses the Pass mock, because it writes to the ledger. Supply that deployment's `MERCHANT_PASSCODE` and `GOV_PASSCODE` in the environment.
 
 Deploy: `infra/deploy.sh pay` from the repo root (Container Apps, minReplicas 1).

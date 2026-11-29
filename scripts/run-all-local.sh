@@ -26,6 +26,11 @@ const ports = { app: process.env.APP_PORT, pass: process.env.PASS_PORT, pay: pro
 const env = { ...process.env, APP_URL: `http://localhost:${ports.app}`, PASS_URL: `http://localhost:${ports.pass}`,
   PAY_URL: `http://localhost:${ports.pay}`, SEED_DIR: resolve('story/data'),
   SERVICE_SECRET: process.env.SERVICE_SECRET || randomBytes(32).toString('hex') };
+for (const name of ['COORDINATOR_PASSCODE', 'DESK_PASSCODE', 'MERCHANT_PASSCODE', 'GOV_PASSCODE']) {
+  if (env[name]) continue;
+  env[name] = randomBytes(12).toString('base64url');
+  console.log(`${name} for this local run: ${env[name]}`);
+}
 const children = [];
 let stopping = false;
 function stop(code) {

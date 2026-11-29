@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// Against a deployment (E2E_BASE_URL), supply that deployment's passcodes in the environment.
+const CASHIER_PASSCODE = process.env.MERCHANT_PASSCODE ?? "e2e-cashier-passcode";
+const OFFICER_PASSCODE = process.env.GOV_PASSCODE ?? "e2e-officer-passcode";
+
 // Headline story against the in-process Pass mock: demo pass DEMO-0200, PIN 1234, $200 groceries.
 const fill = async (page: Page, testId: string, value: string) => {
   // GoA inputs put the test id on the inner <input> inside the web component's shadow root.
@@ -18,7 +22,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await gov.goto("/gov");
   await expect(gov.getByText(banner)).toBeVisible();
   await fill(gov, "gov-officer", "Sam");
-  await fill(gov, "gov-passcode", "1357");
+  await fill(gov, "gov-passcode", OFFICER_PASSCODE);
   await gov.getByTestId("gov-signin").click();
   await expect(gov.getByTestId("gov-invariant")).toContainText("Ledger balances");
   await expect(gov.locator(".lp-live")).toHaveText("Live");
@@ -32,7 +36,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await expect(page.getByText(banner)).toBeVisible();
   await page.getByRole("combobox", { name: "Store" }).selectOption("m_northfield_1");
   await fill(page, "merchant-cashier", "Alex");
-  await fill(page, "merchant-passcode", "2468");
+  await fill(page, "merchant-passcode", CASHIER_PASSCODE);
   await page.getByTestId("merchant-signin").click();
   await fill(page, "merchant-code", "DEMO-0200");
   await page.getByTestId("merchant-check").click();

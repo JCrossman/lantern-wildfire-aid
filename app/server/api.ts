@@ -5,9 +5,21 @@ import { z } from "zod";
 import { languages } from "./model.js";
 import { held } from "./matcher.js";
 import { parseIntake, type AIConfig } from "./parser.js";
-import { loadSeed, Store } from "./store.js";
+import { createLimiter, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
+import { loadSeed, RecordLimitError, Store } from "./store.js";
 
-interface Config { serviceSecret?: string; ai?: AIConfig; seedDir?: string; passUrl?: string; payUrl?: string; production?: boolean }
+export const INTAKE_LIMIT_PER_ADDRESS = 30;
+export const INTAKE_WINDOW_MS = 10 * 60_000;
+export const AI_CALLS_PER_HOUR = 300;
+interface Config {
+  serviceSecret?: string; ai?: AIConfig; seedDir?: string; passUrl?: string; payUrl?: string; production?: boolean;
+  /** Coordinator sign-in stays closed when this is not set. */
+  coordinatorPasscode?: string;
+  /** Intake messages one client address may send per 10 minutes. */
+  intakeLimit?: number;
+  /** AI parsing calls allowed per hour across all clients; beyond it intake uses the local rules. */
+  aiCallsPerHour?: number;
+}
 const intakeSchema = z.object({ text: z.string().trim().min(3).max(6000), lang: z.enum(languages).optional(), channel: z.enum(["web", "sms", "email", "voice", "social", "facebook", "reddit", "whatsapp"]).default("web") });
 const validSecret = (value: string | undefined, secret: string | undefined) =>
   !!secret && !!value && Buffer.byteLength(value) === Buffer.byteLength(secret) && timingSafeEqual(Buffer.from(value), Buffer.from(secret));
@@ -16,7 +28,17 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   let store = initialStore;
   const app = express();
   const sessions = new Map<string, number>();
+  const loginFailures = createLimiter({ limit: LOGIN_FAILURE_LIMIT, windowMs: LOGIN_WINDOW_MS });
+  const intakes = createLimiter({ limit: config.intakeLimit ?? INTAKE_LIMIT_PER_ADDRESS, windowMs: INTAKE_WINDOW_MS });
+  const aiCalls = createLimiter({ limit: config.aiCallsPerHour ?? AI_CALLS_PER_HOUR, windowMs: 60 * 60_000 });
+  const takeAiCall = () => {
+    if (aiCalls.retryAfter("all")) return false;
+    aiCalls.hit("all");
+    return true;
+  };
   app.disable("x-powered-by");
+  // Container Apps ingress is the one proxy in front of this service; req.ip is the address it saw.
+  app.set("trust proxy", 1);
   app.use(express.json({ limit: "12kb" }));
   app.use((req, res, next) => {
     res.set({ "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY" });
@@ -40,6 +62,13 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     }
     next();
   };
+  const intakeLimit: RequestHandler = (req, res, next) => {
+    const key = req.ip ?? "unknown";
+    const wait = intakes.retryAfter(key);
+    if (wait) { res.set("Retry-After", String(wait)).status(429).json({ error: "Too many messages from this connection. Please wait a few minutes and try again." }); return; }
+    intakes.hit(key);
+    next();
+  };
   app.get("/healthz", (_req, res) => res.json({ ok: true, service: "lantern-app" }));
   app.get("/favicon.ico", (_req, res) => res.status(204).end());
   app.get("/api/config", (_req, res) => res.json({
@@ -47,7 +76,15 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     pass_url: config.passUrl ?? "http://localhost:4002", pay_url: config.payUrl ?? "http://localhost:4003",
     simulated: true,
   }));
-  app.post("/api/coordinator/login", (_req, res) => {
+  app.post("/api/coordinator/login", (req, res) => {
+    if (!config.coordinatorPasscode) { res.status(503).json({ error: "Coordinator sign-in is not set up." }); return; }
+    const address = req.ip ?? "unknown";
+    const wait = loginFailures.retryAfter(address);
+    if (wait) { res.set("Retry-After", String(wait)).status(429).json({ error: "Too many sign-in attempts. Please wait 15 minutes and try again." }); return; }
+    if (!passcodeMatches(req.body?.passcode, config.coordinatorPasscode)) {
+      loginFailures.hit(address);
+      res.status(401).json({ error: "That passcode did not match. Please try again." }); return;
+    }
     for (const [key, expires] of sessions) if (expires < Date.now()) sessions.delete(key);
     if (sessions.size > 200) { res.status(429).json({ error: "Too many demo sessions. Please try again later." }); return; }
     const token = randomBytes(24).toString("hex");
@@ -55,9 +92,9 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     res.cookie("lantern_coordinator", token, { httpOnly: true, sameSite: "strict", secure: config.production, maxAge: 4 * 60 * 60 * 1000 });
     res.json({ role: "coordinator", simulated: true });
   });
-  app.post("/api/intake", async (req, res) => {
+  app.post("/api/intake", intakeLimit, async (req, res) => {
     const input = intakeSchema.parse(req.body);
-    const record = await store.intake(input);
+    const record = await store.intake(input, false, !takeAiCall());
     const token = randomBytes(24).toString("hex");
     store.access.set(record.id, token);
     res.status(201).json({
@@ -74,14 +111,14 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     store.log("Intake confirmed by its holder", record.id);
     res.json({ record, matches: store.matches.filter(m => m.need_id === record.id || m.offer_id === record.id) });
   });
-  app.post("/api/intake/:id/correct", owner, async (req, res) => {
+  app.post("/api/intake/:id/correct", owner, intakeLimit, async (req, res) => {
     const record = store.records.find(r => r.id === req.params.id);
     if (!record) { res.status(404).json({ error: "This request was not found." }); return; }
     if (store.matches.some(m => (m.need_id === record.id || m.offer_id === record.id) && (m.status === "confirmed" || m.status === "awaiting_consent"))) {
       res.status(409).json({ error: "A coordinator must release the existing reservation before changing these details." }); return;
     }
     const input = intakeSchema.parse(req.body);
-    const result = await parseIntake(input.text, input.lang, store.ai);
+    const result = await parseIntake(input.text, input.lang, takeAiCall() ? store.ai : {});
     Object.assign(record, result.parsed, { redacted_text: result.redacted.text, pii_redacted: result.redacted.changed, parser_mode: result.mode, confirmed: false, human_reviewed: false });
     store.refresh();
     res.json({ ...record, understood_card: { title: "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true } });
@@ -141,6 +178,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   app.get("/{*path}", (_req, res) => res.sendFile("index.html", { root: staticDir }));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (error instanceof z.ZodError) { res.status(400).json({ error: "Check the details and try again.", fields: error.issues.map(i => i.path.join(".")) }); return; }
+    if (error instanceof RecordLimitError) { res.status(503).json({ error: error.message }); return; }
     if (error instanceof SyntaxError) { res.status(400).json({ error: "Send a valid JSON request." }); return; }
     console.error("Request failed.", error instanceof Error ? error.name : "Unknown error");
     res.status(500).json({ error: "We could not complete that step. Please try again or ask a coordinator." });

@@ -16,6 +16,6 @@ export default defineConfig({
         command: "node dist/server/index.js",
         url: `${BASE}/healthz`,
         reuseExistingServer: false,
-        env: { PORT: String(PORT), PASS_MOCK: "on", SERVICE_SECRET: "e2e-secret", NODE_ENV: "test" },
+        env: { PORT: String(PORT), PASS_MOCK: "on", SERVICE_SECRET: "e2e-secret", NODE_ENV: "test", MERCHANT_PASSCODE: process.env.MERCHANT_PASSCODE ?? "e2e-cashier-passcode", GOV_PASSCODE: process.env.GOV_PASSCODE ?? "e2e-officer-passcode" },
       },
 });

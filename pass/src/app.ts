@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import QRCode from "qrcode";
+import { createLimiter, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { PassStore } from "./store.js";
 import { roles, type Allowance, type Household, type Role, type Service, type Tier } from "./types.js";
 
@@ -15,6 +16,8 @@ interface Options {
   payUrl?: string;
   passUrl?: string;
   demoAuth?: boolean;
+  /** Desk sign-in stays closed when this is not set. */
+  deskPasscode?: string;
   seedDir?: string;
   fetcher?: typeof fetch;
   walletRouter?: Router & { availability?: () => { apple: boolean; google: boolean }; refreshPass?: (householdId: string) => Promise<unknown> };
@@ -29,6 +32,7 @@ export function createApp(options: Options) {
   const app = express();
   const { store } = options;
   const sessions = new Map<string, Session>();
+  const loginFailures = createLimiter({ limit: LOGIN_FAILURE_LIMIT, windowMs: LOGIN_WINDOW_MS, now: () => store.now() });
   const authCodes = new Map<string, { householdId: string; redirectUri: string; expires: number }>();
   const accessTokens = new Map<string, Session>();
   const installTransfers = new Map<string, InstallTransfer>();
@@ -260,7 +264,15 @@ export function createApp(options: Options) {
 
   app.post("/api/desk/login", (req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated desk sign-in is turned off." }); return; }
+    if (!options.deskPasscode) { res.status(503).json({ error: "Desk sign-in is not set up." }); return; }
+    const address = req.ip ?? "unknown";
+    const wait = loginFailures.retryAfter(address);
+    if (wait) { res.set("Retry-After", String(wait)).status(429).json({ error: "Too many sign-in attempts. Wait 15 minutes and try again." }); return; }
     if (!isRole(req.body.role)) { res.status(400).json({ error: "Choose a desk role." }); return; }
+    if (!passcodeMatches(req.body.passcode, options.deskPasscode)) {
+      loginFailures.hit(address);
+      res.status(401).json({ error: "That desk passcode did not match. Try again." }); return;
+    }
     setSession(res, { role: req.body.role });
     res.json({ role: req.body.role, simulated: true });
   });

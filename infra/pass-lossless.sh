@@ -24,6 +24,7 @@ files=(pass.json wallet-registrations.json)
 subscription=${AZURE_SUBSCRIPTION_ID:-$(az account show --query id -o tsv)}
 azl() { az "$@" --subscription "$subscription" --only-show-errors; }
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+source "$root/infra/secrets.sh"
 private=${LANTERN_PRIVATE_DIR:?Set LANTERN_PRIVATE_DIR to a private directory outside the repository}
 umask 077
 mkdir -p "$private"
@@ -123,9 +124,7 @@ arm|disarm)
     for f in "${files[@]}"; do printf 'disarmed:' > "$private/$f.secret"; done
   fi
   # Set both values in-process so they never appear in a local process list.
-  azpy=${LANTERN_AZ_PYTHON:-$(sed -nE 's#.* (/[^ ]*/bin/python[0-9.]*) -Im azure\.cli.*#\1#p' "$(command -v az)" | head -1)}
-  [[ -x "$azpy" ]] || die "could not locate the Azure CLI's Python to set secrets privately"
-  "$azpy" -I - "$subscription" "$group" "$app" "$private" <<'PY'
+  lantern_az_run "$subscription" "$group" "$app" "$private" <<'PY' || die "could not set the restore secrets"
 import os, sys
 from azure.cli.core import get_default_cli
 sub, group, app, d = sys.argv[1:5]
@@ -147,6 +146,8 @@ stage)
   inc=$(incumbent)
   expected >/dev/null
   azl containerapp secret list -g "$group" -n "$app" --query '[].name' -o tsv | grep -qx pass-restore-state || die "run arm first"
+  # The candidate refuses to start without the desk passcode. Multiple mode: storing it leaves the incumbent alone.
+  lantern_ensure_passcodes pass "$group" "$app" apply || die "desk passcode unavailable"
   suffix="c$(sed -E 's#.*:([0-9a-f]{7}).*#\1#' <<<"$image")-$(openssl rand -hex 5)"
   read -r -d '' boot <<'SH' || true
 set -eu
@@ -175,7 +176,8 @@ SH
       const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, strip(x)])) : v;
       const t = strip(JSON.parse(require("fs").readFileSync(0)).properties.template); const c = t.containers[0];
       c.image = process.env.IMAGE; c.command = ["/bin/sh"]; c.args = ["-c", process.env.BOOT];
-      c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_"));
+      c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_") && e.name !== "DESK_PASSCODE");
+      c.env.push({ name: "DESK_PASSCODE", secretRef: "desk-passcode" });
       c.env.push({ name: "LANTERN_RESTORE_STATE", secretRef: "pass-restore-state" }, { name: "LANTERN_RESTORE_WALLET", secretRef: "pass-restore-wallet" });
       t.revisionSuffix = process.env.SUFFIX;
       process.stdout.write(JSON.stringify({ properties: { template: t } }));' > "$body"

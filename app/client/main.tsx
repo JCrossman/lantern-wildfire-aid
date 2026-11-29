@@ -204,6 +204,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
 function Board() {
   const [data, setData] = useState<BoardData>();
   const [loggedIn, setLoggedIn] = useState(false);
+  const [passcode, setPasscode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("all");
@@ -223,7 +224,8 @@ function Board() {
     try { await api(url, body); await refresh(); setLoggedIn(true); setNotice(message); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
-  if (!loggedIn) return <main id="main" className="public-main"><h1>Coordinator workspace</h1><p className="lead">One clear list. Fewer repeated messages.</p><Callout type="important" heading="Simulated coordinator access">This is an open demo, not real staff authentication. All records are fictional. Never enter real personal details.</Callout>{error && <p role="alert">{error}</p>}<div className="button-row"><GoabButton disabled={busy} onClick={() => action("/api/coordinator/login", {}, "Demo coordinator session started.")}>{busy ? "Opening..." : "Enter as demo coordinator"}</GoabButton></div></main>;
+  function signIn() { if (passcode && !busy) void action("/api/coordinator/login", { passcode }, "Demo coordinator session started."); }
+  if (!loggedIn) return <main id="main" className="public-main"><h1>Coordinator workspace</h1><p className="lead">One clear list. Fewer repeated messages.</p><Callout type="important" heading="Simulated coordinator access">A shared demo passcode protects this page; it is not real staff authentication. All records are fictional. Never enter real personal details.</Callout>{error && <p role="alert">{error}</p>}<form className="coordinator-login" onSubmit={event => { event.preventDefault(); signIn(); }}><label htmlFor="coordinator-passcode">Coordinator passcode</label><input id="coordinator-passcode" type="password" autoComplete="current-password" maxLength={128} value={passcode} onChange={event => setPasscode(event.target.value)} /><div className="button-row"><GoabButton disabled={busy || !passcode} onClick={signIn}>{busy ? "Opening..." : "Enter as demo coordinator"}</GoabButton></div></form></main>;
   const records = data?.records ?? [];
   const shown = records.filter(r => (filter === "all" || r.direction === filter || (filter === "review" && r.needs_human_review && !r.human_reviewed)) && (!accessOnly || r.accessibility.length > 0));
   const matches = data?.matches.filter(m => m.status !== "declined" && (filter === "all" || shown.some(r => r.id === m.need_id || r.id === m.offer_id)) && (!accessOnly || records.some(r => r.id === m.need_id && r.accessibility.length))) ?? [];

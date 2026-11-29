@@ -163,3 +163,6 @@ th { background: #f1f5f8; font-weight: 600; }
   .composer-options { gap: 4px; }
   .chat-confirmation .button-row { flex-direction: row; }
 }
+.coordinator-login { display: grid; gap: .5rem; max-width: 24rem; margin-top: 1.5rem; }
+.coordinator-login label { font-weight: 600; }
+.coordinator-login input { font: inherit; padding: .65rem .75rem; border: 1px solid #666; border-radius: .25rem; }

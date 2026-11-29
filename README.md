@@ -19,6 +19,8 @@ Three parts, one story:
 
 The pitch deck, run sheet, evidence one-pager, judges' Q&A and demo script are in [`story/`](story/README.md). Open `story/deck/index.html` in a browser. Do not reset the shared demo; for rehearsals that charge or top up, use an isolated local stack (see `docs/QA.md`).
 
+Staff pages (`/board`, `/desk`, Pay cashier and `/gov`) need passcodes that the demo host holds; none is published. Local runs print their own. See [`infra/README.md`](infra/README.md).
+
 ## Repo map
 `docs/PLAN.md` the plan and verified evidence · `docs/contract.md` shared contract · `docs/GOA-DESIGN.md` design system setup · `app/` · `pass/` · `pay/` · `story/` (scenario, data, deck, evidence) · `ui-kit/` · `infra/` (Azure, Canada Central).
 

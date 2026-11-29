@@ -30,7 +30,7 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 
 1. Open `story/deck/index.html` in Chrome, full screen (**F**).
 2. Use **←/→**, Space or click to move between slides. **N** shows the speaker notes, and the header shows the slide number and the target time.
-3. Keep three tabs ready behind the deck: the Lantern board, the Pass desk, and Pay with `/gov` side by side. Open the App about a minute before presenting: it scales to zero when idle, so the first load can take more than 10 s, and idling resets its board to the seed (`docs/QA.md`).
+3. Keep three tabs ready behind the deck: the Lantern board, the Pass desk, and Pay with `/gov` side by side, each already signed in with its passcode (held privately by the demo host; none is in this repository). Open the App about a minute before presenting: it scales to zero when idle, so the first load can take more than 10 s, and idling resets its board to the seed (`docs/QA.md`).
 4. In Pay, use the balance on screen: charge a small amount under both the balance and the $150 cap, then try an amount above the balance for the decline. Do not replay $43.18 and $190 on the shared pass, and never reset it.
 5. If the network fails, narrate from the demo slides (5–7); slide 7 shows the sequence measured earlier today.
 6. To rehearse charges or top-ups, use an isolated local stack with fresh data (`docs/QA.md`), never the hosted demo.

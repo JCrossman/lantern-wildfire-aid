@@ -126,7 +126,7 @@ function Login({ onDone }: { onDone: () => void }) {
       <GoabFormItem label="Your first name" helpText="Shown on receipts and the store's transaction list.">
         <GoabInput name="cashier" value={cashier} onChange={(d) => setCashier(d.value)} width="100%" testId="merchant-cashier" autoComplete="given-name" />
       </GoabFormItem>
-      <GoabFormItem label="Store passcode" helpText="Demo passcode: 2468 (simulated).">
+      <GoabFormItem label="Store passcode" helpText="Ask your demo host for the store passcode.">
         <GoabInput name="passcode" type="password" value={passcode} onChange={(d) => setPasscode(d.value)} width="12rem" testId="merchant-passcode" onKeyPress={(d) => d.key === "Enter" && submit()} />
       </GoabFormItem>
       {err && <Notice type="important" heading="Can't sign in yet" ariaLive="assertive">{err}</Notice>}

@@ -8,8 +8,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Every main commit gets its own group so none is dropped; newer branch pushes replace older runs.
+  group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   service:
@@ -24,10 +25,10 @@ jobs:
       run:
         working-directory: ${{ matrix.service }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -51,10 +52,10 @@ jobs:
       run:
         working-directory: pay
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -64,20 +65,41 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
+  image:
+    name: ${{ matrix.service }} image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [app, pass, pay]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the container image from the same context infra/deploy.sh uploads
+        run: |
+          stage=$(mktemp -d)
+          git archive "HEAD:${{ matrix.service }}" | tar -xf - -C "$stage"
+          git archive HEAD ui-kit story/data | tar -xf - -C "$stage"
+          docker build --tag "lantern/${{ matrix.service }}:ci" "$stage"
+
   repo:
     name: seed data, scripts and e2e install
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: node story/data/check-invariant.mjs
       - run: node story/data/check-labels.mjs
-      - run: bash -n infra/deploy.sh infra/pass-lossless.sh scripts/run-all-local.sh
+      - name: Shell syntax
+        # `bash -n a b` only parses `a`, so check one file at a time.
+        run: for f in infra/*.sh scripts/*.sh; do echo "$f"; bash -n "$f"; done
       - name: Compile Bicep
         run: az bicep build --file infra/apps.bicep --stdout > /dev/null
       - name: Install and load the hosted-site browser specs (not run; they target live services)

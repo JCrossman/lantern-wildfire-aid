@@ -13,8 +13,12 @@ let app: ReturnType<typeof createApp>;
 let ledger: Ledger;
 
 beforeEach(() => {
-  const mock = new MockPassService();
-  ledger = new Ledger(new MockPassClient(mock));
+  // A fixed clock inside the seed's validity window: the allowances expire, the tests must not.
+  // Each reading moves on by a millisecond so that the feed keeps its order.
+  let clock = Date.parse("2026-11-28T21:40:00Z");
+  const now = () => new Date(clock++);
+  const mock = new MockPassService(now);
+  ledger = new Ledger(new MockPassClient(mock), { now });
   const seedDir = join(PAY_ROOT, "seed-stub");
   reseed({ ledger, mock, seedDir });
   app = createApp({ ledger, mock, seedDir, serviceSecret: SECRET, staticDir: "/nonexistent", merchantPasscode: CASHIER_PASSCODE, govPasscode: OFFICER_PASSCODE });

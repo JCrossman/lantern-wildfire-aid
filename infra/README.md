@@ -5,8 +5,11 @@
 | Needs and offers | https://lantern-app.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 4001 | 0 |
 | Pass and desk | https://lantern-pass.calmsea-3906c787.canadacentral.azurecontainerapps.io | 4002 | 1 |
 | Merchant and government | https://lantern-pay.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 4003 | 1 |
+| Paths directory (stateless) | https://lantern-paths.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 80 | 1 |
 
 Use synthetic data only. All three new apps and the dedicated registry, model account and Lantern identities live in `rg-lantern-hackathon` in Canada Central. Pass uses the existing `cae-homeward` environment for private Wallet vault access. The other two apps use `cae-poc-factory`. The dedicated Basic registry has admin login disabled; the apps use a managed identity with registry-scoped `AcrPull`. Each service runs at most one replica because the demo stores are not shared across instances. Revisions and restarts can reset in-memory data.
+
+The paths directory is a separate Container App with no demo data or API. Its image contains a static Vite build and links to the live app, Pass and Pay. Rebuild it with `VITE_LANTERN_DIRECTORY_ONLY=true` and `VITE_LANTERN_APP_URL`, `VITE_LANTERN_PASS_URL`, and `VITE_LANTERN_PAY_URL` set to the intended origins (without trailing slashes). Build to a separate output directory so the regular app preview is not overwritten; place `infra/templates/Dockerfile.paths` there as `Dockerfile` before building the image. Update only `lantern-paths`, never the three stateful services, to publish directory changes.
 
 ## Ship a service
 

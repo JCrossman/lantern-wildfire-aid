@@ -68,10 +68,16 @@ async function api<T>(url: string, body?: object, token?: string): Promise<T> {
 }
 
 function App() {
+  if (import.meta.env.VITE_LANTERN_DIRECTORY_ONLY === "true") return <StandalonePaths />;
+  return <LanternApp />;
+}
+
+function LanternApp() {
   const [lang, setLang] = useState<Locale>("en");
   const [config, setConfig] = useState<Config>();
   const [error, setError] = useState("");
   const boardPage = location.pathname.startsWith("/board");
+  const pathsPage = location.pathname === "/paths";
   useEffect(() => { api<Config>("/api/config").then(setConfig).catch(e => setError(String(e.message))); }, []);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   return <>
@@ -82,14 +88,81 @@ function App() {
       url="/" maxContentWidth="1200px" utilities={<button className="language-switch" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "Français" : "English"}</button>}
     />
     <nav className="site-nav" aria-label={lang === "fr" ? "Pages de Lantern" : "Lantern pages"}>
-      <a href="/" aria-current={!boardPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a>
+      <a href="/paths" aria-current={pathsPage ? "page" : undefined}>{lang === "fr" ? "Tous les parcours" : "All paths"}</a>
+      <a href="/" aria-current={!boardPage && !pathsPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a>
       <a href="/board" aria-current={boardPage ? "page" : undefined}>{lang === "fr" ? "Coordination (simulée)" : "Coordinator (simulated)"}</a>
       {config && <a href={`${config.pass_url}/signin`}>{lang === "fr" ? "Votre laissez-passer (simulé)" : "Your pass (simulated)"}</a>}
     </nav>
     {error ? <main id="main" className="public-main"><Callout type="emergency" heading="We could not load Lantern">{error} <a href="/">Try again</a></Callout></main>
-      : boardPage ? <Board /> : <Citizen lang={lang} config={config} />}
-    <footer className="site-footer"><strong>Lantern</strong><span>Say it once. Carry it everywhere.</span><p>{lang === "fr" ? "En cas de danger immédiat, appelez le 911. Pour des conseils de santé en Alberta, appelez le 811." : "For immediate danger, call 911. For health advice in Alberta, call 811."}</p><small>{lang === "fr" ? "Démonstration seulement. Aucun service, réservation ou paiement réel." : "Demonstration only. No real service, booking or payment."}</small></footer>
+      : pathsPage ? <Paths lang={lang} config={config} /> : boardPage ? <Board /> : <Citizen lang={lang} config={config} />}
+    <footer className="site-footer"><strong>Lantern</strong><span>Help that finds you.</span><p>{lang === "fr" ? "En cas de danger immédiat, appelez le 911. Pour des conseils de santé en Alberta, appelez le 811." : "For immediate danger, call 911. For health advice in Alberta, call 811."}</p><small>{lang === "fr" ? "Démonstration seulement. Aucun service, réservation ou paiement réel." : "Demonstration only. No real service, booking or payment."}</small></footer>
   </>;
+}
+
+type PathIconName = "message" | "pass" | "board" | "desk" | "store" | "office";
+type PathItem = { icon: PathIconName; title: string; description: string; href: string | undefined };
+function PathIcon({ name }: { name: PathIconName }) {
+  const paths = {
+    message: <><path d="M4 5h16v11H9l-5 4V5Z" /><path d="M8 9h8M8 12h5" /></>,
+    pass: <><rect x="5" y="3" width="14" height="18" rx="2" /><circle cx="12" cy="9" r="2" /><path d="M8 16c.6-2 2-3 4-3s3.4 1 4 3" /></>,
+    board: <><rect x="4" y="4" width="16" height="16" rx="1" /><path d="M8 8h2m4 0h2M8 12h2m4 0h2M8 16h2m4 0h2" /></>,
+    desk: <><path d="M4 20v-7l8-5 8 5v7M8 20v-5h8v5M12 3v4M10 5h4" /></>,
+    store: <><path d="M4 10v10h16V10M3 10l2-6h14l2 6c-1 2-3 2-4 0-1 2-3 2-5 0-1 2-3 2-5 0-1 2-3 2-4 0ZM8 20v-6h4v6" /></>,
+    office: <><path d="M3 9h18L12 4 3 9ZM5 20h14M4 22h16M7 10v9m5-9v9m5-9v9" /></>,
+  };
+  return <svg className="path-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
+function StandalonePaths() {
+  const [lang, setLang] = useState<Locale>("en");
+  const appUrl = import.meta.env.VITE_LANTERN_APP_URL;
+  const passUrl = import.meta.env.VITE_LANTERN_PASS_URL;
+  const payUrl = import.meta.env.VITE_LANTERN_PAY_URL;
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  if (!appUrl || !passUrl || !payUrl) return <main className="public-main"><h1>Directory configuration missing</h1><p>The demo links are not configured. Contact the demo host.</p></main>;
+  return <>
+    <a className="skip-link" href="#main">Skip to content / Aller au contenu</a>
+    <div className="prototype-banner">Prototype for a hackathon. Simulated data. Not a Government of Alberta service.</div>
+    <div className="microsite-bar"><span className="alpha-tag">Alpha</span><span>{lang === "fr" ? "Prototype Lantern pour un hackathon" : "Lantern hackathon prototype"}</span></div>
+    <GoabAppHeader heading="Lantern" secondaryText={lang === "fr" ? "Soutien lors des évacuations" : "Wildfire evacuation support"}
+      url="/" maxContentWidth="1200px" utilities={<button className="language-switch" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "Français" : "English"}</button>} />
+    <Paths lang={lang} appUrl={appUrl} config={{ ai_mode: "rules", pass_url: passUrl, pay_url: payUrl }} />
+    <footer className="site-footer"><strong>Lantern</strong><span>Help that finds you.</span><p>{lang === "fr" ? "En cas de danger immédiat, appelez le 911. Pour des conseils de santé en Alberta, appelez le 811." : "For immediate danger, call 911. For health advice in Alberta, call 811."}</p><small>{lang === "fr" ? "Démonstration seulement. Aucun service, réservation ou paiement réel." : "Demonstration only. No real service, booking or payment."}</small></footer>
+  </>;
+}
+
+function Paths({ lang, config, appUrl = "" }: { lang: Locale; config?: Config; appUrl?: string }) {
+  const fr = lang === "fr";
+  const resident = [
+    { icon: "message" as const, title: fr ? "Demander ou offrir de l'aide" : "Ask for or offer help", description: fr ? "Décrivez un besoin ou une offre dans une conversation." : "Describe a need or an offer in a conversation.", href: `${appUrl}/` },
+    { icon: "pass" as const, title: fr ? "Ouvrir votre laissez-passer" : "Open your pass", description: fr ? "Choisissez une identité fictive et consultez votre aide simulée." : "Choose a fictional identity and see your simulated support.", href: config && `${config.pass_url}/signin` },
+  ];
+  const staff = [
+    { icon: "board" as const, title: fr ? "Coordination" : "Coordinator", description: fr ? "Examinez les demandes et les jumelages proposés." : "Review requests and suggested matches.", href: `${appUrl}/board` },
+    { icon: "desk" as const, title: fr ? "Poste de service" : "Service desk", description: fr ? "Choisissez un rôle et consultez un laissez-passer." : "Choose a desk role and look up a pass.", href: config && `${config.pass_url}/desk` },
+    { icon: "store" as const, title: fr ? "Caisse du commerce" : "Merchant cashier", description: fr ? "Simulez un achat avec une allocation." : "Simulate a purchase using an allowance.", href: config && `${config.pay_url}/` },
+    { icon: "office" as const, title: fr ? "Bureau du programme" : "Program office", description: fr ? "Consultez et gérez les allocations simulées." : "Review and manage simulated allowances.", href: config && `${config.pay_url}/gov` },
+  ];
+  const pathList = (items: PathItem[]) => <ul className="path-list">{items.map(item => <li key={item.title}>
+    <PathIcon name={item.icon} /><div><h3>{item.href ? <a href={item.href}>{item.title}<span aria-hidden="true"> →</span></a> : item.title}</h3><p>{item.description}</p></div>
+  </li>)}</ul>;
+  return <main id="main" className="paths-main">
+    <header className="paths-intro">
+      <h1>{fr ? "Choisissez votre parcours dans Lantern" : "Choose your path through Lantern"}</h1>
+      <p>{fr ? "Explorez les rôles et voyez comment ils se rejoignent dans cette démonstration d'aide en cas d'évacuation." : "Explore the roles and see how they connect in this wildfire evacuation support demo."}</p>
+      <p className="paths-disclosure">{fr ? "Prototype seulement : personnes, données et transactions fictives. Aucun service ni paiement réel." : "Prototype only: fictional people, data and transactions. No real services or payments."}</p>
+    </header>
+    <section className="paths-map" aria-labelledby="paths-map-title">
+      <div className="paths-section-heading"><h2 id="paths-map-title">{fr ? "Comment les parcours se rejoignent" : "How the paths connect"}</h2><p>{fr ? "Choisissez un lien pour ouvrir ce parcours. Les espaces du personnel nécessitent un code de démonstration." : "Choose a link to open a path. Staff spaces require a demo passcode."}</p></div>
+      <div className="paths-flow">
+        <section className="paths-group paths-resident" aria-labelledby="resident-paths"><div className="group-heading"><span className="group-symbol" aria-hidden="true">●</span><div><h3 id="resident-paths">{fr ? "Personne évacuée ou membre de la communauté" : "Evacuee or community member"}</h3><p>{fr ? "Commencez ici" : "Start here"}</p></div></div>{pathList(resident)}</section>
+        <div className="flow-bridge"><span aria-hidden="true">↓</span><p>{fr ? "Dans la démonstration, le personnel examine les demandes ou utilise le laissez-passer selon son rôle." : "In the demo, staff review requests or use the pass for their role."}</p></div>
+        <section className="paths-group paths-staff" aria-labelledby="staff-paths"><div className="group-heading"><span className="group-symbol" aria-hidden="true">◆</span><div><h3 id="staff-paths">{fr ? "Personnel de démonstration" : "Demo staff"}</h3><p>{fr ? "Choisissez votre rôle" : "Choose your role"}</p></div></div>{pathList(staff)}</section>
+      </div>
+      {!config && <p role="status">{fr ? "Chargement des liens vers les autres applications…" : "Loading links to the other apps…"}</p>}
+      <p className="paths-note">{fr ? "La conversation et le laissez-passer sont des démonstrations distinctes : une demande ne crée pas de compte de laissez-passer." : "Intake and the pass are separate demos: submitting a request does not create a pass account."}</p>
+    </section>
+  </main>;
 }
 interface SpeechResult { results: { [index: number]: { [index: number]: { transcript: string } } } }
 interface SpeechInstance {

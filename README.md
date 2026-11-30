@@ -11,6 +11,8 @@ Three parts, one story:
 3. **Lantern Pay** (`pay/`): a mobile web app for merchants. A cashier scans the pass, sees a government-funded grocery allowance, charges it (holder PIN), and the amount is deducted, visible to the government in real time, and added to the merchant's payable. Settlement is simulated.
 
 ## Live demo (shared, simulated data)
+Start with the [Lantern paths directory](https://lantern-paths.wittywater-928fe7f0.canadacentral.azurecontainerapps.io/) to choose any demo role.
+
 | Part | Start here |
 |---|---|
 | Lantern (intake and matching) | https://lantern-app.wittywater-928fe7f0.canadacentral.azurecontainerapps.io (board: `/board`) |
@@ -20,6 +22,8 @@ Three parts, one story:
 The pitch deck, run sheet, evidence one-pager, judges' Q&A and demo script are in [`story/`](story/README.md). Open `story/deck/index.html` in a browser. Do not reset the shared demo; for rehearsals that charge or top up, use an isolated local stack (see `docs/QA.md`).
 
 Staff pages (`/board`, `/desk`, Pay cashier and `/gov`) need passcodes that the demo host holds; none is published. Local runs print their own. See [`infra/README.md`](infra/README.md).
+
+The Lantern app's `/paths` page also brings the six demo entry points together when deployed. The existing `/` intake address remains unchanged. Links to Pass and Pay use the app's configured `PASS_URL` and `PAY_URL`; the page does not create a pass from an intake request. The public directory is a separate stateless build; see [`infra/README.md`](infra/README.md).
 
 ## Repo map
 `docs/PLAN.md` the plan and verified evidence · `docs/contract.md` shared contract · `docs/GOA-DESIGN.md` design system setup · `app/` · `pass/` · `pay/` · `story/` (scenario, data, deck, evidence) · `ui-kit/` · `infra/` (Azure, Canada Central).

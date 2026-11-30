@@ -34,6 +34,22 @@
 - **Pass rollout:** a Pass candidate built from `627328e` is staged at 0% traffic and receives no requests. The incumbent `r687b488f8a9a-ca54d4` serves 100% and is unchanged. The candidate is on hold pending a user decision, and its restore snapshot is stale and will not be used. `infra/deploy.sh` now refuses a Pass rollout that would lose state; see `infra/pass-lossless.sh`.
 - **Wallet:** QA has still not observed installation and live update on a physical iPhone.
 
+**Nov 30 App cold start removed (user-directed):**
+- **Change:** `lantern-app` minimum replicas 0 → 1 (maximum stays 1, so the board is never split across replicas). This created revision `lantern-app--0000001` from the same image. The board reset once and reseeded itself: 24 records, 6 matches.
+- **Not changed:** Pass and Pay were already at minimum 1 and maximum 1 and got no new revision. `infra/apps.bicep` now sets minimum 1 for every service, so a redeploy keeps this.
+- **Fresh-client time to first byte** (new connection per page, 200 everywhere):
+
+  | Page | Before (App scaled to zero) | Right after | After ~14 min idle |
+  |---|---|---|---|
+  | App `/` | 25.10 s | 0.36 s | 0.41 s |
+  | App `/board` | 0.32 s | 0.33 s | 0.33 s |
+  | Pass `/signin` | 0.42 s | 0.34 s | 0.40 s |
+  | Pass `/desk` | 0.32 s | 0.32 s | 0.33 s |
+  | Pay `/` | 0.42 s | 0.31 s | 0.40 s |
+  | Pay `/gov` | 0.33 s | 0.34 s | 0.35 s |
+
+- **Staff sign-in on the hosted images:** App (`49a17f9`) and Pass (`687b488`) use one-click simulated staff sign-in with no passcode. Hosted Pay (`b1ded8d`) uses its built-in demo passcodes. The `*_PASSCODE` settings exist only in later main code, so setting them has no effect until those images are deployed. Pay keeps its ledger in memory, so any new Pay revision or restart resets it to the seed. A shared staff passcode was therefore not rolled out, and Pass and Pay were left untouched.
+
 ## Run the checks
 
 From `e2e/`: `npm ci && npx playwright install chromium && npm run smoke`. Uses the three deployed URLs by default. Override `APP_URL`, `PASS_URL`, `PAY_URL` for an isolated local stack. The read-only smoke tests check actual service health, visible disclaimer, heading, language, phone overflow, JavaScript errors, axe results and ordinary error responses. Browser traces, screenshots and video are off so test artifacts do not record pass codes, PINs or cookies.

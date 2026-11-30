@@ -131,7 +131,7 @@ What this does and does not guarantee:
 - One-time use stops **replay** of a code someone saw or photographed. It cannot stop someone who uses a stolen code **first**; the PIN limits that for printed codes, and stores still ask for the PIN at purchase.
 - Wallet passes and printed copies cannot rotate. Apple Wallet refreshes only when the device is online and accepts the update, so the Wallet barcode stays the durable `LP1.` code and always needs the PIN.
 - Live codes, desk checks and install transfers are kept **in memory**. A restart ends them; the holder just shows the next code. `pass.json` is unchanged.
-- Three wrong PINs from any path (desk, Pay, printed unlock, phone install) pause PIN entry for that household for 10 minutes. Anyone holding a copy of the pass number can trigger that pause; it protects the funds but can delay the real holder.
+- Three wrong PINs from any path (desk, Pay, printed unlock) pause PIN entry for that household for 10 minutes. Anyone holding a copy of the pass number can trigger that pause; it protects the funds but can delay the real holder.
 
 ### When the network is down
 

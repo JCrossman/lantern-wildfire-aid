@@ -9,8 +9,8 @@ import { PassStore } from "./store.js";
 import { roles, type Allowance, type Household, type PassRecord, type Role, type Service, type Tier } from "./types.js";
 
 interface Session { householdId?: string; role?: Role; readOnly?: boolean; passId?: string; expires: number }
-/** claim holds the SHA-256 of the secret given to the one device that proved the PIN. */
-interface InstallTransfer { householdId: string; passId: string; expires: number; claim?: string }
+/** A short-lived handoff from the owner's signed-in screen to one phone. claim holds the SHA-256 of the secret given to the one phone that opened it. */
+interface InstallTransfer { householdId: string; passId: string; expires: number; handle: string; status: "waiting" | "opened" | "downloaded"; ended?: "replaced" | "cancelled"; claim?: string }
 interface DeskCheck { householdId: string; passId: string; role: Role; desk: string; expires: number }
 type Credential = "one_time" | "static_pin";
 interface Options {
@@ -51,7 +51,8 @@ export function createApp(options: Options) {
   const installRequests = new WeakMap<Request, InstallTransfer>();
   const installCookie = "lantern_wallet_install";
   const installCookiePath = "/api/wallet/install";
-  const installLifetime = 5 * 60000;
+  const installLifetime = 3 * 60000;
+  const installClaimWindow = 2 * 60000;
   const live = new LiveCodes(() => store.now(), householdId => store.active(householdId)?.id);
   const deskChecks = new Map<string, DeskCheck>();
   const deskCheckLifetime = 10 * 60000;
@@ -113,17 +114,18 @@ export function createApp(options: Options) {
     return serviceAllowed(req) || (current?.householdId === householdId && (!write || !current.readOnly) && (!current.readOnly || store.active(householdId)?.id === current.passId));
   }
   function currentTransfer(transfer: InstallTransfer | undefined): transfer is InstallTransfer {
-    return !!transfer && transfer.expires > store.now() && store.active(transfer.householdId)?.id === transfer.passId;
+    return !!transfer && !transfer.ended && transfer.expires > store.now() && store.active(transfer.householdId)?.id === transfer.passId;
   }
   function transferFor(token: unknown) {
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return undefined;
-    const hash = digest(token);
-    const transfer = installTransfers.get(hash);
-    if (currentTransfer(transfer)) return transfer;
-    installTransfers.delete(hash);
+    const transfer = installTransfers.get(digest(token));
+    return currentTransfer(transfer) ? transfer : undefined;
+  }
+  function transferByHandle(handle: string) {
+    for (const transfer of installTransfers.values()) if (transfer.handle === handle) return transfer;
     return undefined;
   }
-  /** The transfer this device claimed with the PIN, if any. The cookie holds a claim secret, never the QR token. */
+  /** The transfer this phone claimed, if any. The cookie holds a claim secret, never the QR token. */
   function claimedTransfer(req: Request) {
     const secret = cookie(req, installCookie);
     if (!secret || !/^[A-Za-z0-9_-]{43}$/.test(secret)) return undefined;
@@ -134,6 +136,12 @@ export function createApp(options: Options) {
   function walletOwner(req: Request, householdId: string) {
     const transfer = installRequests.get(req);
     return owner(req, householdId) || (currentTransfer(transfer) && !!transfer.claim && transfer.householdId === householdId);
+  }
+  function installOwner(req: Request, res: Response) {
+    const transfer = typeof req.params.handle === "string" ? transferByHandle(req.params.handle) : undefined;
+    const current = session(req);
+    if (!transfer || current?.householdId !== transfer.householdId || current.readOnly) { res.status(404).json({ error: "This installation code has ended.", status: "expired" }); return; }
+    return transfer;
   }
   function activePass(code: unknown, res: Response) {
     if (!text(code, 128)) { res.status(400).json({ error: "Enter the pass code." }); return; }
@@ -470,33 +478,49 @@ export function createApp(options: Options) {
     if (!options.walletRouter?.availability?.().apple) {
       res.status(503).json({ error: "Apple Wallet is unavailable. Your web and printed pass still work." }); return;
     }
-    for (const [hash, transfer] of installTransfers) if (!currentTransfer(transfer)) installTransfers.delete(hash);
+    for (const [hash, transfer] of installTransfers) {
+      if (transfer.expires + installLifetime <= store.now()) installTransfers.delete(hash);
+      else if (transfer.householdId === id && !transfer.ended) transfer.ended = "replaced";
+    }
     const token = randomBytes(32).toString("base64url");
-    const transfer = { householdId: id, passId: pass.id, expires: store.now() + installLifetime };
+    const transfer: InstallTransfer = { householdId: id, passId: pass.id, expires: store.now() + installLifetime, handle: randomBytes(16).toString("base64url"), status: "waiting" };
     installTransfers.set(digest(token), transfer);
-    // A fragment keeps the bearer out of HTTP request URLs and access logs.
+    // A fragment keeps the bearer out of HTTP request URLs, access logs and link previews.
     const installUrl = `${new URL("/wallet/install", passUrl).href}#${token}`;
-    res.status(201).json({ install_url: installUrl, expires_at: new Date(transfer.expires).toISOString(), qr_svg: await QRCode.toString(installUrl, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) });
+    res.status(201).json({ install_url: installUrl, handle: transfer.handle, expires_at: new Date(transfer.expires).toISOString(), qr_svg: await QRCode.toString(installUrl, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) });
   }));
-  // One device may claim a transfer, and only after the holder's PIN. Opening or previewing the link uses nothing:
-  // the token sits in the URL fragment and is only sent by this POST.
+  // Owner-only progress for the computer that shows the code. It never reveals the token or the phone.
+  app.get("/api/wallet/install-transfers/:handle", (req, res) => {
+    const transfer = installOwner(req, res);
+    if (!transfer) return;
+    const status = transfer.ended ?? (currentTransfer(transfer) ? transfer.status : "expired");
+    res.json({ status, expires_at: new Date(transfer.expires).toISOString() });
+  });
+  app.post("/api/wallet/install-transfers/:handle/cancel", (req, res) => {
+    const transfer = installOwner(req, res);
+    if (!transfer) return;
+    transfer.ended ??= "cancelled";
+    res.json({ status: transfer.ended });
+  });
+  // The first phone to open the link claims it; others get "used". Opening or previewing the link uses nothing:
+  // the token is in the URL fragment and only the install page's script sends it here.
   app.post("/api/wallet/install/exchange", (req, res) => {
-    const expired = () => res.status(410).json({ error: "This installation QR expired or the pass changed. Ask the owner to show a new installation QR.", status: "expired" });
     const mine = claimedTransfer(req);
     const ok = (transfer: InstallTransfer) => res.json({ expires_at: new Date(transfer.expires).toISOString() });
-    if (req.body.token === undefined) { if (mine) ok(mine); else expired(); return; }
-    const transfer = transferFor(req.body.token);
-    if (!transfer) { expired(); return; }
-    if (transfer.claim) {
-      if (mine === transfer) { ok(transfer); return; }
-      res.status(410).json({ error: "This installation QR was already used on another device. Ask the owner to show a new one.", status: "used" }); return;
+    if (req.body.token === undefined) {
+      if (mine) ok(mine);
+      else res.status(410).json({ error: "This code expired. On your computer, select Add to Apple Wallet to show a new code.", status: "expired" });
+      return;
     }
+    const transfer = transferFor(req.body.token);
+    if (!transfer) { res.status(410).json({ error: "This code expired. On your computer, select Add to Apple Wallet to show a new code.", status: "expired" }); return; }
+    if (transfer === mine) { ok(transfer); return; }
+    if (transfer.claim) { res.status(410).json({ error: "This code was already used on another phone. On your computer, select Add to Apple Wallet to show a new code.", status: "used" }); return; }
     if (!options.walletRouter?.availability?.().apple) { res.status(503).json({ error: "Apple Wallet is temporarily unavailable. Try again or use the web pass." }); return; }
-    if (req.body.pin === undefined || req.body.pin === "") { res.status(428).json({ holder_check: "pin", error: "Enter the pass PIN to add this pass." }); return; }
-    const result = store.verifyPin(transfer.householdId, req.body.pin);
-    if (!result.ok) { pinFailure(res, result); return; }
     const secret = randomBytes(32).toString("base64url");
     transfer.claim = digest(secret);
+    transfer.status = "opened";
+    transfer.expires = Math.max(transfer.expires, store.now() + installClaimWindow);
     res.cookie(installCookie, secret, { httpOnly: true, sameSite: "lax", secure: passUrl.startsWith("https:"), path: installCookiePath, maxAge: transfer.expires - store.now() });
     ok(transfer);
   });
@@ -508,6 +532,7 @@ export function createApp(options: Options) {
     }
     if (!options.walletRouter) { res.status(503).json({ error: "Apple Wallet is unavailable." }); return; }
     installRequests.set(req, transfer);
+    res.on("finish", () => { if (res.statusCode === 200) transfer.status = "downloaded"; });
     req.url = `/apple/${encodeURIComponent(transfer.householdId)}.pkpass`;
     options.walletRouter(req, res, next);
   });

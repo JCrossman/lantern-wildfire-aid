@@ -454,14 +454,13 @@ describe.skipIf(!opensslAvailable)("scan-to-add transfer through Lantern Pass (r
 
     const owner = request.agent(app);
     const householdId = (await owner.post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200)).body.household_id as string;
-    const pin = String(1000 + (randomBytes(2).readUInt16BE() % 9000));
-    const pass = store.issue(store.household(householdId)!, "signed_in", pin);
+    const pass = store.issue(store.household(householdId)!, "signed_in", String(1000 + (randomBytes(2).readUInt16BE() % 9000)));
     const other = store.state.households.find((h) => h.household_id !== householdId)!.household_id;
     const minted = await owner.post("/api/wallet/install-transfers").send({ household_id: householdId }).expect(201);
     const token = new URL(minted.body.install_url as string).hash.slice(1);
 
-    // The phone never sees the owner session: it claims the fragment token with the holder's PIN for the install cookie.
-    const exchanged = await request(app).post("/api/wallet/install/exchange").send({ token, pin }).expect(200);
+    // The phone never sees the owner session: it only exchanges the fragment token for the install cookie.
+    const exchanged = await request(app).post("/api/wallet/install/exchange").send({ token }).expect(200);
     const setCookie = ([] as string[]).concat(exchanged.headers["set-cookie"] ?? []);
     expect(setCookie).toHaveLength(1);
     const installCookie = setCookie[0]!.split(";")[0]!;

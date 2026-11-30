@@ -386,8 +386,9 @@ export function createApp(options: Options) {
   app.post("/api/wallet/install-transfers/:handle/cancel", (req, res) => {
     const transfer = installOwner(req, res);
     if (!transfer) return;
-    transfer.ended ??= "cancelled";
-    res.json({ status: transfer.ended });
+    // Cancel ends only an unclaimed code. A phone that already claimed it keeps its short window; closing the pass stops it.
+    if (!transfer.claim) transfer.ended ??= "cancelled";
+    res.json({ status: transfer.ended ?? (currentTransfer(transfer) ? transfer.status : "expired") });
   });
   // The first phone to open the link claims it; others get "used". Opening or previewing the link uses nothing:
   // the token is in the URL fragment and only the install page's script sends it here.

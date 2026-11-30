@@ -239,18 +239,35 @@ describe("short-lived Apple installation transfers", () => {
     await winner.get("/api/wallet/install/apple.pkpass").expect(200);
     await loser.post("/api/wallet/install/exchange").send({ token }).expect(410);
   });
-  it("shows progress only to the owner, and stops a code when it is cancelled or replaced", async () => {
+  it("shows progress and cancel only to the owner; cancel stops an unclaimed code but not a phone that claimed it", async () => {
     const { token, handle, owner } = await mintWithHandle();
-    await request(wired.app).get(`/api/wallet/install-transfers/${handle}`).expect(404);
-    const phone = request.agent(wired.app);
-    await phone.post("/api/wallet/install/exchange").send({ token }).expect(200);
-    await phone.get(`/api/wallet/install-transfers/${handle}`).expect(404);
-    await phone.post(`/api/wallet/install-transfers/${handle}/cancel`).expect(404);
+    const printed = request.agent(wired.app);
+    await printed.post("/api/printed/unlock").send({ code, pin: "2468" }).expect(200);
+    const otherOwner = request.agent(wired.app);
+    await otherOwner.post("/api/auth/demo").send({ identity_id: "id_dale" }).expect(200);
+    const outsiders = [
+      (path: string, cancel: boolean) => cancel ? request(wired.app).post(path) : request(wired.app).get(path),
+      (path: string, cancel: boolean) => (cancel ? request(wired.app).post(path) : request(wired.app).get(path)).set("x-lantern-service-secret", secret),
+      (path: string, cancel: boolean) => cancel ? printed.post(path) : printed.get(path),
+      (path: string, cancel: boolean) => cancel ? otherOwner.post(path) : otherOwner.get(path),
+    ];
+    for (const call of outsiders) {
+      await call(`/api/wallet/install-transfers/${handle}`, false).expect(404);
+      await call(`/api/wallet/install-transfers/${handle}/cancel`, true).expect(404);
+    }
+    expect(await status(owner, handle)).toBe("waiting");
     await request(wired.app).post(`/api/wallet/install-transfers/${handle}/cancel`).set("Origin", "https://other.example").expect(403);
-    await owner.post(`/api/wallet/install-transfers/${handle}/cancel`).expect(200);
+    expect((await owner.post(`/api/wallet/install-transfers/${handle}/cancel`).expect(200)).body.status).toBe("cancelled");
     expect(await status(owner, handle)).toBe("cancelled");
-    await phone.get("/api/wallet/install/apple.pkpass").expect(303);
-    await phone.post("/api/wallet/install/exchange").send({ token }).expect(410);
+    await request(wired.app).post("/api/wallet/install/exchange").send({ token }).expect(410);
+    const claimed = await mintWithHandle(owner);
+    const phone = request.agent(wired.app);
+    await phone.post("/api/wallet/install/exchange").send({ token: claimed.token }).expect(200);
+    await phone.get(`/api/wallet/install-transfers/${claimed.handle}`).expect(404);
+    await phone.post(`/api/wallet/install-transfers/${claimed.handle}/cancel`).expect(404);
+    expect((await owner.post(`/api/wallet/install-transfers/${claimed.handle}/cancel`).expect(200)).body.status).toBe("opened");
+    await phone.get("/api/wallet/install/apple.pkpass").expect(200);
+    expect(await status(owner, claimed.handle)).toBe("downloaded");
     const older = await mintWithHandle(owner);
     const newer = await mintWithHandle(owner);
     expect(await status(owner, older.handle)).toBe("replaced");

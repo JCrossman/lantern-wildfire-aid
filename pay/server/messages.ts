@@ -72,7 +72,28 @@ export function declineInfo(
         ...base,
         message: "We couldn't find this pass.",
         say: "This pass didn't work here. You can pay another way today. A reception centre can help with the pass.",
-        next: "Try scanning again, or type the 8-character code printed under the QR.",
+        next: "Try scanning again, or type the code shown under the QR.",
+      };
+    case "holder_check":
+      return {
+        ...base,
+        message: "The customer needs to enter their PIN.",
+        say: "This is your printed or saved pass number. Please enter your PIN so we know it's yours.",
+        next: "Hand the device to the customer. Don't look at, say or type the PIN for them.",
+      };
+    case "code_used":
+      return {
+        ...base,
+        message: "This one-time code was already used.",
+        say: "That code has already been used. Your pass shows a new code. Please open it and show the new one.",
+        next: "Scan the new code on the customer's phone. Nothing was charged.",
+      };
+    case "code_expired":
+      return {
+        ...base,
+        message: "This one-time code has expired.",
+        say: "That code has timed out. Your pass shows a new code. Please open it and show the new one.",
+        next: "Scan the new code on the customer's phone. Nothing was charged.",
       };
     case "revoked":
       return {

@@ -161,7 +161,7 @@ export function createApp(opts: AppOptions) {
   app.post("/api/merchant/scan", async (req, res, next) => {
     try {
       const s = res.locals.m as MerchantSession;
-      res.json(await ledger.scan(s, String(req.body?.code ?? "")));
+      res.json(await ledger.scan(s, String(req.body?.code ?? ""), typeof req.body?.pin === "string" ? req.body.pin : undefined));
     } catch (e) {
       next(e);
     }

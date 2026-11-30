@@ -304,7 +304,7 @@ function Funds({ version }: { version: number }) {
       <p>Find a household's Lantern pass, check its balances, then add to an allowance. The change shows on the pass and at the till within seconds. Simulated funds only.</p>
       <section className="lp-stack lp-max" aria-labelledby="find-h">
         <h2 id="find-h">Find the pass</h2>
-        <GoabFormItem label="Pass code" helpText="Type the code under the QR on the pass (for example ABCD-2345), or scan it.">
+        <GoabFormItem label="Pass code" helpText="Type the printed pass number (for example ABCD-2345) or the one-time code on the holder's phone, or scan it. A lookup does not use up the code.">
           <GoabInput name="passcode-lookup" value={code} onChange={(d) => setCode(d.value)} width="100%" testId="gov-lookup-code" onKeyPress={(d) => d.key === "Enter" && find(String(d.value))} />
         </GoabFormItem>
         <div className="lp-row">

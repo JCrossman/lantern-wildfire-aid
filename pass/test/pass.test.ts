@@ -8,6 +8,7 @@ import { createApp } from "../src/app.js";
 import { PassStore } from "../src/store.js";
 import { createWalletRouter } from "../src/wallet/index.js";
 import { roles, type Role } from "../src/types.js";
+import jsQR from "jsqr";
 
 const secret = "unit-test-only-service-secret";
 const unavailable = async () => { throw new Error("Upstream offline in test"); };
@@ -27,6 +28,18 @@ beforeEach(() => {
   code = pass.code; id = pass.id;
 });
 afterEach(() => { vi.restoreAllMocks(); });
+/** Rasterizes the qrcode package's SVG (one stroke run per module row) so the code a screen shows can be decoded. */
+function decodeQrSvg(svg: string) {
+  const size = Number(/viewBox="0 0 (\d+) \1"/.exec(svg)![1]), scale = 4;
+  const pixels = new Uint8ClampedArray(size * scale * size * scale * 4).fill(255);
+  let x = 0, y = 0;
+  for (const [, op, a, b] of /stroke="#000000" d="([^"]+)"/.exec(svg)![1].matchAll(/([Mmh])(-?[\d.]+)(?: (-?[\d.]+))?/g)) {
+    if (op === "M") { x = +a; y = +b; } else if (op === "m") { x += +a; y += +b; }
+    else for (let column = x; column < x + +a; column++) for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) pixels.fill(0, ((Math.floor(y) * scale + dy) * size * scale + column * scale + dx) * 4, ((Math.floor(y) * scale + dy) * size * scale + column * scale + dx) * 4 + 3);
+    if (op === "h") x += +a;
+  }
+  return jsQR(pixels, size * scale, size * scale)?.data;
+}
 const service = (path: string) => request(api).post(path).set("x-lantern-service-secret", secret);
 async function desk(role: Role) {
   const agent = request.agent(api);
@@ -109,11 +122,12 @@ describe("role-scoped scans", () => {
 });
 describe("short-lived Apple installation transfers", () => {
   let wired: ReturnType<typeof createApp>;
+  let router: Parameters<typeof createApp>[0]["walletRouter"];
   let appleAvailable: boolean;
   beforeEach(() => {
     appleAvailable = true;
-    const router = Object.assign(Router(), { availability: () => ({ apple: appleAvailable, google: false }) });
-    router.get(["/apple/:householdId.pkpass", "/google/:householdId"], (req, res) => {
+    router = Object.assign(Router(), { availability: () => ({ apple: appleAvailable, google: false }) });
+    router!.get(["/apple/:householdId.pkpass", "/google/:householdId"], (req, res) => {
       if (!wired.walletOwner(req, req.params.householdId)) { res.status(403).end(); return; }
       res.json({ household_id: req.params.householdId, code: store.active(req.params.householdId)?.code });
     });
@@ -124,8 +138,11 @@ describe("short-lived Apple installation transfers", () => {
     await owner.post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200);
     return owner;
   }
-  async function mint() {
-    const owner = await signedOwner();
+  async function mint(owner?: Awaited<ReturnType<typeof signedOwner>>) {
+    return (await mintWithHandle(owner)).token;
+  }
+  async function mintWithHandle(owner?: Awaited<ReturnType<typeof signedOwner>>) {
+    owner ??= await signedOwner();
     const { body } = await owner.post("/api/wallet/install-transfers").send({ household_id: householdId }).expect(201);
     const url = new URL(body.install_url);
     expect(url.pathname).toBe("/wallet/install");
@@ -133,9 +150,11 @@ describe("short-lived Apple installation transfers", () => {
     expect(url.hash).toMatch(/^#[A-Za-z0-9_-]{43}$/);
     expect(body.install_url).not.toContain(householdId);
     expect(body.install_url).not.toContain(code);
-    expect(Date.parse(body.expires_at)).toBe(clock + 5 * 60000);
-    return url.hash.slice(1);
+    expect(Date.parse(body.expires_at)).toBe(clock + 3 * 60000);
+    expect(body.handle).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    return { token: url.hash.slice(1), handle: body.handle as string, owner };
   }
+  const status = async (owner: Awaited<ReturnType<typeof signedOwner>>, handle: string) => (await owner.get(`/api/wallet/install-transfers/${handle}`).expect(200)).body.status;
   it("allows only a signed-in owner to issue a transfer, never another household, service secret or printed viewer", async () => {
     const path = "/api/wallet/install-transfers";
     await request(wired.app).post(path).send({ household_id: householdId }).expect(403);
@@ -147,6 +166,25 @@ describe("short-lived Apple installation transfers", () => {
     await printed.post(path).send({ household_id: householdId }).expect(403);
     appleAvailable = false;
     await owner.post(path).send({ household_id: householdId }).expect(503);
+  });
+  it("shows a scannable HTTPS install link, separate from the desk QR, that a fresh phone can follow to the pass", async () => {
+    wired = createApp({ store, serviceSecret: secret, fetcher: unavailable, walletRouter: router, passUrl: "https://pass.example.test" });
+    const signIn = await request(wired.app).post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200);
+    const session = signIn.headers["set-cookie"][0].split(";")[0];
+    const owner = { post: (path: string) => request(wired.app).post(path).set("Cookie", session), get: (path: string) => request(wired.app).get(path).set("Cookie", session) };
+    const { body } = await owner.post("/api/wallet/install-transfers").send({ household_id: householdId }).expect(201);
+    const scanned = decodeQrSvg(body.qr_svg)!;
+    expect(scanned).toBe(body.install_url);
+    expect(scanned).toMatch(/^https:\/\/pass\.example\.test\/wallet\/install#[A-Za-z0-9_-]{43}$/);
+    expect(scanned).not.toContain(householdId);
+    expect(scanned).not.toContain(code);
+    const deskQr = (await owner.get(`/api/pass/${householdId}`).expect(200)).body.qr_svg;
+    expect(decodeQrSvg(deskQr)).toBe(code);
+    const exchange = await request(wired.app).post("/api/wallet/install/exchange").send({ token: new URL(scanned).hash.slice(1) }).expect(200);
+    expect(exchange.headers["set-cookie"][0]).toContain("Secure");
+    const cookie = exchange.headers["set-cookie"][0].split(";")[0];
+    const pass = await request(wired.app).get("/api/wallet/install/apple.pkpass").set("Cookie", cookie).expect(200);
+    expect(pass.body).toEqual({ household_id: householdId, code });
   });
   it("lets a cookie-free phone exchange and retry the installation without changing the checkout pass or state", async () => {
     const before = structuredClone(store.state);
@@ -176,12 +214,63 @@ describe("short-lived Apple installation transfers", () => {
     const token = await mint();
     const phone = request.agent(wired.app);
     await phone.post("/api/wallet/install/exchange").send({ token }).expect(200);
-    if (reason === "expired") clock += 5 * 60000;
+    if (reason === "expired") clock += 3 * 60000;
     if (reason === "revoked") store.find(code)!.status = "revoked";
     if (reason === "replaced") store.issue(store.household(householdId)!, "signed_in", "1234");
     await phone.post("/api/wallet/install/exchange").send({ token }).expect(410);
     const download = await phone.get("/api/wallet/install/apple.pkpass").expect(303);
     expect(download.headers.location).toBe("/wallet/install?expired=1");
+  });
+  it("lets only the first phone claim a code; a second or concurrent phone gets used while the first can retry", async () => {
+    const { token, handle, owner } = await mintWithHandle();
+    await request(wired.app).get("/wallet/install").expect(404);
+    expect(await status(owner, handle)).toBe("waiting");
+    const [first, second] = [request.agent(wired.app), request.agent(wired.app)];
+    const results = await Promise.all([first.post("/api/wallet/install/exchange").send({ token }), second.post("/api/wallet/install/exchange").send({ token })]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 410]);
+    const [winner, loser] = results[0].status === 200 ? [first, second] : [second, first];
+    expect(results.find(r => r.status === 410)!.body.status).toBe("used");
+    expect(await status(owner, handle)).toBe("opened");
+    await loser.get("/api/wallet/install/apple.pkpass").expect(303);
+    await winner.post("/api/wallet/install/exchange").send({ token }).expect(200);
+    await winner.post("/api/wallet/install/exchange").send({}).expect(200);
+    await winner.get("/api/wallet/install/apple.pkpass").expect(200);
+    expect(await status(owner, handle)).toBe("downloaded");
+    await winner.get("/api/wallet/install/apple.pkpass").expect(200);
+    await loser.post("/api/wallet/install/exchange").send({ token }).expect(410);
+  });
+  it("shows progress only to the owner, and stops a code when it is cancelled or replaced", async () => {
+    const { token, handle, owner } = await mintWithHandle();
+    await request(wired.app).get(`/api/wallet/install-transfers/${handle}`).expect(404);
+    const phone = request.agent(wired.app);
+    await phone.post("/api/wallet/install/exchange").send({ token }).expect(200);
+    await phone.get(`/api/wallet/install-transfers/${handle}`).expect(404);
+    await phone.post(`/api/wallet/install-transfers/${handle}/cancel`).expect(404);
+    await request(wired.app).post(`/api/wallet/install-transfers/${handle}/cancel`).set("Origin", "https://other.example").expect(403);
+    await owner.post(`/api/wallet/install-transfers/${handle}/cancel`).expect(200);
+    expect(await status(owner, handle)).toBe("cancelled");
+    await phone.get("/api/wallet/install/apple.pkpass").expect(303);
+    await phone.post("/api/wallet/install/exchange").send({ token }).expect(410);
+    const older = await mintWithHandle(owner);
+    const newer = await mintWithHandle(owner);
+    expect(await status(owner, older.handle)).toBe("replaced");
+    expect(await status(owner, newer.handle)).toBe("waiting");
+    await request(wired.app).post("/api/wallet/install/exchange").send({ token: older.token }).expect(410);
+    await request(wired.app).post("/api/wallet/install/exchange").send({ token: newer.token }).expect(200);
+    clock += 3 * 60000;
+    expect(await status(owner, newer.handle)).toBe("expired");
+    await owner.get("/api/wallet/install-transfers/not-a-handle").expect(404);
+  });
+  it("gives a phone that scans just before expiry two minutes to finish, then stops", async () => {
+    const token = await mint();
+    clock += 3 * 60000 - 1000;
+    const phone = request.agent(wired.app);
+    const { body } = await phone.post("/api/wallet/install/exchange").send({ token }).expect(200);
+    expect(Date.parse(body.expires_at)).toBe(clock + 2 * 60000);
+    clock += 2 * 60000 - 1000;
+    await phone.get("/api/wallet/install/apple.pkpass").expect(200);
+    clock += 1000;
+    await phone.get("/api/wallet/install/apple.pkpass").expect(303);
   });
   it("rejects malformed, unknown and permanent checkout credentials without exposing data", async () => {
     for (const token of [undefined, {}, "", "x".repeat(43), code, store.find(code)!.short_code]) {

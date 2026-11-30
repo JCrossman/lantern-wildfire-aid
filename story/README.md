@@ -1,6 +1,6 @@
 # Lantern: story, data and pitch
 
-> **Say it once. Carry it everywhere. Spend it with dignity.**
+> **Help that finds you. One pass that carries it. Spend it with dignity.**
 > A hackathon prototype for the U of A Climate + Health Hackathon: Mutual Aid for Wildfire Evacuation. All data is simulated; no real money moves. Not a Government of Alberta service and not endorsed by any government, grocer, pharmacy, the Canadian Red Cross or Alberta Blue Cross.
 
 ## Live demo
@@ -20,7 +20,7 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 | [deck/index.html](deck/index.html) | The pitch: 12 slides plus a clickable Sources appendix (slide 13), 16:9, self-contained, with timed speaker notes. |
 | [evidence.md](evidence.md) | Every claim with its source URL, split into **Verified**, **Partly verified** and **Not verified (never claimed)**; dataset counts and caveats; prototype numbers kept separate from facts. |
 | [qa.md](qa.md) | Hard questions from judges, with honest answers. |
-| [video-script.md](video-script.md) | The 2:37 pitch video (chat, phone-wallet pass, hotel check-in, pharmacy with prescriptions from Alberta Health, grocery till, government dashboard): what it shows, framing, setup and shot list. |
+| [video-script.md](video-script.md) | The 2:47 pitch video (one link to everyone in the zone, chat, phone-wallet pass, hotel check-in, pharmacy with prescriptions from Alberta Health, grocery till, government dashboard with a proactive top-up): what it shows, framing, setup and shot list. |
 | [data/scenario.md](data/scenario.md) | The personas, timeline, "4 times becomes 1" table and the demo script. |
 | [data/SCHEMA.md](data/SCHEMA.md) | Shapes of the seed files, posts and labels, plus the reference matching rules. |
 | `data/*.json` | Synthetic seed data: identities, households, allowances, merchants, redemptions, 41 labelled posts and their ground truth. |
@@ -35,7 +35,7 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 5. If the network fails, narrate from the demo slides (5–7); slide 7 shows the sequence measured earlier today.
 6. To rehearse charges or top-ups, use an isolated local stack with fresh data (`docs/QA.md`), never the hosted demo.
 
-**Run sheet (5:15):** 0:00 hook · 0:10 the people · 0:25 verified problem · 1:05 say it once (Lantern) · 1:35 carry it (Pass) · 2:20 desks · 2:50 spend it (Pay) · 3:50 privacy, security and equity · 4:30 honest limits · 4:40 path and ask · rubric map on screen for questions.
+**Run sheet (5:15):** 0:00 hook · 0:10 the people · 0:25 verified problem · 1:05 help that finds you (Lantern) · 1:35 carry it (Pass) · 2:20 desks · 2:50 spend it (Pay) · 3:50 privacy, security and equity · 4:30 honest limits · 4:40 path and ask · rubric map on screen for questions.
 
 ## Rubric map (5 criteria × 5 points)
 

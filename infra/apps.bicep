@@ -74,7 +74,7 @@ resource apps 'Microsoft.App/containerApps@2024-03-01' = [for (service, i) in se
       secrets: concat([{ name: 'service-secret', value: serviceSecret }], passcodeSecrets[service])
     }
     template: {
-      scale: { minReplicas: service == 'app' ? 0 : 1, maxReplicas: 1 }
+      scale: { minReplicas: 1, maxReplicas: 1 }
       containers: [{
         name: 'lantern-${service}'
         image: '${registry.properties.loginServer}/lantern/placeholder:${placeholderTag}'

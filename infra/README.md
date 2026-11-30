@@ -2,7 +2,7 @@
 
 | Service | Public URL | Port | Minimum replicas |
 |---|---|---:|---:|
-| Needs and offers | https://lantern-app.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 4001 | 0 |
+| Needs and offers | https://lantern-app.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 4001 | 1 |
 | Pass and desk | https://lantern-pass.calmsea-3906c787.canadacentral.azurecontainerapps.io | 4002 | 1 |
 | Merchant and government | https://lantern-pay.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 4003 | 1 |
 | Paths directory (stateless) | https://lantern-paths.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 80 | 1 |
@@ -46,7 +46,7 @@ Wrong passcodes are limited to 30 per client address per 15 minutes on each serv
 
 `infra/pass-lossless.sh` moves the exact files to a new revision. Set `LANTERN_PRIVATE_DIR` to a private folder **outside** the repository; it prints only hashes and counts.
 
-1. `LANTERN_BUILD_ONLY=1 LANTERN_REF=<sha> ./infra/deploy.sh pass` builds the image. Set `LANTERN_SECRETS_FILE` (or `DESK_PASSCODE`) for the `stage` step.
+1. `LANTERN_BUILD_ONLY=1 LANTERN_REF=<sha> ./infra/deploy.sh pass` builds the image. Set `LANTERN_SECRETS_FILE` (or `DESK_PASSCODE`) for the `stage` step. For a release that still uses one-click simulated desk sign-in, set `LANTERN_NO_DESK_PASSCODE=1` instead: `stage` then neither stores nor references a desk passcode.
 2. `prepare` switches to Multiple revision mode with 100% pinned to the serving revision (no restart).
 3. `snapshot` copies both files, checking the replica's hashes before and after and against the copy.
 4. `arm` stores them as two Lantern-only Container Apps secrets and confirms the stored values.

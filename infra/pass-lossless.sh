@@ -147,8 +147,11 @@ stage)
   inc=$(incumbent)
   expected >/dev/null
   azl containerapp secret list -g "$group" -n "$app" --query '[].name' -o tsv | grep -qx pass-restore-state || die "run arm first"
-  # The candidate refuses to start without the desk passcode. Multiple mode: storing it leaves the incumbent alone.
-  lantern_ensure_passcodes pass "$group" "$app" apply || die "desk passcode unavailable"
+  # Releases with passcodes refuse to start without one. Multiple mode: storing it leaves the incumbent alone.
+  # LANTERN_NO_DESK_PASSCODE=1 is only for releases that still use one-click simulated desk sign-in.
+  no_desk=${LANTERN_NO_DESK_PASSCODE:-0}
+  if [[ "$no_desk" == 1 ]]; then echo "No desk passcode set or referenced (one-click desk sign-in release)."
+  else lantern_ensure_passcodes pass "$group" "$app" apply || die "desk passcode unavailable"; fi
   suffix="c$(sed -E 's#.*:([0-9a-f]{7}).*#\1#' <<<"$image")-$(openssl rand -hex 5)"
   read -r -d '' boot <<'SH' || true
 set -eu
@@ -173,12 +176,12 @@ SH
   body="$private/template.json"
   id=$(azl containerapp show -g "$group" -n "$app" --query id -o tsv)
   azl rest --method get --url "https://management.azure.com$id?api-version=$api" |
-    IMAGE="$image" SUFFIX="$suffix" BOOT="$boot" node -e '
+    IMAGE="$image" SUFFIX="$suffix" BOOT="$boot" NO_DESK="$no_desk" node -e '
       const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, strip(x)])) : v;
       const t = strip(JSON.parse(require("fs").readFileSync(0)).properties.template); const c = t.containers[0];
       c.image = process.env.IMAGE; c.command = ["/bin/sh"]; c.args = ["-c", process.env.BOOT];
       c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_") && e.name !== "DESK_PASSCODE");
-      c.env.push({ name: "DESK_PASSCODE", secretRef: "desk-passcode" });
+      if (process.env.NO_DESK !== "1") c.env.push({ name: "DESK_PASSCODE", secretRef: "desk-passcode" });
       c.env.push({ name: "LANTERN_RESTORE_STATE", secretRef: "pass-restore-state" }, { name: "LANTERN_RESTORE_WALLET", secretRef: "pass-restore-wallet" });
       t.revisionSuffix = process.env.SUFFIX;
       process.stdout.write(JSON.stringify({ properties: { template: t } }));' > "$body"

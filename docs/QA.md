@@ -50,6 +50,14 @@
 
 - **Staff sign-in on the hosted images:** App (`49a17f9`) and Pass (`687b488`) use one-click simulated staff sign-in with no passcode. Hosted Pay (`b1ded8d`) uses its built-in demo passcodes. The `*_PASSCODE` settings exist only in later main code, so setting them has no effect until those images are deployed. Pay keeps its ledger in memory, so any new Pay revision or restart resets it to the seed. A shared staff passcode was therefore not rolled out, and Pass and Pay were left untouched.
 
+### Pass Wallet handoff release staged (Nov 30, not promoted)
+
+- **Release:** `0db0ee1` (Apple Wallet badges, one-phone install codes, scan-from-computer dialog). It descends from the staged `627328e` and the serving `687b488`, and does not include main's one-time checkout codes, which hosted Pay does not support. It was built as an image only and staged with `infra/pass-lossless.sh` at 0% traffic.
+- **State:** the serving `.data` holds only `pass.json` and `wallet-registrations.json`; the Wallet update tags are stored in the registrations file. A fresh hash-bracketed snapshot (14 households, 3 passes, 3 PINs, 2 Wallet devices) matches the candidate and the incumbent after verification. Secret references are the same as the incumbent's, including the Wallet token key and signing identity, plus the two restore references.
+- **Checks:** health ok, `apple:true`, the canonical host is served, and the candidate's own revision address answers 421 to pages and writes (health 200). The public Pass address still served the incumbent.
+- **Desk sign-in:** this release keeps one-click simulated desk sign-in, so it was staged with `LANTERN_NO_DESK_PASSCODE=1` (no desk passcode stored or referenced).
+- **Still to do:** promote under a confirmed pause of every Pass writer (about 10 minutes). Promotion signs everyone out, because sessions and install codes are held in memory. After that, `release` and `disarm`. Until `release`, the older `627328e` candidate also stays active at 0%.
+
 ## Run the checks
 
 From `e2e/`: `npm ci && npx playwright install chromium && npm run smoke`. Uses the three deployed URLs by default. Override `APP_URL`, `PASS_URL`, `PAY_URL` for an isolated local stack. The read-only smoke tests check actual service health, visible disclaimer, heading, language, phone overflow, JavaScript errors, axe results and ordinary error responses. Browser traces, screenshots and video are off so test artifacts do not record pass codes, PINs or cookies.

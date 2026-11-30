@@ -60,11 +60,19 @@ goa-form-item { display: block; margin-bottom: 24px; }
 .button-stack { gap: 12px; }
 .wallet-link { display: inline-flex; min-height: 48px; align-items: center; padding: 10px 20px; background: #111; color: #fff; border-radius: 5px; font-weight: 600; text-decoration: none; }
 .wallet-link:hover { color: #fff; background: #333; }
-.install-panel { margin-top: 28px; padding-top: 24px; border-top: 1px solid #b8b8b8; }
-.install-panel h3 { font-size: 21px; }
-.install-panel .small { margin-top: 12px; }
-.install-qr { margin-top: 24px; }
-.install-qr img { display: block; width: 240px; max-width: 100%; height: auto; margin: 16px 0; }
+/* Apple's badge: unmodified artwork, at least 0.1x its height of clear space, never the dominant element. */
+.apple-wallet-action { display: inline-flex; padding: 6px; margin: -6px; border: 0; background: none; border-radius: 10px; cursor: pointer; line-height: 0; }
+.apple-wallet-badge { display: block; height: 48px; width: auto; }
+.apple-wallet-action:focus-visible { outline: 3px solid #feba35; outline-offset: 2px; }
+.pass-actions .handoff-hint { margin-top: 4px; }
+.handoff { display: grid; gap: 4px; }
+.handoff-main { display: grid; gap: 8px; }
+@media (min-width: 640px) { .handoff-main { grid-template-columns: auto 1fr; gap: 28px; align-items: center; } .handoff-main .handoff-steps { margin-top: 0; } }
+.handoff-code { justify-self: center; padding: 8px; border: 1px solid #b8b8b8; border-radius: 4px; background: #fff; }
+.handoff-code img { display: block; width: 260px; max-width: 100%; height: auto; }
+.handoff-steps { margin: 20px 0 12px; padding-left: 24px; }
+.handoff-steps li { margin-bottom: 6px; }
+.handoff-status { font-weight: 600; min-height: 1.6em; }
 .wallet-web-fallback { margin-top: 28px; }
 details { padding: 12px 0; }
 summary { color: #005ea5; text-decoration: underline; cursor: pointer; padding: 8px 0; min-height: 44px; }

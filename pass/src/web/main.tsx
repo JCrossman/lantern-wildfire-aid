@@ -1,17 +1,21 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { GoabAppHeader, GoabBadge, GoabButton, GoabFormItem, GoabInput, GoabWorkspaceLayout } from "@abgov/react-components";
+import { GoabAppHeader, GoabBadge, GoabButton, GoabFormItem, GoabInput, GoabModal, GoabWorkspaceLayout } from "@abgov/react-components";
 import "@abgov/web-components";
 import "@abgov/web-components/index.css";
 import jsQR from "jsqr";
 import type { Allowance, Household, Identity, PassRecord, Role, Service } from "../types";
 import "./style.css";
+// Apple's official badge artwork, unmodified. See wallet-badges/NOTICE.md.
+import appleBadgeEn from "./wallet-badges/US-UK_Add_to_Apple_Wallet_RGB_101421.svg";
+import appleBadgeFr from "./wallet-badges/CAFR_Add_to_Apple_Wallet_RGB_102921.svg";
 
 type Language = "en" | "fr";
 const LanguageContext = createContext<Language>("en");
 const useWords = () => { const lang = useContext(LanguageContext); return useCallback((en: string, fr: string) => lang === "fr" ? fr : en, [lang]); };
 class ApiError extends Error {
   constructor(message: string, public status: number, public body: Record<string, unknown> = {}) { super(message); }
+  get code() { return typeof this.body.status === "string" ? this.body.status : undefined; }
 }
 async function api<T>(path: string, data?: unknown): Promise<T> {
   const response = await fetch(path, data === undefined ? { credentials: "same-origin" } : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -111,86 +115,120 @@ function Status({ value }: { value: string }) {
   const labels: Record<string, string> = { ready: t("Ready", "Prêt"), in_progress: t("In progress", "En cours"), done: t("Recorded", "Enregistré"), not_eligible: t("Not allocated", "Non attribué"), confirmed: t("Confirmed", "Confirmé") };
   return <GoabBadge type={value === "done" || value === "confirmed" ? "success" : value === "not_eligible" ? "light" : "information"} content={labels[value] ?? value.replaceAll("_", " ")} />;
 }
-function WalletInstallQr({ householdId }: { householdId: string }) {
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function AppleWalletBadge() {
+  const lang = useContext(LanguageContext);
+  return <img className="apple-wallet-badge" src={lang === "fr" ? appleBadgeFr : appleBadgeEn} alt={lang === "fr" ? "Ajouter à l'app Portefeuille d'Apple" : "Add to Apple Wallet"} />;
+}
+type HandoffStatus = "waiting" | "opened" | "downloaded" | "expired" | "replaced" | "cancelled";
+const autoRenewals = 4;
+/** Shows a one-phone code on a computer so the holder can add the pass by scanning the screen with their iPhone. */
+function WalletHandoff({ householdId, onClose }: { householdId: string; onClose: () => void }) {
   const t = useWords();
-  const [transfer, setTransfer] = useState<{ qr_svg: string; expires_at: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!transfer) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [transfer]);
-  async function generate() {
-    setBusy(true); setError(""); setTransfer(null);
+  const [transfer, setTransfer] = useState<{ qr_svg: string; handle: string } | null>(null);
+  const [status, setStatus] = useState<HandoffStatus>("waiting");
+  const [failed, setFailed] = useState(false);
+  const renewals = useRef(0);
+  const handle = useRef("");
+  const statusRef = useRef<HandoffStatus>("waiting");
+  const update = (next: HandoffStatus) => { statusRef.current = next; setStatus(next); };
+  const create = useCallback(async () => {
+    setFailed(false);
     try {
-      const next = await api<{ qr_svg: string; expires_at: string }>("/api/wallet/install-transfers", { household_id: householdId });
-      setNow(Date.now()); setTransfer(next);
+      const next = await api<{ qr_svg: string; handle: string }>("/api/wallet/install-transfers", { household_id: householdId });
+      handle.current = next.handle; setTransfer(next); update("waiting");
     } catch {
-      setError(t("We could not create an installation QR. Sign in again or try again shortly. Your checkout pass is unchanged.", "Impossible de créer le QR d'installation. Reconnectez-vous ou réessayez. Votre laissez-passer reste inchangé."));
-    } finally { setBusy(false); }
+      handle.current = ""; setTransfer(null); setFailed(true);
+    }
+  }, [householdId]);
+  useEffect(() => { void create(); }, [create]);
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      if (!handle.current || ["downloaded", "replaced", "cancelled"].includes(statusRef.current)) return;
+      let next: HandoffStatus;
+      try { next = (await api<{ status: HandoffStatus }>(`/api/wallet/install-transfers/${encodeURIComponent(handle.current)}`)).status; }
+      catch (e) { if (!(e instanceof ApiError && e.status === 404)) return; next = "expired"; }
+      if (next === "expired" && statusRef.current === "waiting" && renewals.current < autoRenewals) { renewals.current++; await create(); return; }
+      update(next);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [create]);
+  function close() {
+    if (handle.current && statusRef.current === "waiting") void api(`/api/wallet/install-transfers/${encodeURIComponent(handle.current)}/cancel`, {}).catch(() => undefined);
+    onClose();
   }
-  const expired = !!transfer && Date.parse(transfer.expires_at) <= now;
-  return <section className="install-panel no-print" aria-labelledby="install-qr-title">
-    <h3 id="install-qr-title">{t("Add on your iPhone", "Ajouter sur votre iPhone")}</h3>
-    <p className="small">{t("Using a computer? Show a separate installation QR and scan it with your iPhone Camera. Your phone will ask for your PIN. The QR works on one phone only.", "Sur ordinateur? Affichez un QR d'installation et scannez-le avec l'appareil photo de votre iPhone. Votre téléphone demandera votre NIP. Le QR fonctionne sur un seul téléphone.")}</p>
-    <GoabButton type="secondary" disabled={busy} onClick={generate}>{busy ? t("Creating QR...", "Création du QR...") : transfer ? t("New installation QR", "Nouveau QR") : t("Show installation QR", "Afficher le QR")}</GoabButton>
-    <ErrorNotice message={error} />
-    {transfer && !expired && <div className="install-qr">
-      <h3>{t("Scan to add to Apple Wallet", "Scanner pour ajouter à Apple Wallet")}</h3>
-      <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(transfer.qr_svg)}`} alt={t("Temporary QR to add this pass to Apple Wallet on your iPhone.", "QR temporaire pour ajouter ce laissez-passer à Apple Wallet sur votre iPhone.")} />
-      <p>{t("Scan with Camera, open the link, enter your PIN, then tap Add in Apple's preview.", "Scannez avec l'appareil photo, ouvrez le lien, entrez votre NIP, puis touchez Ajouter dans l'aperçu Apple.")}</p>
-      <p className="small">{t("Keep this QR private. It works once, on the first phone that enters your PIN. It expires at", "Gardez ce QR privé. Il fonctionne une seule fois, sur le premier téléphone qui entre votre NIP. Il expire à")} <time dateTime={transfer.expires_at}>{new Date(transfer.expires_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time>. {t("It is not for checkout.", "Il ne sert pas à la caisse.")}</p>
-      <GoabButton type="tertiary" onClick={() => setTransfer(null)}>{t("Hide QR", "Masquer le QR")}</GoabButton>
-    </div>}
-    {expired && <p role="status">{t("This installation QR expired. Create a new one. Your checkout QR still works.", "Ce QR d'installation a expiré. Créez-en un nouveau. Votre QR de caisse fonctionne toujours.")}</p>}
-  </section>;
+  const showCode = transfer && status === "waiting";
+  return <GoabModal open heading={t("Add to Apple Wallet on your iPhone", "Ajouter à l'app Portefeuille de votre iPhone")} maxWidth="760px" onClose={close} actions={<GoabButton type={status === "downloaded" ? "primary" : "secondary"} onClick={close}>{status === "downloaded" ? t("Done", "Terminé") : t("Close", "Fermer")}</GoabButton>}>
+    <div className="handoff">
+      {showCode && <div className="handoff-main">
+        <div className="handoff-code">
+          <img width="260" height="260" src={`data:image/svg+xml,${encodeURIComponent(transfer.qr_svg)}`} alt={t("Code to add your pass to Apple Wallet. Scan it with your iPhone Camera.", "Code pour ajouter votre laissez-passer à l'app Portefeuille. Scannez-le avec l'appareil photo de votre iPhone.")} />
+        </div>
+        <div><ol className="handoff-steps">
+          <li>{t("Open the Camera on your iPhone.", "Ouvrez l'appareil photo de votre iPhone.")}</li>
+          <li>{t("Point it at this code.", "Pointez-le vers ce code.")}</li>
+          <li>{t("Tap the Lantern Pass link that appears.", "Touchez le lien Lantern Pass qui apparaît.")}</li>
+          <li>{t("Tap Add. Your pass is in Wallet.", "Touchez Ajouter. Votre laissez-passer est dans l'app Portefeuille.")}</li>
+        </ol>
+        <p className="small">{t("This code works once, on one iPhone, and refreshes by itself. Keep it private. It is not for checkout.", "Ce code fonctionne une fois, sur un seul iPhone, et se renouvelle seul. Gardez-le privé. Il ne sert pas à la caisse.")}</p></div>
+      </div>}
+      <p className="handoff-status" role="status">{
+        failed ? "" :
+        !transfer ? t("Making your code...", "Création de votre code...") :
+        status === "waiting" ? t("Waiting for your iPhone. You do not need to sign in or enter your PIN on your phone.", "En attente de votre iPhone. Pas besoin de vous connecter ni d'entrer votre NIP sur le téléphone.") :
+        status === "opened" ? t("Opened on your iPhone. Apple Wallet is getting your pass.", "Ouvert sur votre iPhone. L'app Portefeuille reçoit votre laissez-passer.") :
+        status === "downloaded" ? t("Sent to your iPhone. Tap Add on your phone to finish.", "Envoyé à votre iPhone. Touchez Ajouter sur le téléphone pour terminer.") :
+        status === "replaced" ? t("A newer code is open in another window. Use that one, or show a new code here.", "Un code plus récent est ouvert dans une autre fenêtre. Utilisez-le ou affichez un nouveau code ici.") :
+        t("This code expired.", "Ce code a expiré.")
+      }</p>
+      <ErrorNotice message={failed ? t("We could not show a code. Sign in again or try again shortly. Your pass is unchanged.", "Impossible d'afficher un code. Reconnectez-vous ou réessayez. Votre laissez-passer reste inchangé.") : ""} />
+      {(failed || ["expired", "replaced", "cancelled"].includes(status)) && <GoabButton type="secondary" onClick={() => { renewals.current = 0; void create(); }}>{t("Show a new code", "Afficher un nouveau code")}</GoabButton>}
+      {status === "opened" || status === "downloaded" ? <p className="small">{t("Not you? Close your pass below and ask reception for a new one.", "Ce n'est pas vous? Fermez votre laissez-passer ci-dessous et demandez-en un nouveau à l'accueil.")}</p> : null}
+      <p className="small">{t("Using a Mac with Wallet?", "Sur un Mac avec Portefeuille?")} <a href={`/api/wallet/apple/${encodeURIComponent(householdId)}.pkpass`}>{t("Download the pass file", "Télécharger le fichier du laissez-passer")}</a></p>
+    </div>
+  </GoabModal>;
+}
+function AppleWalletAction({ householdId, readOnly }: { householdId: string; readOnly: boolean }) {
+  const t = useWords();
+  const [open, setOpen] = useState(false);
+  const direct = `/api/wallet/apple/${encodeURIComponent(householdId)}.pkpass`;
+  if (isIos() || readOnly) return <a className="apple-wallet-action" href={direct}><AppleWalletBadge /></a>;
+  return <>
+    <button type="button" className="apple-wallet-action" aria-haspopup="dialog" onClick={() => setOpen(true)}><AppleWalletBadge /></button>
+    <p className="small handoff-hint">{t("On a computer? Select the Apple Wallet button, then scan the code with your iPhone Camera.", "Sur un ordinateur? Sélectionnez le bouton Portefeuille, puis scannez le code avec l'appareil photo de votre iPhone.")}</p>
+    {open && <WalletHandoff householdId={householdId} onClose={() => setOpen(false)} />}
+  </>;
 }
 function WalletInstall() {
   const t = useWords();
   const token = useRef(location.hash.slice(1));
-  const [state, setState] = useState<"opening" | "pin" | "ready" | "expired" | "used" | "error">("opening");
-  const [pin, setPin] = useState("");
-  const [pinError, setPinError] = useState("");
-  const [busy, setBusy] = useState(false);
-  // Opening the link only asks whether a PIN is needed; it never claims the QR, so link previews use nothing.
-  const send = useCallback(async (withPin?: string) => {
-    setBusy(true);
+  const [state, setState] = useState<"start" | "opening" | "ready" | "expired" | "used" | "error">("opening");
+  const open = useCallback(async () => {
+    setState("opening");
     try {
-      await api("/api/wallet/install/exchange", token.current ? { token: token.current, ...(withPin ? { pin: withPin } : {}) } : {});
-      setPin(""); setPinError(""); setState("ready");
+      await api("/api/wallet/install/exchange", token.current ? { token: token.current } : {});
+      setState("ready");
       location.assign("/api/wallet/install/apple.pkpass");
     } catch (error) {
-      if (!(error instanceof ApiError)) { setState("error"); return; }
-      if (error.status === 428) { setState("pin"); return; }
-      if (error.status === 401 || error.status === 429) {
-        setPin("");
-        setPinError(error.status === 429 ? t("The PIN is paused for 10 minutes after 3 tries. Ask reception for help, or use your web pass.", "Le NIP est bloqué 10 minutes après 3 essais. Demandez de l'aide à l'accueil ou utilisez votre laissez-passer Web.") : `${t("That PIN did not match.", "Ce NIP ne correspond pas.")} ${t("Tries left:", "Essais restants :")} ${String(error.body.attempts_remaining ?? "")}`);
-        setState("pin"); return;
-      }
-      setState(error.status === 410 ? error.body.status === "used" ? "used" : "expired" : "error");
-    } finally { setBusy(false); }
-  }, [t]);
+      if (error instanceof ApiError && error.status === 410) setState(error.code === "used" ? "used" : "expired");
+      else setState("error");
+    }
+  }, []);
   useEffect(() => {
     const expired = new URLSearchParams(location.search).has("expired");
     history.replaceState(null, "", "/wallet/install");
     if (expired) setState("expired");
-    else void send();
-  }, [send]);
+    else if (isIos()) void open();
+    else setState("start");
+  }, [open]);
   return <main id="main" className="public-page signin">
     <h1>{t("Add your Lantern Pass", "Ajouter votre laissez-passer Lantern")}</h1>
-    {state === "opening" && <p role="status">{t("Checking the installation QR...", "Vérification du QR d'installation...")}</p>}
-    {state === "pin" && <form className="form-stack" onSubmit={e => { e.preventDefault(); if (pin.length === 4 && !busy) void send(pin); }}>
-      <p className="lead">{t("Enter your pass PIN to add it to this iPhone. This QR then works only on this phone.", "Entrez le NIP de votre laissez-passer pour l'ajouter à cet iPhone. Ce QR ne fonctionnera ensuite que sur ce téléphone.")}</p>
-      <ErrorNotice message={pinError} />
-      <PinField value={pin} onChange={setPin} />
-      <GoabButton type="primary" disabled={busy || pin.length !== 4} onClick={() => void send(pin)}>{busy ? t("Checking...", "Vérification...") : t("Add to Apple Wallet", "Ajouter à Apple Wallet")}</GoabButton>
-    </form>}
-    {state === "ready" && <><p>{t("Apple will ask you to confirm Add. If the preview did not open, tap below.", "Apple vous demandera de confirmer Ajouter. Si l'aperçu ne s'ouvre pas, touchez le lien ci-dessous.")}</p><a className="wallet-link" href="/api/wallet/install/apple.pkpass">{t("Open Apple Wallet", "Ouvrir Apple Wallet")}</a></>}
-    {state === "expired" && <Notice type="important" heading={t("Show a new installation QR", "Afficher un nouveau QR d'installation")}>{t("This QR expired or the pass changed. Ask the owner to create a new installation QR from their pass page. The desk and checkout QR cannot install Wallet.", "Ce QR a expiré ou le laissez-passer a changé. Demandez au titulaire de créer un nouveau QR d'installation. Le QR de caisse ne peut pas installer Wallet.")}</Notice>}
-    {state === "used" && <Notice type="important" heading={t("This QR was already used", "Ce QR a déjà été utilisé")}>{t("Another phone already added the pass with this QR. If that was not you, sign in and close your pass, then create a new one. Ask reception for help.", "Un autre téléphone a déjà ajouté le laissez-passer avec ce QR. Si ce n'était pas vous, connectez-vous, fermez votre laissez-passer et créez-en un nouveau. L'accueil peut vous aider.")}</Notice>}
-    {state === "error" && <><Notice type="important" heading={t("Wallet could not open", "Impossible d'ouvrir Wallet")}>{t("Try again while the installation QR is valid, or use your web pass. No funds were changed.", "Réessayez pendant que le QR est valide ou utilisez votre laissez-passer Web. Aucun fonds n'a changé.")}</Notice><GoabButton onClick={() => void send()}>{t("Try again", "Réessayer")}</GoabButton></>}
+    {state === "start" && <><Notice type="information" heading={t("Open this on your iPhone", "Ouvrez ceci sur votre iPhone")}>{t("This link adds the pass to Apple Wallet on an iPhone. It works once, on one device.", "Ce lien ajoute le laissez-passer à l'app Portefeuille d'un iPhone. Il fonctionne une fois, sur un seul appareil.")}</Notice><GoabButton type="secondary" onClick={() => void open()}>{t("Continue on this device", "Continuer sur cet appareil")}</GoabButton></>}
+    {state === "opening" && <p role="status">{t("Opening Apple Wallet...", "Ouverture de l'app Portefeuille...")}</p>}
+    {state === "ready" && <><p role="status">{t("Apple Wallet is opening. Tap Add to finish. If nothing opened, tap the button below.", "L'app Portefeuille s'ouvre. Touchez Ajouter pour terminer. Si rien ne s'ouvre, touchez le bouton ci-dessous.")}</p><a className="apple-wallet-action" href="/api/wallet/install/apple.pkpass"><AppleWalletBadge /></a></>}
+    {state === "used" && <Notice type="important" heading={t("This code was already used", "Ce code a déjà été utilisé")}>{t("It was opened on another phone. On your computer, select the Apple Wallet button to show a new code. If that was not you, close your pass and ask reception for help.", "Il a été ouvert sur un autre téléphone. Sur votre ordinateur, sélectionnez le bouton Portefeuille pour afficher un nouveau code. Si ce n'était pas vous, fermez votre laissez-passer et demandez de l'aide à l'accueil.")}</Notice>}
+    {state === "expired" && <Notice type="important" heading={t("Show a new code", "Afficher un nouveau code")}>{t("This code expired or the pass changed. On your computer, select the Apple Wallet button to show a new code. The desk and checkout QR cannot add Wallet.", "Ce code a expiré ou le laissez-passer a changé. Sur votre ordinateur, sélectionnez le bouton Portefeuille pour afficher un nouveau code. Le QR de caisse ne peut pas ajouter le laissez-passer.")}</Notice>}
+    {state === "error" && <><Notice type="important" heading={t("Wallet could not open", "Impossible d'ouvrir Portefeuille")}>{t("Try again while the code is valid, or use your web pass. No funds were changed.", "Réessayez pendant que le code est valide ou utilisez votre laissez-passer Web. Aucun fonds n'a changé.")}</Notice><GoabButton onClick={() => void open()}>{t("Try again", "Réessayer")}</GoabButton></>}
     <p className="wallet-web-fallback"><a href="/signin">{t("Use the web pass instead", "Utiliser le laissez-passer Web")}</a></p>
   </main>;
 }
@@ -346,18 +384,18 @@ function YourPass({ householdId }: { householdId: string }) {
           <p className="short-code">{data.pass.short_code}</p>
           <p className="small">{t("Staff will ask you to enter your PIN with this pass.", "On vous demandera d'entrer votre NIP avec ce laissez-passer.")}</p>
         </div>
+        {wallet.apple && <p className="small no-print">{t("To put your pass on your iPhone, use the Apple Wallet button.", "Pour mettre votre laissez-passer sur votre iPhone, utilisez le bouton Portefeuille.")}</p>}
       </div>
       <div className="pass-actions">
         <h2>{t("Show this at the desk or checkout", "Présentez ceci au comptoir ou à la caisse")}</h2>
         <p>{t("Each helper sees only what they need. You can see every check in your activity below.", "Chaque personne voit seulement les renseignements nécessaires. Consultez les accès dans votre activité ci-dessous.")}</p>
         <div className="button-stack">
-          {wallet.apple && <a className="wallet-link" href={`/api/wallet/apple/${encodeURIComponent(householdId)}.pkpass`}>Add to Apple Wallet</a>}
+          {wallet.apple && <AppleWalletAction householdId={householdId} readOnly={!!data.read_only} />}
           {wallet.google && <a className="wallet-link" href={`/api/wallet/google/${encodeURIComponent(householdId)}?redirect=1`}>Add to Google Wallet</a>}
           <GoabButton type="tertiary" onClick={() => window.print()}>{t("Print my pass", "Imprimer mon laissez-passer")}</GoabButton>
         </div>
         {!wallet.apple && !wallet.google && <p className="small" role="status">{walletError ? t("Wallet status is unavailable. Use your web pass or printed pass, or reload this page to try again.", "Le statut Wallet est indisponible. Utilisez votre laissez-passer Web ou imprimé, ou rechargez la page.") : t("Wallet setup is in progress. Your web pass and printed pass work now.", "La configuration Wallet est en cours. Les versions Web et imprimée fonctionnent.")}</p>}
         {(wallet.apple || wallet.google) && <p className="small">{t("A Wallet or printed pass cannot change its code by itself. With those, staff will ask you to enter your PIN.", "Un laissez-passer Wallet ou imprimé ne peut pas changer de code tout seul. Avec ceux-ci, on vous demandera d'entrer votre NIP.")}</p>}
-        {wallet.apple && !data.read_only && <WalletInstallQr key={data.pass.id} householdId={householdId} />}
         <details className="no-print"><summary>{t("No camera or no connection?", "Pas de caméra ou pas de connexion?")}</summary><p>{t("Read the one-time code aloud, or give your pass number:", "Lisez le code à usage unique à voix haute, ou donnez votre numéro de laissez-passer :")}</p><p className="short-code">{data.pass.short_code}</p><p>{t("With your pass number, staff will turn the screen to you so you can enter your PIN. Never tell your PIN to anyone. Funds can only be used when the checkout is online.", "Avec votre numéro, le personnel tournera l'écran vers vous pour que vous entriez votre NIP. Ne dites jamais votre NIP. Les fonds ne peuvent être utilisés que si la caisse est en ligne.")}</p><p><a href={`/p/${encodeURIComponent(data.pass.short_code)}`}>{t("Open printed-pass PIN page", "Ouvrir la page du NIP")}</a></p></details>
       </div>
     </section>}
@@ -534,7 +572,7 @@ function App() {
     <div className="prototype-banner">Prototype for a hackathon. Simulated data. Not a Government of Alberta service.</div>
     <div className="no-print"><div className="alpha-strip"><GoabBadge type="important" content="Alpha" /><span>{lang === "fr" ? "Prototype indépendant pour un hackathon" : "Independent hackathon prototype"}</span></div><GoabAppHeader heading="Lantern Pass" secondaryText={lang === "fr" ? "Aide en cas d'évacuation · prototype" : "Wildfire assistance · prototype"} url={location.origin} maxContentWidth="1200px" utilities={<button className="language-switch" lang={lang === "en" ? "fr" : "en"} onClick={() => setLang(lang === "en" ? "fr" : "en")}>{lang === "en" ? "Français" : "English"}</button>} /></div>
     {page}
-    <footer className="page-footer no-print"><p>{lang === "fr" ? "Aucun argent réel. Aucun paiement réel. Aucune approbation gouvernementale ou commerciale." : "No real money. No real payments. No government or merchant endorsement."}</p><a href="/signin">{lang === "fr" ? "Connexion" : "Sign in"}</a><button onClick={() => { api("/api/auth/logout", {}).then(() => location.assign("/signin")).catch(e => window.alert(errorText(e))); }}>{lang === "fr" ? "Déconnexion" : "Sign out"}</button></footer>
+    <footer className="page-footer no-print"><p>{lang === "fr" ? "Aucun argent réel. Aucun paiement réel. Aucune approbation gouvernementale ou commerciale." : "No real money. No real payments. No government or merchant endorsement."}</p><p className="small">{lang === "fr" ? "Apple et iPhone sont des marques de commerce d'Apple Inc., déposées aux États-Unis et dans d'autres pays." : "Apple and iPhone are trademarks of Apple Inc., registered in the U.S. and other countries."}</p><a href="/signin">{lang === "fr" ? "Connexion" : "Sign in"}</a><button onClick={() => { api("/api/auth/logout", {}).then(() => location.assign("/signin")).catch(e => window.alert(errorText(e))); }}>{lang === "fr" ? "Déconnexion" : "Sign out"}</button></footer>
   </LanguageContext.Provider>;
 }
 createRoot(document.getElementById("root")!).render(<App />);

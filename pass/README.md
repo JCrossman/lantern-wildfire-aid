@@ -86,21 +86,27 @@ All five desks receive explicit allowlists, not a household object with fields r
 
 Apple/Google Wallet integration is owned by `src/wallet/`. Native save actions are hidden unless that router reports the corresponding platform as `true`; a failed availability check leaves the web/printed pass usable with a retry message. Wallet download authorization is household-scoped and separate from Apple's token-authenticated device-update endpoints.
 
-When Apple availability is enabled, open `/signin` in iPhone Safari, select the simulated identity, open its pass, tap **Add to Apple Wallet**, then tap **Add** in Apple's preview. A signed download is not proof of installation: only the holder can confirm the pass was added on their phone. Funding and purchase updates use Pay's current ledger; native updates depend on Apple/device delivery, while the web pass refreshes independently.
+On iPhone, the official **Add to Apple Wallet** badge downloads the signed pass directly; tap **Add** in Apple's preview. A signed download is not proof of installation: only the holder can confirm the pass was added on their phone. Funding and purchase updates use Pay's current ledger; native updates depend on Apple/device delivery, while the web pass refreshes independently.
 
 ### Scan from a computer to add on iPhone
 
-On the signed-in owner's pass page, choose **Show installation QR** under **Add on your iPhone**. Scan that **installation QR** with iPhone Camera, open its link, enter the **pass PIN** on the phone, then confirm **Add** in Apple's pass preview. The phone does not repeat sign-in. The one-time checkout code and the printed `LP1.` code do not install Wallet.
+On a computer, the signed-in owner selects the same **Add to Apple Wallet** badge. A dialog shows a **one-phone code** (an HTTPS link in a QR) with four steps: open the iPhone Camera, point at the code, tap the link, tap **Add**. The phone does not find the site, choose a household, sign in or enter the PIN. The one-time checkout code and the printed `LP1.` code are for staff scanners; they never install Wallet.
 
-Installation authorization lasts five minutes and is bound to the exact active pass. **One device claims it**, and only after the correct PIN: opening or previewing the link uses nothing, and a second device gets "already used". The claiming phone may retry the download until expiry. Expiry, revocation or pass replacement invalidates it. Only an owner browser session may create it; a service secret or printed read-only session cannot. Wrong PINs count toward the household's shared three-try lockout.
+The code lasts three minutes, is bound to the exact active pass and can be claimed by **one phone only**. Opening or previewing the link claims nothing; the phone page claims it with a POST. The claiming phone may retry for at least two more minutes; any other phone sees "already used". The dialog shows live status (waiting, opened on your iPhone, sent), replaces an unclaimed expired code by itself, and cancels an unclaimed code when closed. Showing a new code ends older codes for that household. Expiry, revocation or pass replacement ends every code. Only an owner browser session may create, watch or cancel a code; a service secret or printed read-only session cannot.
 
-The installation URL carries a random bearer in its **fragment**, not the HTTP path/query. `/wallet/install` removes the fragment from browser history and exchanges it in a same-origin JSON POST for an HTTP-only, secure-on-HTTPS cookie scoped to `/api/wallet/install`. The cookie opens only the dedicated Apple download; it is not a resident session and cannot read household APIs or ordinary Apple/Google downloads. Server memory stores token hashes only; a process restart expires transfers without changing stored passes. Neither token nor pass/PIN data is logged. Failed/expired scans offer a new QR or the web pass.
+The installation URL carries a random bearer in its **fragment**, not the HTTP path/query, so link previews and server logs never receive it. `/wallet/install` removes the fragment from browser history and exchanges it in a same-origin JSON POST for an HTTP-only, secure-on-HTTPS cookie scoped to `/api/wallet/install`. The cookie holds a separate random claim secret, opens only the dedicated Apple download and is not a resident session: it cannot read household APIs or ordinary Apple/Google downloads. Server memory stores hashes only; a process restart expires codes without changing stored passes. Neither tokens nor pass/PIN data are logged.
+
+Security trade-off: anyone who scans the holder's screen first, within three minutes, could add the pass to their own Wallet. The holder sees "Opened on your iPhone" when that happens and can close the pass. A Wallet pass carries the static `LP1.` code, so it opens no details and spends nothing without the holder's PIN; the person would see only what the Wallet pass face shows.
 
 | Endpoint | Access |
 |---|---|
-| `POST /api/wallet/install-transfers {household_id}` | Signed-in owner; returns installation URL, QR SVG and expiry |
-| `POST /api/wallet/install/exchange {token,pin}` | Valid unexpired, unclaimed transfer plus the PIN (428 asks for it); omitting token retries this device's install cookie |
-| `GET /api/wallet/install/apple.pkpass` | Valid install cookie; uses the existing real signed renderer and live ledger |
+| `POST /api/wallet/install-transfers {household_id}` | Signed-in owner; returns `{install_url, handle, expires_at, qr_svg}` and ends older codes |
+| `GET /api/wallet/install-transfers/:handle` | Same owner; `{status: waiting \| opened \| downloaded \| expired \| replaced \| cancelled, expires_at}` |
+| `POST /api/wallet/install-transfers/:handle/cancel` | Same owner; ends the code |
+| `POST /api/wallet/install/exchange {token}` | First phone claims; another phone gets 410 `{status:"used"}`; omitting token retries this phone's claim |
+| `GET /api/wallet/install/apple.pkpass` | This phone's claim cookie; uses the existing real signed renderer and live ledger |
+
+The badges in `src/web/wallet-badges/` are Apple's official artwork, used unmodified under Apple's Wallet marketing licence; see `NOTICE.md` there. Pages carry the trademark credit line.
 
 Deployments for this flow must preserve the existing Pass state file and Wallet registration file losslessly. Do not reconstruct households, reset/reissue passes, or replay Pay transactions as a migration. Browser sessions may require sign-in again; the existing checkout QR, PIN, claims and balances must remain unchanged.
 

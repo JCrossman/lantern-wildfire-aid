@@ -21,10 +21,12 @@ export async function openResident(page, pin) {
     await page.getByLabel('4-digit PIN', { exact: true }).fill(pin);
     await page.getByRole('button', { name: 'Create my pass' }).click();
   }
-  const qr = page.getByRole('img', { name: /Lantern Pass QR code/i });
+  // The screen shows a one-time code (QR value LT1.<10 characters>), not the durable LP1 pass code.
+  const qr = page.getByRole('img', { name: /One-time QR code/i });
   await expect(qr).toBeVisible();
-  const code = await page.locator('code.full-code').textContent();
-  expect(/^LP1\.[A-Za-z0-9_-]+$/.test(code), 'QR payload must be an opaque LP1 code').toBe(true);
+  const shown = (await page.locator('.live-code-value').textContent()).trim();
+  expect(/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/.test(shown), 'one-time code is shown as XXXXX-XXXXX').toBe(true);
+  const code = `LT1.${shown.replace('-', '')}`;
   return { balance, code, qr: await qr.screenshot(), id };
 }
 
@@ -37,7 +39,7 @@ export async function checkReception(page, pass) {
   await page.getByRole('button', { name: 'Scan with camera' }).click();
   const input = page.getByRole('textbox', { name: 'Pass code', exact: true });
   await expect.poll(async () => await input.inputValue() === pass.code, {
-    message: 'Desk camera must decode the resident-rendered QR to the same LP1 payload',
+    message: 'Desk camera must decode the resident-rendered QR to the same one-time LT1 payload',
   }).toBe(true);
   await page.getByRole('button', { name: 'Check pass' }).click();
   await expect(page.getByText('This check is now visible to the holder.', { exact: false })).toBeVisible();

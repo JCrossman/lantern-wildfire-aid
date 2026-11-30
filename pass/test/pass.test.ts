@@ -34,6 +34,21 @@ async function desk(role: Role) {
   await agent.post("/api/desk/login").send({ role, passcode: deskPasscode }).expect(200);
   return agent;
 }
+async function holder(app = api) {
+  const agent = request.agent(app);
+  await agent.post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200);
+  return agent;
+}
+type LiveCode = { code: string; value: string; handle: string; expires_at: string; qr_svg: string };
+async function liveCode(agent?: Awaited<ReturnType<typeof holder>>): Promise<LiveCode> {
+  return (await (agent ?? await holder()).post(`/api/pass/${householdId}/use-code`).expect(201)).body;
+}
+/** A desk that checked the holder's one-time code, ready to record support. */
+async function checked(role: Role) {
+  const agent = await desk(role);
+  const { body } = await agent.post("/api/desk/verify").send({ code: (await liveCode()).value, role }).expect(200);
+  return { agent, check: body.check_id as string, body };
+}
 
 describe("production canonical host", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
@@ -73,39 +88,150 @@ describe("role-scoped scans", () => {
     tracing: ["safe_checkin"],
   };
   it.each(roles)("%s sees exactly its allowlisted fields, never another role's data", async role => {
-    const agent = await desk(role);
-    const response = await agent.post("/api/desk/verify").send({ code, role }).expect(200);
-    expect(Object.keys(response.body).sort()).toEqual(fields[role].sort());
-    expect(response.body).not.toHaveProperty("household_id");
-    expect(response.body).not.toHaveProperty("activity_log");
+    const { body } = await checked(role);
+    expect(Object.keys(body).sort()).toEqual([...fields[role], "check_id", "check_expires_at", "credential"].sort());
+    expect(body.credential).toBe("one_time");
+    expect(body).not.toHaveProperty("household_id");
+    expect(body).not.toHaveProperty("activity_log");
     for (const other of roles.filter(r => r !== role)) {
-      for (const field of fields[other].filter(f => !fields[role].includes(f))) expect(response.body).not.toHaveProperty(field);
+      for (const field of fields[other].filter(f => !fields[role].includes(f))) expect(body).not.toHaveProperty(field);
     }
     expect(store.state.households[0].activity_log.at(-1)?.role).toBe(role);
   });
   it("rejects role spoofing and unauthenticated scans", async () => {
     await request(api).post("/api/desk/verify").send({ code, role: "pharmacy" }).expect(401);
-    const agent = await desk("food");
+    const { agent, check } = await checked("food");
     await agent.post("/api/desk/verify").send({ code, role: "pharmacy" }).expect(403);
-    await agent.post("/api/desk/claim").send({ code, role: "food", item: "funding" }).expect(403);
+    await agent.post("/api/desk/claim").send({ check_id: check, role: "food", item: "funding" }).expect(403);
   });
   it("removes medications and tracing details when consent is absent", async () => {
     store.state.households[0].entitlements.find(e => e.service === "pharmacy")!.consented_to_roles = [];
     store.state.households[0].safe_checkin.consented = false;
-    const pharmacy = await desk("pharmacy");
-    expect((await pharmacy.post("/api/desk/verify").send({ code, role: "pharmacy" })).body.medication_list).toEqual([]);
-    await pharmacy.post("/api/desk/claim").send({ code, role: "pharmacy", item: "pharmacy" }).expect(403);
-    const tracing = await desk("tracing");
-    expect((await tracing.post("/api/desk/verify").send({ code, role: "tracing" })).body).toEqual({ safe_checkin: { consented: false } });
-    await tracing.post("/api/desk/claim").send({ code, role: "tracing", item: "safe_checkin" }).expect(403);
+    const pharmacy = await checked("pharmacy");
+    expect(pharmacy.body.medication_list).toEqual([]);
+    await pharmacy.agent.post("/api/desk/claim").send({ check_id: pharmacy.check, role: "pharmacy", item: "pharmacy" }).expect(403);
+    const tracing = await checked("tracing");
+    expect(tracing.body.safe_checkin).toEqual({ consented: false });
+    await tracing.agent.post("/api/desk/claim").send({ check_id: tracing.check, role: "tracing", item: "safe_checkin" }).expect(403);
   });
   it("prevents simultaneous double claims and keeps prevention after pass replacement", async () => {
-    const agent = await desk("food");
-    const results = await Promise.all([1, 2].map(() => agent.post("/api/desk/claim").send({ code, role: "food", item: "food" })));
+    const { agent, check } = await checked("food");
+    const results = await Promise.all([1, 2].map(() => agent.post("/api/desk/claim").send({ check_id: check, role: "food", item: "food" })));
     expect(results.map(r => r.status).sort()).toEqual([200, 409]);
-    const newPass = store.issue(store.state.households[0], "signed_in", "2468");
-    await agent.post("/api/desk/claim").send({ code: newPass.code, role: "food", item: "food" }).expect(409);
+    store.issue(store.state.households[0], "signed_in", "2468");
+    await agent.post("/api/desk/claim").send({ check_id: check, role: "food", item: "food" }).expect(409);
+    const again = await agent.post("/api/desk/verify").send({ code: (await liveCode()).value, role: "food" }).expect(200);
+    await agent.post("/api/desk/claim").send({ check_id: again.body.check_id, role: "food", item: "food" }).expect(409);
     expect(store.state.households[0].entitlements.find(e => e.service === "food")?.claimed_count).toBe(1);
+  });
+});
+describe("one-time codes", () => {
+  const verify = (agent: Awaited<ReturnType<typeof desk>>, presented: string, extra: object = {}) => agent.post("/api/desk/verify").send({ code: presented, role: "food", ...extra });
+  it("gives only the holder a fresh code that never reveals the household or the durable pass", async () => {
+    await request(api).post(`/api/pass/${householdId}/use-code`).expect(401);
+    const issued = await liveCode();
+    expect(issued.value).toMatch(/^LT1\.[0-9A-HJKMNP-TV-Z]{10}$/);
+    expect(issued.code).toBe(`${issued.value.slice(4, 9)}-${issued.value.slice(9)}`);
+    expect(Date.parse(issued.expires_at)).toBe(clock + 3 * 60000);
+    expect(issued.qr_svg).toContain("<svg");
+    for (const secretValue of [householdId, code, store.find(code)!.short_code]) expect(JSON.stringify(issued)).not.toContain(secretValue);
+    const printed = request.agent(api);
+    await printed.post("/api/printed/unlock").send({ code, pin: "2468" }).expect(200);
+    await printed.post(`/api/pass/${householdId}/use-code`).expect(201);
+    await request(api).get(`/api/pass/${householdId}/use-code/${issued.handle}`).expect(401);
+  });
+  it("works once, then the holder's next code works without re-enrolling", async () => {
+    const owner = await holder();
+    const first = await liveCode(owner);
+    const food = await desk("food");
+    await verify(food, first.code.toLowerCase().replace("-", " ")).expect(200);
+    expect((await owner.get(`/api/pass/${householdId}/use-code/${first.handle}`).expect(200)).body).toMatchObject({ status: "used", used_where: "food desk" });
+    const other = await desk("food");
+    expect((await verify(other, first.value).expect(409)).body).toEqual({ error: expect.any(String), code_status: "used" });
+    const next = await liveCode(owner);
+    expect(next.value).not.toBe(first.value);
+    await verify(other, next.value).expect(200);
+    expect(store.active(householdId)?.id).toBe(id);
+    expect(store.verifyPin(householdId, "2468").ok).toBe(true);
+  });
+  it("expires an unused code after three minutes without closing the pass", async () => {
+    const owner = await holder();
+    const issued = await liveCode(owner);
+    clock += 3 * 60000;
+    expect((await verify(await desk("food"), issued.value).expect(410)).body.code_status).toBe("expired");
+    expect((await owner.get(`/api/pass/${householdId}/use-code/${issued.handle}`).expect(200)).body.status).toBe("expired");
+    expect(store.active(householdId)?.id).toBe(id);
+    await verify(await desk("food"), (await liveCode(owner)).value).expect(200);
+  });
+  it("lets exactly one of two simultaneous desks use a code, and the winner can safely retry", async () => {
+    const issued = await liveCode();
+    const desks = [await desk("food"), await desk("food")];
+    const results = await Promise.all(desks.map(agent => verify(agent, issued.value)));
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const winner = desks[results.findIndex(r => r.status === 200)];
+    const logged = store.household(householdId)!.activity_log.length;
+    expect((await verify(winner, issued.value).expect(200)).body.credential).toBe("one_time");
+    expect(store.household(householdId)!.activity_log).toHaveLength(logged);
+    clock += 11 * 60000;
+    await verify(winner, issued.value).expect(409);
+  });
+  it("needs the holder's PIN for printed, saved and Wallet codes, and reveals nothing without it", async () => {
+    const food = await desk("food");
+    const short = store.find(code)!.short_code;
+    for (const presented of [code, short, short.toLowerCase()]) {
+      expect((await verify(food, presented).expect(428)).body).toEqual({ holder_check: "pin", error: expect.any(String) });
+    }
+    const wrong = await verify(food, code, { pin: "0000" }).expect(401);
+    expect(wrong.body).toMatchObject({ ok: false, attempts_remaining: 2 });
+    expect(wrong.body).not.toHaveProperty("size");
+    const opened = await verify(food, short, { pin: "2468" }).expect(200);
+    expect(opened.body.credential).toBe("static_pin");
+    await food.post("/api/desk/claim").send({ check_id: opened.body.check_id, role: "food", item: "food" }).expect(200);
+    for (let n = 0; n < 2; n++) await verify(food, code, { pin: "0000" }).expect(401);
+    await verify(food, code, { pin: "0000" }).expect(429);
+    await verify(food, code, { pin: "2468" }).expect(429);
+  });
+  it("keeps at most four unused codes, so a pile of screenshots cannot outlive new ones", async () => {
+    const owner = await holder();
+    const issued = [];
+    for (let n = 0; n < 5; n++) issued.push(await liveCode(owner));
+    expect((await owner.get(`/api/pass/${householdId}/use-code/${issued[0].handle}`).expect(200)).body.status).toBe("replaced");
+    expect((await verify(await desk("food"), issued[0].value).expect(410)).body.code_status).toBe("expired");
+    await verify(await desk("food"), issued[4].code.replace("-", "").replaceAll("1", "l").replaceAll("0", "o")).expect(200);
+  });
+  it("ends live codes and open desk checks when the pass is replaced", async () => {
+    const owner = await holder();
+    const issued = await liveCode(owner);
+    const { agent, check } = await checked("food");
+    store.issue(store.household(householdId)!, "signed_in", "2468");
+    expect((await verify(await desk("food"), issued.value).expect(409)).body.code_status).toBe("changed");
+    await agent.post("/api/desk/claim").send({ check_id: check, role: "food", item: "food" }).expect(409);
+    expect((await owner.get(`/api/pass/${householdId}/use-code/${issued.handle}`).expect(200)).body.status).toBe("replaced");
+  });
+  it("binds a desk check to its desk session, role and ten minutes, and no longer accepts codes there", async () => {
+    const { agent, check } = await checked("food");
+    await (await desk("food")).post("/api/desk/claim").send({ check_id: check, role: "food", item: "food" }).expect(410);
+    await agent.post("/api/desk/claim").send({ code, role: "food", item: "food" }).expect(400);
+    clock += 10 * 60000;
+    await agent.post("/api/desk/claim").send({ check_id: check, role: "food", item: "food" }).expect(410);
+  });
+  it("lets one service consumer use a live code, retry safely, and lets lookups read without using it", async () => {
+    const issued = await liveCode();
+    const resolve = (body: object) => service("/api/internal/resolve").send({ code: issued.value, ...body });
+    expect((await resolve({ purpose: "lookup" }).expect(200)).body).toMatchObject({ household_id: householdId, credential: "one_time", code_status: "ready" });
+    const results = await Promise.all(["pay:m_one", "pay:m_two"].map(consumer => resolve({ consumer })));
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const winner = ["pay:m_one", "pay:m_two"][results.findIndex(r => r.status === 200)];
+    expect((await resolve({ consumer: winner }).expect(200)).body).toMatchObject({ household_id: householdId, replay: true });
+    expect((await resolve({ purpose: "lookup" }).expect(200)).body.code_status).toBe("used");
+    await resolve({ purpose: "audit" }).expect(400);
+  });
+  it("needs the PIN to redeem a static code through a service, but not to look it up", async () => {
+    const resolve = (body: object) => service("/api/internal/resolve").send({ code, ...body });
+    expect((await resolve({}).expect(428)).body).toEqual({ holder_check: "pin", error: expect.any(String) });
+    expect((await resolve({ pin: "0000" }).expect(401)).body.attempts_remaining).toBe(2);
+    expect((await resolve({ pin: "2468" }).expect(200)).body).toMatchObject({ household_id: householdId, credential: "static_pin" });
+    expect((await resolve({ purpose: "lookup" }).expect(200)).body).toMatchObject({ status: "active", credential: "static" });
   });
 });
 describe("short-lived Apple installation transfers", () => {
@@ -149,16 +275,20 @@ describe("short-lived Apple installation transfers", () => {
     appleAvailable = false;
     await owner.post(path).send({ household_id: householdId }).expect(503);
   });
-  it("lets a cookie-free phone exchange and retry the installation without changing the checkout pass or state", async () => {
+  it("lets a cookie-free phone claim with the PIN and retry the installation without changing the checkout pass or state", async () => {
     const before = structuredClone(store.state);
     const token = await mint();
     const phone = request.agent(wired.app);
-    const exchanged = await phone.post("/api/wallet/install/exchange").send({ token }).expect(200);
+    const asked = await phone.post("/api/wallet/install/exchange").send({ token }).expect(428);
+    expect(asked.body).toEqual({ holder_check: "pin", error: expect.any(String) });
+    expect(asked.headers["set-cookie"]).toBeUndefined();
+    const exchanged = await phone.post("/api/wallet/install/exchange").send({ token, pin: "2468" }).expect(200);
     expect(JSON.stringify(exchanged.body)).not.toContain(token);
     const cookie = exchanged.headers["set-cookie"][0];
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Path=/api/wallet/install");
     expect(cookie).not.toContain("lantern_pass_session");
+    expect(cookie).not.toContain(token);
     for (let retry = 0; retry < 2; retry++) {
       const downloaded = await phone.get("/api/wallet/install/apple.pkpass").expect(200);
       expect(downloaded.body).toEqual({ household_id: householdId, code });
@@ -173,10 +303,37 @@ describe("short-lived Apple installation transfers", () => {
     await phone.get(`/api/pass/${householdId}`).expect(401);
     await phone.post("/api/wallet/install-transfers").send({ household_id: householdId }).expect(403);
   });
-  it.each(["expired", "revoked", "replaced"] as const)("rejects an %s transfer, including an already-exchanged phone cookie", async reason => {
+  it("lets only the first device that proves the PIN claim a transfer, and previews use nothing", async () => {
+    const token = await mint();
+    const preview = request.agent(wired.app);
+    await preview.get("/api/wallet/install/apple.pkpass").expect(303);
+    await preview.post("/api/wallet/install/exchange").send({}).expect(410);
+    const thief = request.agent(wired.app);
+    expect((await thief.post("/api/wallet/install/exchange").send({ token, pin: "0000" }).expect(401)).body.attempts_remaining).toBe(2);
+    await thief.get("/api/wallet/install/apple.pkpass").expect(303);
+    const phones = [request.agent(wired.app), request.agent(wired.app)];
+    const results = await Promise.all(phones.map(phone => phone.post("/api/wallet/install/exchange").send({ token, pin: "2468" })));
+    expect(results.map(r => r.status).sort()).toEqual([200, 410]);
+    const loser = phones[results.findIndex(r => r.status === 410)];
+    expect(results.find(r => r.status === 410)!.body.status).toBe("used");
+    await loser.get("/api/wallet/install/apple.pkpass").expect(303);
+    await phones[results.findIndex(r => r.status === 200)].get("/api/wallet/install/apple.pkpass").expect(200);
+    expect((await thief.post("/api/wallet/install/exchange").send({ token, pin: "2468" }).expect(410)).body.status).toBe("used");
+    expect(store.state.pins[householdId].failures).toBe(0);
+  });
+  it("counts wrong PINs on the transfer against the shared lockout", async () => {
     const token = await mint();
     const phone = request.agent(wired.app);
-    await phone.post("/api/wallet/install/exchange").send({ token }).expect(200);
+    for (let n = 0; n < 2; n++) await phone.post("/api/wallet/install/exchange").send({ token, pin: "0000" }).expect(401);
+    await phone.post("/api/wallet/install/exchange").send({ token, pin: "0000" }).expect(429);
+    await phone.post("/api/wallet/install/exchange").send({ token, pin: "2468" }).expect(429);
+    clock += 10 * 60000;
+    await phone.post("/api/wallet/install/exchange").send({ token, pin: "2468" }).expect(410);
+  });
+  it.each(["expired", "revoked", "replaced"] as const)("rejects an %s transfer, including an already-claimed phone cookie", async reason => {
+    const token = await mint();
+    const phone = request.agent(wired.app);
+    await phone.post("/api/wallet/install/exchange").send({ token, pin: "2468" }).expect(200);
     if (reason === "expired") clock += 5 * 60000;
     if (reason === "revoked") store.find(code)!.status = "revoked";
     if (reason === "replaced") store.issue(store.household(householdId)!, "signed_in", "1234");
@@ -216,14 +373,14 @@ describe("PIN and opaque pass lifecycle", () => {
     expect(code).toMatch(/^LP1\.[A-Za-z0-9_-]+$/);
     expect(code).not.toContain(householdId);
     expect(pass.short_code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-    expect((await service("/api/internal/resolve").send({ code: pass.short_code.toLowerCase() })).body.status).toBe("active");
+    expect((await service("/api/internal/resolve").send({ code: pass.short_code.toLowerCase(), purpose: "lookup" })).body.status).toBe("active");
     await service("/api/internal/resolve").send({ code: "LP1.unknown" }).expect(404);
     clock += 8 * 86400000;
     expect((await service("/api/internal/resolve").send({ code })).body.status).toBe("expired");
     await service(`/api/pass/${id}/revoke`).send({}).expect(200);
     expect((await service("/api/internal/resolve").send({ code })).body.status).toBe("revoked");
     const agent = await desk("food");
-    await agent.post("/api/desk/verify").send({ code, role: "food" }).expect(409);
+    await agent.post("/api/desk/verify").send({ code, role: "food", pin: "2468" }).expect(409);
     expect((await service("/api/internal/verify-pin").send({ household_id: householdId, pin: "2468" })).body.ok).toBe(false);
   });
   it("stores salted hashes, preserves the lockout and activity across restarts", () => {
@@ -314,11 +471,12 @@ describe("authorization and integrations", () => {
     await printed.get(`/api/pass/${householdId}`).expect(401);
   });
   it("allows only reception to upgrade the same code, without creating an allowance", async () => {
-    const food = await desk("food");
-    await food.post("/api/desk/upgrade").send({ code, role: "food" }).expect(403);
-    const reception = await desk("reception");
+    const food = await checked("food");
+    await food.agent.post("/api/desk/upgrade").send({ check_id: food.check, role: "food" }).expect(403);
+    const reception = await checked("reception");
     const before = structuredClone(store.household(householdId)!.entitlements);
-    await reception.post("/api/desk/upgrade").send({ code, role: "reception" }).expect(200);
+    await reception.agent.post("/api/desk/upgrade").send({ role: "reception" }).expect(400);
+    await reception.agent.post("/api/desk/upgrade").send({ check_id: reception.check, role: "reception" }).expect(200);
     expect(store.find(code)?.tier).toBe("desk_verified");
     expect(store.verifyPin(householdId, "2468").ok).toBe(true);
     expect(store.household(householdId)!.entitlements).toEqual(before);

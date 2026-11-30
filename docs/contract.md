@@ -89,6 +89,18 @@ Service-to-service (header `x-lantern-service-secret`)
 * `POST /api/pass` requires household ownership or the reception role. A no-account guest can instead send `{tier:"guest",first_name,pin}` to create a new opaque household with food/information only. Only reception or an authenticated internal service may issue `desk_verified`.
 * `GET /api/auth/session`, `POST /api/auth/logout`, `GET /api/wallet/availability` support browser session and independent native-platform state. Native downloads use household authorization; Apple device-update endpoints retain their own pass-token authentication.
 
+### One-time codes and holder checks (additive; supersedes the install "retries" and desk `{code}` lines above)
+* Expiring a one-time code never revokes the household's pass, PIN, balances or claims. `LP1.`/short codes stay valid for print and Wallet, but alone they release nothing.
+* `POST /api/pass/:id/use-code` (owner or PIN-unlocked read-only session) → `201 {code:"XXXXX-XXXXX", value:"LT1.<10 Crockford chars>", handle, expires_at, lifetime_seconds:180, qr_svg}`. At most four are outstanding; issuing a fifth marks the oldest `replaced`. `GET /api/pass/:id/use-code/:handle` → `{status:"ready"|"used"|"expired"|"replaced", used_where?}` or `404`.
+* `POST /api/internal/resolve {code, purpose?:"redeem"|"lookup", consumer?, pin?}` (default `redeem`). Success adds `credential:"one_time"|"static_pin"|"static"` and, for a one-time code, `replay:boolean`.
+  * `lookup`: read-only, never uses a code, no PIN (`credential:"static"` or `"one_time"`).
+  * `redeem` + `LT1.`: atomically used by `svc:<consumer>`. The same consumer gets the same answer for 10 minutes (`replay:true`); others get `409 {code_status:"used"}`. Also `404 {code_status:"unknown"}`, `410 {code_status:"expired"}`, `409 {code_status:"changed"}` (pass replaced/revoked).
+  * `redeem` + static code: `428 {holder_check:"pin"}` without a PIN, `401 {attempts_remaining,locked:false}` wrong, `429 {locked:true}` locked (shared 3-try/10-minute lockout). An inactive pass returns its status without a PIN.
+* Desk: `POST /api/desk/verify {code, role, pin?}` uses an `LT1.` code as this desk or needs the PIN (`428`/`401`/`429`) for a static code; it adds `{check_id, check_expires_at, credential}`. `POST /api/desk/claim {check_id, role, item}` and `POST /api/desk/upgrade {check_id, role}` accept only a `check_id` from the same desk session within 10 minutes (`410 {check:"expired"}` otherwise).
+* Install transfer: `POST /api/wallet/install/exchange {token, pin}` is **single-claim**. Opening or previewing the link uses nothing; the first device with the right PIN claims it (`428` asks for the PIN), and another device gets `410 {status:"used"}`. The claiming device may retry the download until expiry.
+* Pay: `POST /api/merchant/scan {code, pin?}` resolves with `purpose:"redeem"`, `consumer:"pay:<merchant_id>"`. New decline reasons `holder_check` (ask the customer for their PIN, then rescan with `pin`), `code_used`, `code_expired`; `bad_pin` may include `attempts_remaining`. Government lookup uses `purpose:"lookup"`. The PIN at `charge` is unchanged.
+* No offline redemption: a disconnected reader cannot enforce single use. Live codes, desk checks and install transfers are in memory and end on restart. Deploy Pay before Pass.
+
 ## API: `lantern-app` (Session A)
 * `POST /api/intake {text, lang?, channel}` → parsed record (see "Parsed record") + `{understood_card, confidence, needs_human_review, safety_flag}`.
 * `POST /api/ingest/seed` load the scenario posts; `GET /api/board` ranked next actions and counters; `POST /api/matches/:id/accept {side}`; `GET /api/households/:id/summary` (same shape as above, A is the source for `lodging`).

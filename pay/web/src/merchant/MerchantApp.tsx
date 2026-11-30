@@ -139,6 +139,7 @@ function Login({ onDone }: { onDone: () => void }) {
 
 type Step =
   | { s: "scan"; error?: string }
+  | { s: "holder"; code: string; error?: string }
   | { s: "declined"; d: Decline; ctx?: Ctx; total?: number }
   | { s: "ready"; ctx: Ctx }
   | { s: "total"; ctx: Ctx }
@@ -154,14 +155,20 @@ function Checkout({ me }: { me: Me }) {
   const pendingKey = useRef<string | null>(null);
   const reset = () => { setStep({ s: "scan" }); setManual(""); setDigits(""); setPin(""); pendingKey.current = null; };
 
-  const scan = useCallback(async (code: string) => {
+  // A one-time code from the phone opens the pass. A printed or Wallet pass number needs the holder's PIN first.
+  const scan = useCallback(async (code: string, holderPin?: string) => {
     if (!code.trim()) return;
     setBusy(true);
     try {
-      const r = await api<Ctx | Decline>("/api/merchant/scan", { body: { code: code.trim() } });
-      if ("declined" in r && r.declined) setStep({ s: "declined", d: r });
-      else setStep({ s: "ready", ctx: r as Ctx });
+      const r = await api<Ctx | Decline>("/api/merchant/scan", { body: { code: code.trim(), ...(holderPin ? { pin: holderPin } : {}) } });
+      setPin("");
+      if ("declined" in r && r.declined) {
+        if (r.reason === "holder_check") setStep({ s: "holder", code: code.trim() });
+        else if (r.reason === "bad_pin") setStep({ s: "holder", code: code.trim(), error: r.message });
+        else setStep({ s: "declined", d: r });
+      } else setStep({ s: "ready", ctx: r as Ctx });
     } catch (x) {
+      setPin("");
       setStep({ s: "scan", error: (x as Error).message });
     } finally {
       setBusy(false);
@@ -231,11 +238,28 @@ function Checkout({ me }: { me: Me }) {
           {me.status === "paused" && <Notice type="important" heading="Your store is paused (simulated)">The program office has paused this store. Passes will be declined until it is resumed.</Notice>}
           <Scanner onCode={scan} />
           <form onSubmit={(e) => { e.preventDefault(); scan(manual); }} className="lp-stack">
-            <GoabFormItem label="Or type the code under the QR" helpText="For example ABCD-2345. Letters are not case-sensitive.">
+            <GoabFormItem label="Or type the code under the QR" helpText="The one-time code on the customer's phone (for example ABCDE-12345) or a printed pass number (ABCD-2345). Letters are not case-sensitive.">
               <GoabInput name="code" value={manual} onChange={(d) => setManual(d.value)} width="100%" testId="merchant-code" autoCapitalize="characters" onKeyPress={(d) => d.key === "Enter" && scan(String(d.value))} />
             </GoabFormItem>
             <div className="lp-actions"><GoabButton type="primary" onClick={() => scan(manual)} disabled={busy || !manual.trim()} testId="merchant-check">Check pass</GoabButton></div>
           </form>
+        </section>
+      );
+    case "holder":
+      return (
+        <section className="lp-stack" aria-labelledby="holder-h">
+          <h1 id="holder-h">Hand the device to the customer</h1>
+          <p>This is a printed or saved pass number. Before anything is shown, the customer enters their 4-digit pass PIN to confirm the pass is theirs.</p>
+          {step.error && <Notice type="important" heading={step.error} ariaLive="assertive" testId="holder-pin-error">Take your time and try again.</Notice>}
+          <div className="lp-pin" aria-label={`${pin.length} of 4 digits entered`} role="img">
+            {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? "on" : ""} />)}
+          </div>
+          <Keypad label="PIN keypad" onDigit={(d) => setPin((p) => (p + d).slice(0, 6))} onBack={() => setPin((p) => p.slice(0, -1))} />
+          <div className="lp-actions">
+            <button type="button" className="lp-primary" disabled={pin.length < 4 || busy} onClick={() => scan(step.code, pin)} data-testid="merchant-holder-confirm">Confirm</button>
+            <GoabButton type="tertiary" onClick={reset}>Cancel</GoabButton>
+          </div>
+          <p className="lp-help">The cashier never sees the PIN. The customer will enter it again to approve the amount.</p>
         </section>
       );
     case "ready":

@@ -1,35 +1,75 @@
-# Lantern: 90-second video script
+# Lantern: pitch video script
 
-A backup video in case the live demo fails, or for sharing afterwards. Use screen capture plus a voice-over; no faces are needed.
+A narrated walkthrough to play if the live demo fails, or to share afterwards. It runs 2:37. It uses screen capture, concept views, deck slides and a synthetic voice, with no faces. It opens on the real gap: Priya knows what her mom needs, but not where to find it. It follows one household from the chat to the pass, then to the hotel, the pharmacy and the grocery till that scan it, and the government office that funds it. It leads with outcomes: less to repeat, less to carry, less to worry about. An earlier 90-second cut is kept as a backup.
 
-**Where to record the app shots:** on an isolated local stack with fresh data, never on the shared hosted demo. From the repository root, with a new data file each take:
+## What the video has to make clear
+
+1. **Finding the help is the hard part.** Priya knows what her mom needs. She doesn't know where to find a room with no stairs tonight, who can refill the pills, or what help they can get. A coordinator matches the confirmed need to suitable help. Not having to retell the story is a side benefit, not a counted result.
+2. **One pass for the whole evacuation order.** Once a coordinator confirms the help, the household gets a pass. Priya shows an installation QR, scans it with her mom's phone, and the pass goes straight into the phone's built-in wallet. The same pass works for the hotel, meals, the pharmacy, grocery and fuel allowances, and safe check-in for family.
+3. **The hotel already knows.** The front desk scans the pass and sees two guests, a small dog, a walker and no stairs, plus a ground-floor room that is already booked. No forms, no story to repeat, and the hotel bills the program.
+4. **Prescriptions come from Alberta Health.** Marguerite sees her medications in her pass, from Alberta Netcare's [Pharmaceutical Information Network](https://www.albertanetcare.ca/projects/Pharmaceutical-Information-Network.htm), with the source and the last update shown. With her OK, the pharmacist scans the same pass, sees the same list, checks it with her, and the refill is ready. No calls back to Hinton.
+5. **Partners use a mobile web app.** Hotels and pharmacies use the Pass desk app, and stores use the Lantern Pay cashier app. Both run in a phone browser. Each scans the pass and sees only its slice. Charges need the customer's PIN.
+6. **Government has a dashboard.** The program office adds funds and sees every sale and decline by category and by store, within seconds.
+
+## Shot list
+
+Captions are burned in and match the voice-over word for word. A small grey label above each caption says what the footage is.
+
+| Time | Shot (screen) | Voice-over | On-screen label |
+|---|---|---|---|
+| 0:00–0:10 | Deck slide 1. Slow zoom onto Priya's quote. | "There's an evacuation order on Highway 16. Priya is getting her mom, Marguerite, out. 78, a walker, and her pills still on the counter." | Pitch deck · fictional scenario |
+| 0:10–0:16 | Deck slide 2, the people. Slow zoom onto two cards: what Priya knows (her mom uses a walker, the pills are on the counter, the dog comes too) and what she doesn't know (where there's a room with no stairs tonight, who can refill the pills, what help they can get and how to pay for it). | "Priya knows what her mom needs. What she doesn't know is where they can find a room with no stairs tonight." | Same |
+| 0:16–0:21 | Deck slide 3, the verified problem. | "The organisers' data says the gap is information, not goodwill." | Same |
+| 0:21–0:31 | Deck slide 4: Lantern, Pass and Pay. | "So Lantern does three things: it matches her mom's needs to real help, adds one pass to the phone's wallet, and gives partners and government a web app." | Same |
+| 0:31–0:47 | App, phone-sized: Priya types her message once and gets "Does this look right?" Then the coordinator board: the health-critical item goes to a person first, then the suggestion "Priya → Dale · A place to stay", step-free required and offered. | "Priya types it once, like a text. Lantern reads it back: does this look right? On the coordinator board, the health flag goes to a person first. Then Lantern suggests Dale's ground-floor suite: step-free, as Marguerite needs." | Lantern App · prototype · fictional data |
+| 0:47–1:01 | Pass, desktop: what's ready (room, meals, prescriptions) and the funds ($200 groceries, $50 pharmacy, $0 fuel). Tap "Show installation QR"; the QR is blurred. | "Once a coordinator confirms the help, Marguerite's household gets one pass: a room, meals, prescriptions, and allowances for groceries, pharmacy and fuel. Priya taps 'Show installation QR', and scans it with her mom's phone." | Lantern Pass · prototype · simulated data |
+| 1:01–1:05 | Phone-sized browser: "Add your Lantern Pass". Side panel: the camera scans the installation QR, the pass opens, the phone's wallet asks to confirm Add. | "It goes straight into her phone's built-in wallet." | Same |
+| 1:05–1:09 | Wallet card (first name, groceries balance, lodging and meals ready, blurred QR). Side panel: where to show it, and "Prescriptions stay off the card and the QR." | "One pass, for the whole evacuation order." | Phone wallet pass · illustration |
+| 1:09–1:30 | Hotel, phone-sized concept view at Aspen Lodge (fictional). The desk scans the pass (blurred). Guest arrival: Marguerite plus 1 adult, 1 small dog, walker and no stairs, step-free room, booked by the Edmonton reception centre, Room 104 on the ground floor. Then "Checked in · Room 104", billed to the evacuation program (simulated), no forms. Side panel: what this desk sees (not her medications or balances), and "No forms. No story to repeat." | "Dale's suite is ready tomorrow. Tonight, they check in at a hotel. The front desk scans the same pass: two guests, a small dog, a walker, no stairs. A ground-floor room is already booked. No forms, no story to repeat. Marguerite gets her key, and the hotel bills the program directly." | Concept view · fictional hotel and guest |
+| 1:30–1:53 | Pharmacy, phone-sized concept views. First Marguerite's pass: "Your medications", from Alberta Health · Alberta Netcare · Pharmaceutical Information Network, updated today at 7:12 a.m. Amlodipine 5 mg once a day and metoprolol 25 mg twice a day, last filled Nov 14 in Hinton, penicillin allergy. Then Riverbend Pharmacy (fictional): consent recorded, the same list with source and update time, and "Pharmacist review: confirm with patient". Then the review is ticked and the refill is ready. Side panel: what this desk sees (not her room or balances), and "No calls back to Hinton." | "Next morning: her pills. Marguerite opens her pass, and sees her prescriptions, from Alberta Health. At Riverbend Pharmacy, with Marguerite's OK, the pharmacist scans the same pass, and sees the same list: each drug, the dose, and when it was last filled. She checks it with Marguerite, and the refill is ready. No calls back to Hinton." | Concept view · fictional records |
+| 1:53–2:10 | Lantern Pay cashier, phone-sized, at Northfield Market (fictional): scan (blurred), Marguerite, $200 groceries. $43.18, PIN keypad blurred, "Approved (simulated)", $156.82 left. Then $190: "Not approved. Up to $156.82 is available." | "At Northfield Market, the cashier scans the same pass: a first name and a balance. $43.18. Marguerite enters her PIN. Approved. $190? Declined. Nothing taken." | Lantern Pay · prototype · simulated money |
+| 2:10–2:21 | Program office: ledger totals and live activity (the sale and the decline), spending by store and category. Then a split screen: the officer adds $100 to Marguerite's groceries and the till beside it updates to $256.82. | "Government gets a dashboard: every sale and decline, within seconds, by category and by store. An officer adds $100 to groceries, and the till sees it in seconds." | Program office · prototype · simulated money |
+| 2:21–2:34 | Closing card "For evacuees, their families and every desk": less to repeat, less to carry, less to worry about. Then "What's next: the same pass, in more places": clinic and hospital visits, pet care, accessible rides. | "Less to repeat. Less to carry. Less to worry about. And the same pass can grow: clinic and hospital visits, pet care, and accessible rides." | Pitch · fictional scenario |
+| 2:34–2:37 | Deck slide 1 title: "Say it once. Carry it everywhere. Spend it with dignity." | "Lantern. Say it once." | Hackathon prototype · simulated data · not a Government of Alberta service |
+
+## About the hotel and pharmacy scenes
+
+They are concept views: phone-sized mockups in the Pass desk style, with a fictional hotel, pharmacy and records. They show where the same pass goes next; they are not screens from the running prototype.
+
+The medication records are fictional. They are modelled on what Alberta Netcare says the Pharmaceutical Information Network holds: prescriptions and dispenses, dosage, the dispensing pharmacy and date, and allergies that have been provided to it ([PIN](https://www.albertanetcare.ca/projects/Pharmaceutical-Information-Network.htm)). Netcare is not the full medical record ([Health Information](https://www.albertanetcare.ca/Projects/HealthInformation.htm)), so the views show the source and the last update, Marguerite's own view says to ask the pharmacist about anything missing, and the pharmacist confirms the list with her before the refill. Prescriptions appear only in Marguerite's pass detail and the pharmacist's view, never on the wallet card, the QR, the hotel desk or the till.
+
+## Where to record the app shots
+
+Record on an isolated local stack with fresh data, never on the shared hosted demo. Run this from the repository root, with a new data file for each take:
 
 ```
-APP_PORT=4101 PASS_PORT=4102 PAY_PORT=4103 DATA_FILE=/tmp/lantern-video-1.json PASS_MOCK=off scripts/run-all-local.sh
+APP_PORT=4121 PASS_PORT=4122 PAY_PORT=4123 DATA_FILE=/tmp/lantern-video-1.json PASS_MOCK=off scripts/run-all-local.sh
 ```
 
-(The same isolated setup is described in `docs/QA.md`.) A fresh local seed starts Priya's household at $200 groceries, so the $43.18 purchase and the $190 decline below are true for that rehearsal. On the hosted demo the balance has already moved (the same sequence was measured there earlier today), so replaying it would give different results, and $190 could be approved. Never charge, top up, void or reset on the hosted demo for the video. If the local stack isn't available, use retained screenshots and caption them "Measured earlier today".
+- **Passcodes.** The launcher generates staff passcodes for each run and prints them to its own terminal. Keep that terminal off screen.
+- **Wallet shots.** Pass offers the wallet button only when its signing settings validate and its base URL is https (see `pass/src/wallet/README.md`). For the rehearsal, give Pass test `WALLET_APPLE_*` settings from a throwaway local certificate authority, plus an `https://localhost` `PASS_URL`. The wallet card in the video is an illustration, not a phone screenshot.
+- **Starting balances.** A fresh local seed starts Marguerite's household at $200 for groceries, $50 for pharmacy and $0 for fuel. The $43.18 purchase, the $190 decline and the $100 top-up are true for that rehearsal only.
+- **Re-taking money shots.** To re-record the till or the top-up, restart with a new data file so the balance starts again at $200.
+- **Hosted demo.** Never charge, top up, void or reset on it for the video.
 
-**Rules for every frame:**
-- Keep the "Prototype for a hackathon. Simulated data. Not a Government of Alberta service." banner visible.
-- Show fictional names and merchants only.
-- Show the web pass; do not show or imply a phone Wallet install or an instant push to a phone.
-- Caption every app segment "Local rehearsal, fresh simulated data" (or "Measured earlier today" for retained screenshots).
+## Rules for every frame
 
-| Time | Shot (screen) | Voice-over |
-|---|---|---|
-| 0:00–0:08 | Deck slide 1: Priya's message. Slow zoom on "she CANNOT do stairs". | "An evacuation order. Highway 16, heading east. Priya is getting her mom, Marguerite, out. Seventy-eight, a walker, a small dog, and blood pressure pills left on the counter." |
-| 0:08–0:18 | Deck slide 2: four red circles turning into one green circle. | "In our story, Priya tells it four times: group posts, the hotline, the reception form, the pharmacy. Marguerite hates repeating it to strangers." |
-| 0:18–0:28 | Deck slide 3: the 41% card, then the "1 of 208" card. | "The organisers' data shows the problem isn't goodwill. Forty-one percent of posts involve finding information. Only one record in two hundred and eight mentions accessible transport; public posts may under-count that need." |
-| 0:28–0:43 | Lantern app (local): paste Priya's post → "here's what I understood" card → the board, where Dale's ground-floor suite matches; a scam post shows as held. | "Lantern reads the post once, shows what it understood, and matches it against hard constraints. No stairs means no stairs. Dale's ground-floor suite fits. The scam post is held for a human." |
-| 0:43–0:58 | Pass (local): simulated sign-in → household pass with QR → desk view showing reception, then pharmacy, each with a different slice. | "Priya signs in once and gets one pass for the household. Reception scans it: lodging confirmed. The pharmacy scans it and sees only the medication list. Nobody re-types her story." |
-| 0:58–1:15 | Pay (local, fresh seed): Northfield Market cashier scans → $200 groceries → $43.18 charge → PIN → $156.82. Cut to `/gov`, where the redeemed total ticks. Then a $190 attempt, declined. Caption: "Local rehearsal, fresh simulated data". | "At the till, the cashier sees a first name and a balance. Marguerite confirms with her PIN. Forty-three eighteen, done, and government sees it within seconds. Try a hundred and ninety: declined, nothing taken." |
-| 1:15–1:25 | Deck slide 8, then slide 10. | "The QR holds no personal data. Each desk sees only its slice. Real use needs a privacy impact assessment, and the two-hundred dollars is illustrative. We say what's verified, and what isn't." |
-| 1:25–1:30 | Deck slide 1 title: "Say it once. Carry it everywhere. Spend it with dignity." | "Lantern. Say it once." |
+- Keep the "Prototype for a hackathon. Simulated data. Not a Government of Alberta service." banner visible wherever the app shows it.
+- Show fictional people, stores, hotels and records only.
+- Blur every QR code, pass code, installation link and the PIN keypad. Keep staff sign-in details out of frame.
+- Keep the small grey label on every shot: prototype, concept view or illustration, and simulated money.
 
-**Capture checklist:**
-- 1600×900 browser window, 125% zoom, cursor highlight on.
+## Production notes
+
+- **Voice.** Azure AI Speech HD voice `en-US-Ava:DragonHDLatestNeural`, called with Microsoft Entra ID sign-in (no keys). One line per shot, written to fit the shot rather than sped up.
+- **Audio.** Mixed to about −16.5 LUFS integrated, with true peak at or below −1.4 dBFS.
+- **Captions.** Burned in, timed to each spoken line.
+- **Checks before sharing.** Play it through end to end. Run speech-to-text on each line to catch slurred words. Inspect a contact sheet of frames for blur and labels. Have someone listen to it before it's shown.
+
+## Capture checklist
+
+- Use a phone-sized browser (390×844) for the resident, desk and cashier views, and a desktop window for the board, the pass and the program office.
 - Record each app segment separately and cut on the beat.
-- No real email addresses, phone numbers or account names on screen.
-- Hide bookmarks and the address-bar history.
-- Export as MP4 at 1080p, about 90 s.
+- Don't show real email addresses, phone numbers or account names.
+- Hide bookmarks and the address bar.
+- Export as MP4 at 1080p, 30 fps, with AAC audio.

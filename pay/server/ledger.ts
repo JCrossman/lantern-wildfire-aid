@@ -13,6 +13,7 @@ import type {
   Seed,
   SettlementBatch,
 } from "./types.js";
+import { PassRefusal } from "./types.js";
 
 export interface LedgerConfig {
   perTxnCapCents: number;
@@ -266,7 +267,11 @@ export class Ledger {
   }
 
   // ---------------------------------------------------------------- scan
-  async scan(actor: MerchantActor, code: string): Promise<ScanOk | DeclineInfo> {
+  /**
+   * A one-time code from the holder's phone is used up by this scan (a retry from the same store is safe).
+   * A printed, saved or Wallet pass number shows nothing until the holder enters their PIN.
+   */
+  async scan(actor: MerchantActor, code: string, pin?: string): Promise<ScanOk | DeclineInfo> {
     const m = this.merchant(actor.merchant_id);
     if (typeof code !== "string" || code.trim().length < 4 || code.length > 512) {
       return declineInfo("unknown_pass");
@@ -274,8 +279,9 @@ export class Ledger {
     if (m.status !== "active") return declineInfo("paused_merchant");
     let resolved: ResolveResult | null;
     try {
-      resolved = await this.pass.resolve(code.trim());
-    } catch {
+      resolved = await this.pass.resolve(code.trim(), { purpose: "redeem", consumer: `pay:${m.merchant_id}`, ...(pin ? { pin: String(pin).slice(0, 12) } : {}) });
+    } catch (e) {
+      if (e instanceof PassRefusal) return declineInfo(e.reason, { attempts_remaining: e.attempts_remaining });
       resolved = null;
     }
     if (!resolved) return declineInfo("unknown_pass");
@@ -808,7 +814,8 @@ export class Ledger {
   async resolvePass(code: string): Promise<ResolveResult | null> {
     if (typeof code !== "string" || code.trim().length < 4 || code.length > 512) return null;
     try {
-      const r = await this.pass.resolve(code.trim());
+      // Read-only: a lookup never uses up the holder's one-time code and releases no funds.
+      const r = await this.pass.resolve(code.trim(), { purpose: "lookup" });
       if (r) this.firstNames.set(r.household_id, r.first_name);
       return r;
     } catch {

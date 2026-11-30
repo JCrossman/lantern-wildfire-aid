@@ -72,6 +72,7 @@ a{color:var(--blue)}
 .vs{display:grid;grid-template-columns:1fr 1fr;gap:28px}
 .tight li{font-size:23px;line-height:1.35}
 .ticks li::marker{content:"✓  ";color:var(--ok);font-weight:700}
+.qs li::marker{content:"?  ";color:#8a6200;font-weight:700}
 .cross li::marker{content:"✕  ";color:var(--bad);font-weight:700}
 .receipt{font-family:var(--mono);font-size:26px;line-height:1.55;background:var(--g100);border-radius:6px;padding:18px 24px}
 .receipt b{font-family:var(--sans)}
@@ -82,9 +83,6 @@ th{background:var(--g100);font-size:20px}
 .qr{width:300px;height:300px;flex:none;background:#fff;border:1px solid var(--g200);padding:8px}
 .qr svg{width:100%;height:100%;display:block}
 .hero-q{font-size:30px;line-height:1.45;border-left:8px solid var(--brand);padding:14px 26px;background:#f7fbfc;font-style:italic;max-width:1300px}
-.count{display:flex;gap:10px;align-items:center;margin-top:8px}
-.count span{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;font-size:28px;font-weight:700;background:var(--bad);color:#fff}
-.count span.one{background:var(--ok)}
 .notes{display:none}
 #nav{position:fixed;bottom:14px;right:18px;display:flex;gap:8px;z-index:5;opacity:.35;transition:opacity .2s}#nav:hover,#nav:focus-within{opacity:1}
 #nav button{font:600 16px var(--sans);padding:10px 16px;border-radius:4px;border:1px solid #888;background:#fff;color:#333;cursor:pointer;min-height:44px}
@@ -123,9 +121,9 @@ th{background:var(--g100);font-size:20px}
   </div>
   <aside class="notes">
     <h4>0:00 to 0:25 · Hook</h4>
-    <p>"Picture a Friday in July, like Jasper in 2024. Priya picks up her mom Marguerite: 78, a walker, a little dog, and her blood pressure pills still on the kitchen counter. In our scenario, over the next eighteen hours Priya explains her mother's situation four times, to four different people, on a phone at 20 percent."</p>
+    <p>"Picture a Friday in July, like Jasper in 2024. Priya picks up her mom Marguerite: 78, a walker, a little dog, and her blood pressure pills still on the kitchen counter. Priya knows exactly what her mom needs. What she doesn't know is where they can find a room with no stairs tonight, or who can refill those pills."</p>
     <p>Marguerite and Priya are fictional composites; say so if asked.</p>
-    <p>"We built Lantern so she only has to say it once."</p>
+    <p>"We built Lantern so a family gets matched to real help, and carries it with them, without piecing it together themselves."</p>
   </aside>
 </section>
 
@@ -134,25 +132,22 @@ th{background:var(--g100);font-size:20px}
   <div class="body">
     <h2>Four people, one evacuation</h2>
     <div class="persona">
-      <div class="card brand"><h3>Marguerite, 78</h3><p>Walker. No stairs. A small dog. Daily medication, left behind.</p><p class="small muted">Hates repeating her story to strangers.</p></div>
-      <div class="card blue"><h3>Priya</h3><p>Her daughter. Posts on Facebook, Reddit, texts the hotline, emails reception.</p><p class="small muted">Same story, four channels.</p></div>
+      <div class="card brand"><h3>Marguerite, 78</h3><p>Walker. No stairs. A small dog. Daily medication, left behind.</p><p class="small muted">Needs a room she can get into, tonight.</p></div>
+      <div class="card blue"><h3>Priya</h3><p>Her daughter. Posts on Facebook, Reddit, texts the hotline, emails reception.</p><p class="small muted">Knows what her mom needs. Not where to find it.</p></div>
       <div class="card ok"><h3>Dale</h3><p>West Edmonton. Ground-floor suite with a ramp, built for his late father.</p><p class="small muted">14 replies; can't tell who still needs it.</p></div>
-      <div class="card warn"><h3>Aisha</h3><p>Reception-centre volunteer. Six tabs, a clipboard, a line out the door.</p><p class="small muted">Re-types every story by hand.</p></div>
+      <div class="card warn"><h3>Aisha</h3><p>Reception-centre volunteer. Six tabs, a clipboard, a line out the door.</p><p class="small muted">Matches needs to offers by hand.</p></div>
     </div>
-    <div style="margin-top:34px">
-      <h3>In our scenario: how many times Marguerite's story is told</h3>
-      <div class="row" style="align-items:center;gap:60px">
-        <div><div class="small muted">Today</div><div class="count"><span>1</span><span>2</span><span>3</span><span>4</span></div><div class="xs muted" style="margin-top:6px">group posts · hotline · reception form · pharmacy</div></div>
-        <div style="font-size:48px;color:var(--brand)">→</div>
-        <div><div class="small muted">With Lantern</div><div class="count"><span class="one">1</span></div><div class="xs muted" style="margin-top:6px">said once; every other desk scans</div></div>
-      </div>
+    <div class="vs" style="margin-top:30px">
+      <div class="card ok"><h3>What Priya knows</h3><ul class="tight ticks"><li>Her mom uses a walker: no stairs</li><li>Her blood pressure pills are on the counter</li><li>The little dog comes too</li></ul></div>
+      <div class="card warn"><h3>What she doesn't know</h3><ul class="tight qs"><li>Where there's a room with no stairs, tonight</li><li>Who can refill her mom's pills</li><li>What help they can get, and how to pay for it</li></ul></div>
     </div>
-    <p class="xs muted" style="margin-top:auto">Personas and the 4 → 1 count are a fictional scenario, not a measurement. Details are patterned on the kinds of posts in the organisers' de-identified dataset.</p>
+    <p class="small" style="margin:20px 0 0"><b>The help exists. Finding it, and fitting it together, is the hard part.</b> A coordinator matches a confirmed need to the right help, and one pass carries it from desk to desk.</p>
+    <p class="xs muted" style="margin-top:auto">Personas are a fictional scenario, not a measurement. Details are patterned on the kinds of posts in the organisers' de-identified dataset.</p>
   </div>
   <aside class="notes">
     <h4>0:10 to 0:25 · People</h4>
     <p>Point at each card. Dale: "He posted once and got fourteen replies in four places. He asks: what's the right channel?" Aisha: "She can't tell which need is oldest or which offer is real."</p>
-    <p>Land it: "In our story, four tellings become one."</p>
+    <p>Land it: "Priya knows what her mom needs. She doesn't know where to find it. The help exists; finding it and fitting it together is the hard part." Less retelling is a side benefit, not the headline.</p>
   </aside>
 </section>
 

@@ -11,12 +11,12 @@ type Language = "en" | "fr";
 const LanguageContext = createContext<Language>("en");
 const useWords = () => { const lang = useContext(LanguageContext); return useCallback((en: string, fr: string) => lang === "fr" ? fr : en, [lang]); };
 class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, public body: Record<string, unknown> = {}) { super(message); }
 }
 async function api<T>(path: string, data?: unknown): Promise<T> {
   const response = await fetch(path, data === undefined ? { credentials: "same-origin" } : { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
   const result = await response.json();
-  if (!response.ok) throw new ApiError(result.error ?? "We could not finish that request. Please try again.", response.status);
+  if (!response.ok) throw new ApiError(result.error ?? "We could not finish that request. Please try again.", response.status, result);
   return result;
 }
 const money = (cents: number, lang: Language) => new Intl.NumberFormat(lang === "fr" ? "fr-CA" : "en-CA", { style: "currency", currency: "CAD" }).format(cents / 100);
@@ -27,10 +27,11 @@ function Notice({ type, heading, children }: { type: "information" | "important"
 function ErrorNotice({ message }: { message: string }) {
   return message ? <div role="alert" className="notice"><Notice type="emergency" heading="Please check">{message}</Notice></div> : null;
 }
-function PinField({ value, onChange }: { value: string; onChange: (pin: string) => void }) {
+function PinField({ value, onChange, label, help }: { value: string; onChange: (pin: string) => void; label?: string; help?: string }) {
   const t = useWords();
-  return <GoabFormItem label={t("4-digit PIN", "NIP à 4 chiffres")} helpText={t("Keep your PIN private. Three wrong tries pause access for 10 minutes.", "Gardez votre NIP privé. Après trois erreurs, attendez 10 minutes.")}>
-    <GoabInput type="password" name="pin" value={value} maxLength={4} autoComplete="off" ariaLabel={t("4-digit PIN", "NIP à 4 chiffres")} onChange={d => onChange(d.value.replace(/\D/g, "").slice(0, 4))} />
+  const name = label ?? t("4-digit PIN", "NIP à 4 chiffres");
+  return <GoabFormItem label={name} helpText={help ?? t("Keep your PIN private. Three wrong tries pause access for 10 minutes.", "Gardez votre NIP privé. Après trois erreurs, attendez 10 minutes.")}>
+    <GoabInput type="password" name="pin" value={value} maxLength={4} autoComplete="off" ariaLabel={name} onChange={d => onChange(d.value.replace(/\D/g, "").slice(0, 4))} />
   </GoabFormItem>;
 }
 function SignIn() {
@@ -133,14 +134,14 @@ function WalletInstallQr({ householdId }: { householdId: string }) {
   const expired = !!transfer && Date.parse(transfer.expires_at) <= now;
   return <section className="install-panel no-print" aria-labelledby="install-qr-title">
     <h3 id="install-qr-title">{t("Add on your iPhone", "Ajouter sur votre iPhone")}</h3>
-    <p className="small">{t("Using a computer? Show a separate installation QR, then scan it with your iPhone Camera. No second sign-in or PIN is needed.", "Sur ordinateur? Affichez un QR d'installation, puis scannez-le avec l'appareil photo de votre iPhone. Aucune autre connexion ni aucun NIP requis.")}</p>
+    <p className="small">{t("Using a computer? Show a separate installation QR and scan it with your iPhone Camera. Your phone will ask for your PIN. The QR works on one phone only.", "Sur ordinateur? Affichez un QR d'installation et scannez-le avec l'appareil photo de votre iPhone. Votre téléphone demandera votre NIP. Le QR fonctionne sur un seul téléphone.")}</p>
     <GoabButton type="secondary" disabled={busy} onClick={generate}>{busy ? t("Creating QR...", "Création du QR...") : transfer ? t("New installation QR", "Nouveau QR") : t("Show installation QR", "Afficher le QR")}</GoabButton>
     <ErrorNotice message={error} />
     {transfer && !expired && <div className="install-qr">
       <h3>{t("Scan to add to Apple Wallet", "Scanner pour ajouter à Apple Wallet")}</h3>
       <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(transfer.qr_svg)}`} alt={t("Temporary QR to add this pass to Apple Wallet on your iPhone.", "QR temporaire pour ajouter ce laissez-passer à Apple Wallet sur votre iPhone.")} />
-      <p>{t("Scan with Camera, open the link, then tap Add in Apple's preview.", "Scannez avec l'appareil photo, ouvrez le lien, puis touchez Ajouter dans l'aperçu Apple.")}</p>
-      <p className="small">{t("Keep this QR private: anyone with it can add your pass. It expires at", "Gardez ce QR privé : toute personne qui le possède peut ajouter votre laissez-passer. Il expire à")} <time dateTime={transfer.expires_at}>{new Date(transfer.expires_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time>. {t("It is not for checkout.", "Il ne sert pas à la caisse.")}</p>
+      <p>{t("Scan with Camera, open the link, enter your PIN, then tap Add in Apple's preview.", "Scannez avec l'appareil photo, ouvrez le lien, entrez votre NIP, puis touchez Ajouter dans l'aperçu Apple.")}</p>
+      <p className="small">{t("Keep this QR private. It works once, on the first phone that enters your PIN. It expires at", "Gardez ce QR privé. Il fonctionne une seule fois, sur le premier téléphone qui entre votre NIP. Il expire à")} <time dateTime={transfer.expires_at}>{new Date(transfer.expires_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time>. {t("It is not for checkout.", "Il ne sert pas à la caisse.")}</p>
       <GoabButton type="tertiary" onClick={() => setTransfer(null)}>{t("Hide QR", "Masquer le QR")}</GoabButton>
     </div>}
     {expired && <p role="status">{t("This installation QR expired. Create a new one. Your checkout QR still works.", "Ce QR d'installation a expiré. Créez-en un nouveau. Votre QR de caisse fonctionne toujours.")}</p>}
@@ -149,29 +150,127 @@ function WalletInstallQr({ householdId }: { householdId: string }) {
 function WalletInstall() {
   const t = useWords();
   const token = useRef(location.hash.slice(1));
-  const [state, setState] = useState<"opening" | "ready" | "expired" | "error">("opening");
-  const open = useCallback(async () => {
-    setState("opening");
+  const [state, setState] = useState<"opening" | "pin" | "ready" | "expired" | "used" | "error">("opening");
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Opening the link only asks whether a PIN is needed; it never claims the QR, so link previews use nothing.
+  const send = useCallback(async (withPin?: string) => {
+    setBusy(true);
     try {
-      await api("/api/wallet/install/exchange", token.current ? { token: token.current } : {});
-      setState("ready");
+      await api("/api/wallet/install/exchange", token.current ? { token: token.current, ...(withPin ? { pin: withPin } : {}) } : {});
+      setPin(""); setPinError(""); setState("ready");
       location.assign("/api/wallet/install/apple.pkpass");
-    } catch (error) { setState(error instanceof ApiError && error.status === 410 ? "expired" : "error"); }
-  }, []);
+    } catch (error) {
+      if (!(error instanceof ApiError)) { setState("error"); return; }
+      if (error.status === 428) { setState("pin"); return; }
+      if (error.status === 401 || error.status === 429) {
+        setPin("");
+        setPinError(error.status === 429 ? t("The PIN is paused for 10 minutes after 3 tries. Ask reception for help, or use your web pass.", "Le NIP est bloqué 10 minutes après 3 essais. Demandez de l'aide à l'accueil ou utilisez votre laissez-passer Web.") : `${t("That PIN did not match.", "Ce NIP ne correspond pas.")} ${t("Tries left:", "Essais restants :")} ${String(error.body.attempts_remaining ?? "")}`);
+        setState("pin"); return;
+      }
+      setState(error.status === 410 ? error.body.status === "used" ? "used" : "expired" : "error");
+    } finally { setBusy(false); }
+  }, [t]);
   useEffect(() => {
     const expired = new URLSearchParams(location.search).has("expired");
     history.replaceState(null, "", "/wallet/install");
     if (expired) setState("expired");
-    else void open();
-  }, [open]);
+    else void send();
+  }, [send]);
   return <main id="main" className="public-page signin">
     <h1>{t("Add your Lantern Pass", "Ajouter votre laissez-passer Lantern")}</h1>
-    {state === "opening" && <p role="status">{t("Opening Apple Wallet...", "Ouverture d'Apple Wallet...")}</p>}
+    {state === "opening" && <p role="status">{t("Checking the installation QR...", "Vérification du QR d'installation...")}</p>}
+    {state === "pin" && <form className="form-stack" onSubmit={e => { e.preventDefault(); if (pin.length === 4 && !busy) void send(pin); }}>
+      <p className="lead">{t("Enter your pass PIN to add it to this iPhone. This QR then works only on this phone.", "Entrez le NIP de votre laissez-passer pour l'ajouter à cet iPhone. Ce QR ne fonctionnera ensuite que sur ce téléphone.")}</p>
+      <ErrorNotice message={pinError} />
+      <PinField value={pin} onChange={setPin} />
+      <GoabButton type="primary" disabled={busy || pin.length !== 4} onClick={() => void send(pin)}>{busy ? t("Checking...", "Vérification...") : t("Add to Apple Wallet", "Ajouter à Apple Wallet")}</GoabButton>
+    </form>}
     {state === "ready" && <><p>{t("Apple will ask you to confirm Add. If the preview did not open, tap below.", "Apple vous demandera de confirmer Ajouter. Si l'aperçu ne s'ouvre pas, touchez le lien ci-dessous.")}</p><a className="wallet-link" href="/api/wallet/install/apple.pkpass">{t("Open Apple Wallet", "Ouvrir Apple Wallet")}</a></>}
     {state === "expired" && <Notice type="important" heading={t("Show a new installation QR", "Afficher un nouveau QR d'installation")}>{t("This QR expired or the pass changed. Ask the owner to create a new installation QR from their pass page. The desk and checkout QR cannot install Wallet.", "Ce QR a expiré ou le laissez-passer a changé. Demandez au titulaire de créer un nouveau QR d'installation. Le QR de caisse ne peut pas installer Wallet.")}</Notice>}
-    {state === "error" && <><Notice type="important" heading={t("Wallet could not open", "Impossible d'ouvrir Wallet")}>{t("Try again while the installation QR is valid, or use your web pass. No funds were changed.", "Réessayez pendant que le QR est valide ou utilisez votre laissez-passer Web. Aucun fonds n'a changé.")}</Notice><GoabButton onClick={() => void open()}>{t("Try again", "Réessayer")}</GoabButton></>}
+    {state === "used" && <Notice type="important" heading={t("This QR was already used", "Ce QR a déjà été utilisé")}>{t("Another phone already added the pass with this QR. If that was not you, sign in and close your pass, then create a new one. Ask reception for help.", "Un autre téléphone a déjà ajouté le laissez-passer avec ce QR. Si ce n'était pas vous, connectez-vous, fermez votre laissez-passer et créez-en un nouveau. L'accueil peut vous aider.")}</Notice>}
+    {state === "error" && <><Notice type="important" heading={t("Wallet could not open", "Impossible d'ouvrir Wallet")}>{t("Try again while the installation QR is valid, or use your web pass. No funds were changed.", "Réessayez pendant que le QR est valide ou utilisez votre laissez-passer Web. Aucun fonds n'a changé.")}</Notice><GoabButton onClick={() => void send()}>{t("Try again", "Réessayer")}</GoabButton></>}
     <p className="wallet-web-fallback"><a href="/signin">{t("Use the web pass instead", "Utiliser le laissez-passer Web")}</a></p>
   </main>;
+}
+type UseCode = { code: string; value: string; handle: string; expires_at: string; lifetime_seconds: number; qr_svg: string };
+/**
+ * The holder's one-time code for desks and checkout. Each code works once and lasts three minutes; the next one
+ * appears by itself after a use or expiry. The durable pass, PIN and balances never change when a code ends.
+ */
+function LiveCodePanel({ householdId, passId, shortCode }: { householdId: string; passId: string; shortCode: string }) {
+  const t = useWords(); const lang = useContext(LanguageContext);
+  const [current, setCurrent] = useState<(UseCode & { until: number }) | null>(null);
+  const [state, setState] = useState<"loading" | "ready" | "replaced" | "offline" | "error">("loading");
+  const [problem, setProblem] = useState("");
+  const [announce, setAnnounce] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const issuing = useRef(false);
+  const next = useCallback(async (why = "") => {
+    if (issuing.current) return;
+    issuing.current = true;
+    try {
+      const issued = await api<UseCode>(`/api/pass/${encodeURIComponent(householdId)}/use-code`, {});
+      // Count down from the lifetime, not the server clock, so a wrong phone clock cannot hide a valid code.
+      setCurrent({ ...issued, until: Date.now() + issued.lifetime_seconds * 1000 });
+      setNow(Date.now()); setState("ready"); setAnnounce(why);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) { location.assign("/signin"); return; }
+      setCurrent(null);
+      if (e instanceof ApiError && e.status < 500) { setProblem(e.message); setState("error"); } else setState("offline");
+    } finally { issuing.current = false; }
+  }, [householdId]);
+  useEffect(() => { void next(); }, [next, passId]);
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    const online = () => void next();
+    window.addEventListener("online", online);
+    return () => { clearInterval(tick); window.removeEventListener("online", online); };
+  }, [next]);
+  useEffect(() => {
+    if (!current || state !== "ready") return;
+    let stopped = false;
+    const check = async () => {
+      if (stopped || document.visibilityState !== "visible") return;
+      try {
+        const seen = await api<{ status: string; used_where?: string }>(`/api/pass/${encodeURIComponent(householdId)}/use-code/${encodeURIComponent(current.handle)}`);
+        if (stopped) return;
+        if (seen.status === "used") {
+          const role = seen.used_where?.replace(/ desk$/, "") as Role | undefined;
+          const place = role && roleLabels[role] ? roleLabels[role][lang === "fr" ? 1 : 0] : t("checkout or a service", "la caisse ou un service");
+          void next(`${t("Code used at", "Code utilisé :")} ${place}. ${t("Your next code is ready.", "Votre prochain code est prêt.")}`);
+        }
+        else if (seen.status === "expired") void next(t("Your code expired. A new code is ready.", "Votre code a expiré. Un nouveau code est prêt."));
+        else if (seen.status === "replaced") setState("replaced");
+      } catch (e) {
+        if (stopped) return;
+        // Codes are kept in memory only, so after a service restart the holder simply gets the next one.
+        if (e instanceof ApiError && e.status === 404) void next();
+        else if (!(e instanceof ApiError) || e.status >= 500) setState("offline");
+      }
+    };
+    const poll = window.setInterval(check, 3000);
+    document.addEventListener("visibilitychange", check);
+    return () => { stopped = true; clearInterval(poll); document.removeEventListener("visibilitychange", check); };
+  }, [current, state, next, householdId, t, lang]);
+  const left = current ? Math.max(0, Math.ceil((current.until - now) / 1000)) : 0;
+  const showing = state === "ready" && current && left > 0;
+  return <div className="live-code">
+    <p><strong>{t("One-time code for desks and checkout", "Code à usage unique pour les comptoirs et la caisse")}</strong></p>
+    <p className="sr-only" role="status" aria-live="polite">{announce}</p>
+    {showing && <>
+      <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(current.qr_svg)}`} alt={t(`One-time QR code. Code ${current.code}. It contains no personal details.`, `Code QR à usage unique. Code ${current.code}. Il ne contient aucun renseignement personnel.`)} />
+      <p className="short-code live-code-value">{current.code}</p>
+      <p className="small">{t("Works once. Expires in", "Fonctionne une fois. Expire dans")} <span className="countdown">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>. {t("A new code appears after each use.", "Un nouveau code apparaît après chaque utilisation.")}</p>
+    </>}
+    {state === "loading" && <p role="status">{t("Getting your code...", "Obtention de votre code...")}</p>}
+    {state === "ready" && !showing && <p role="status">{t("This code expired.", "Ce code a expiré.")}</p>}
+    {state === "replaced" && <p role="status">{t("A newer code is open on another screen. This one no longer works.", "Un code plus récent est ouvert sur un autre écran. Celui-ci ne fonctionne plus.")}</p>}
+    {state === "error" && <p role="alert">{problem}</p>}
+    {state === "offline" && <div role="alert" className="offline-note"><p><strong>{t("No connection. Your code cannot refresh.", "Aucune connexion. Votre code ne peut pas s'actualiser.")}</strong></p><p className="small">{t(`At a desk, give your pass number ${shortCode}. You will be asked to enter your PIN. No funds can be used without a connection. Staff can still help you.`, `Au comptoir, donnez votre numéro ${shortCode}. On vous demandera votre NIP. Aucun fonds ne peut être utilisé sans connexion. Le personnel peut quand même vous aider.`)}</p></div>}
+    {state !== "loading" && (!showing || left < 30) && <GoabButton type="secondary" size="compact" onClick={() => void next(t("A new code is ready.", "Un nouveau code est prêt."))}>{t("Show a new code", "Afficher un nouveau code")}</GoabButton>}
+  </div>;
 }
 function YourPass({ householdId }: { householdId: string }) {
   const t = useWords(); const lang = useContext(LanguageContext);
@@ -240,10 +339,13 @@ function YourPass({ householdId }: { householdId: string }) {
       {!data.read_only && <GoabButton disabled={pin.length !== 4 || busy} onClick={issue}>{t("Create my pass", "Créer mon laissez-passer")}</GoabButton>}
     </section> : <section className="pass-strip" aria-label={t("Your scannable pass", "Votre laissez-passer à scanner")}>
       <div className="qr-panel">
-        <p><strong>{t("Desk and checkout QR", "QR pour les comptoirs et la caisse")}</strong></p>
-        {data.qr_svg && <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(data.qr_svg)}`} alt={t("Lantern Pass QR code. It contains only your private pass code.", "Code QR du laissez-passer. Il ne contient que votre code privé.")} />}
-        <p className="short-code">{data.pass.short_code}</p>
-        <p className="small">{t("No personal details are stored in this QR. It does not install Wallet.", "Ce QR ne contient aucun renseignement personnel. Il ne sert pas à installer Wallet.")}</p>
+        <div className="no-print"><LiveCodePanel key={data.pass.id} householdId={householdId} passId={data.pass.id} shortCode={data.pass.short_code} /></div>
+        <div className="print-only">
+          <p><strong>{t("Printed pass", "Laissez-passer imprimé")}</strong></p>
+          {data.qr_svg && <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(data.qr_svg)}`} alt={t("Printed Lantern Pass QR code. Staff will ask for your PIN.", "Code QR du laissez-passer imprimé. On vous demandera votre NIP.")} />}
+          <p className="short-code">{data.pass.short_code}</p>
+          <p className="small">{t("Staff will ask you to enter your PIN with this pass.", "On vous demandera d'entrer votre NIP avec ce laissez-passer.")}</p>
+        </div>
       </div>
       <div className="pass-actions">
         <h2>{t("Show this at the desk or checkout", "Présentez ceci au comptoir ou à la caisse")}</h2>
@@ -254,8 +356,9 @@ function YourPass({ householdId }: { householdId: string }) {
           <GoabButton type="tertiary" onClick={() => window.print()}>{t("Print my pass", "Imprimer mon laissez-passer")}</GoabButton>
         </div>
         {!wallet.apple && !wallet.google && <p className="small" role="status">{walletError ? t("Wallet status is unavailable. Use your web pass or printed pass, or reload this page to try again.", "Le statut Wallet est indisponible. Utilisez votre laissez-passer Web ou imprimé, ou rechargez la page.") : t("Wallet setup is in progress. Your web pass and printed pass work now.", "La configuration Wallet est en cours. Les versions Web et imprimée fonctionnent.")}</p>}
+        {(wallet.apple || wallet.google) && <p className="small">{t("A Wallet or printed pass cannot change its code by itself. With those, staff will ask you to enter your PIN.", "Un laissez-passer Wallet ou imprimé ne peut pas changer de code tout seul. Avec ceux-ci, on vous demandera d'entrer votre NIP.")}</p>}
         {wallet.apple && !data.read_only && <WalletInstallQr key={data.pass.id} householdId={householdId} />}
-        <details className="no-print"><summary>{t("Use your code without a camera", "Utiliser le code sans caméra")}</summary><p>{t("Ask the desk to enter your short code, or copy the full code.", "Demandez au personnel d'entrer votre code court ou copiez le code complet.")}</p><code className="full-code">{data.pass.code}</code><p><a href={`/p/${encodeURIComponent(data.pass.short_code)}`}>{t("Open printed-pass PIN page", "Ouvrir la page du NIP")}</a></p></details>
+        <details className="no-print"><summary>{t("No camera or no connection?", "Pas de caméra ou pas de connexion?")}</summary><p>{t("Read the one-time code aloud, or give your pass number:", "Lisez le code à usage unique à voix haute, ou donnez votre numéro de laissez-passer :")}</p><p className="short-code">{data.pass.short_code}</p><p>{t("With your pass number, staff will turn the screen to you so you can enter your PIN. Never tell your PIN to anyone. Funds can only be used when the checkout is online.", "Avec votre numéro, le personnel tournera l'écran vers vous pour que vous entriez votre NIP. Ne dites jamais votre NIP. Les fonds ne peuvent être utilisés que si la caisse est en ligne.")}</p><p><a href={`/p/${encodeURIComponent(data.pass.short_code)}`}>{t("Open printed-pass PIN page", "Ouvrir la page du NIP")}</a></p></details>
       </div>
     </section>}
     <section className="funds-panel no-print" aria-labelledby="funds-title">
@@ -286,7 +389,7 @@ function YourPass({ householdId }: { householdId: string }) {
     {data.pass && !data.read_only && <section className="manage-pass no-print"><h2>{t("Lost or shared your pass?", "Laissez-passer perdu ou partagé?")}</h2><p>{t("Close it so it cannot be used. You can then create a new code.", "Fermez-le pour empêcher son utilisation. Vous pourrez créer un nouveau code.")}</p>
       {!closing ? <GoabButton type="tertiary" variant="destructive" onClick={() => setClosing(true)}>{t("Close this pass", "Fermer ce laissez-passer")}</GoabButton> : <div><p><strong>{t("This also stops the code in your Wallet. Close it now?", "Le code Wallet sera aussi désactivé. Le fermer maintenant?")}</strong></p><div className="actions"><GoabButton variant="destructive" disabled={busy} onClick={revoke}>{t("Yes, close my pass", "Oui, fermer")}</GoabButton><GoabButton type="secondary" onClick={() => setClosing(false)}>{t("Keep my pass", "Garder mon laissez-passer")}</GoabButton></div></div>}
     </section>}
-    <div className="print-only"><p>{t("Keep this paper with you. Keep your 4-digit PIN separate. Ask reception for help if you forget it.", "Gardez ce document avec vous et votre NIP séparément. L'accueil peut vous aider.")}</p><p>{t("Scan at a Lantern desk, or enter the short code at", "Scannez au comptoir Lantern, ou entrez le code court à")} {location.origin}/p/{data.pass?.short_code}</p></div>
+    <div className="print-only"><p>{t("Keep this paper with you. Keep your 4-digit PIN separate. Ask reception for help if you forget it. Someone who finds this paper cannot use your funds without your PIN.", "Gardez ce document avec vous et votre NIP séparément. L'accueil peut vous aider. Sans votre NIP, personne ne peut utiliser vos fonds avec ce document.")}</p><p>{t("Scan at a Lantern desk, or enter the short code at", "Scannez au comptoir Lantern, ou entrez le code court à")} {location.origin}/p/{data.pass?.short_code}</p></div>
   </main>;
 }
 function Printed({ code }: { code: string }) {
@@ -328,7 +431,7 @@ function Scanner({ onCode }: { onCode: (code: string) => void }) {
             context.drawImage(frame, 0, 0);
             const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
             const result = jsQR(pixels.data, canvas.width, canvas.height, { inversionAttempts: "dontInvert" });
-            if (result?.data.startsWith("LP1.")) { onCode(result.data); setRunning(false); return; }
+            if (result && /^L[PT]1\./.test(result.data)) { onCode(result.data); setRunning(false); return; }
           }
           timer = window.setTimeout(scan, 180);
         };
@@ -357,35 +460,61 @@ function Desk() {
   const [signedIn, setSignedIn] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [code, setCode] = useState(""); const [view, setView] = useState<Record<string, unknown> | null>(null);
-  const [verifiedCode, setVerifiedCode] = useState("");
+  const [check, setCheck] = useState<{ id: string; credential: string } | null>(null);
+  const [needPin, setNeedPin] = useState(false); const [holderPin, setHolderPin] = useState(""); const [pinError, setPinError] = useState("");
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
-  const acceptCode = useCallback((value: string) => { setCode(value); setView(null); setVerifiedCode(""); }, []);
+  const reset = useCallback(() => { setView(null); setCheck(null); setNeedPin(false); setHolderPin(""); setPinError(""); }, []);
+  const acceptCode = useCallback((value: string) => { setCode(value); reset(); }, [reset]);
   async function login() {
-    setBusy(true); setError(""); setView(null);
+    setBusy(true); setError(""); reset();
     try { await api("/api/desk/login", { role, passcode }); setSignedIn(true); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
-  async function verify() {
-    setBusy(true); setError(""); setNotice(""); setView(null); setVerifiedCode("");
-    try { const result = await api<Record<string, unknown>>("/api/desk/verify", { code: code.trim(), role }); setView(result); setVerifiedCode(code.trim()); }
-    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  async function verify(pin?: string) {
+    setBusy(true); setError(""); setNotice(""); setPinError(""); setView(null); setCheck(null);
+    try {
+      const { check_id, check_expires_at: _ends, credential, ...result } = await api<Record<string, unknown>>("/api/desk/verify", { code: code.trim(), role, ...(pin ? { pin } : {}) });
+      setView(result); setCheck({ id: String(check_id), credential: String(credential) }); setNeedPin(false); setHolderPin("");
+    } catch (e) {
+      if (!(e instanceof ApiError)) { setError(errorText(e)); return; }
+      if (e.status === 428) { setNeedPin(true); return; }
+      if (e.status === 401 || e.status === 429) {
+        setHolderPin("");
+        setPinError(e.status === 429 ? t("The PIN is paused for 10 minutes after 3 tries. Reception can help the holder another way.", "Le NIP est bloqué 10 minutes après 3 essais. L'accueil peut aider la personne autrement.") : `${t("That PIN did not match.", "Ce NIP ne correspond pas.")} ${t("Tries left:", "Essais restants :")} ${String(e.body.attempts_remaining ?? "")}`);
+        return;
+      }
+      setNeedPin(false);
+      const codeStatus = e.body.code_status;
+      setError(codeStatus === "used" ? t("This one-time code was already used. Ask the holder to show the next code on their phone.", "Ce code à usage unique a déjà servi. Demandez à la personne d'afficher le prochain code sur son téléphone.")
+        : codeStatus === "expired" ? t("This one-time code expired. Ask the holder to show the next code on their phone.", "Ce code à usage unique a expiré. Demandez à la personne d'afficher le prochain code sur son téléphone.")
+        : codeStatus === "changed" ? t("This pass was replaced or closed. Ask reception for help.", "Ce laissez-passer a été remplacé ou fermé. Demandez de l'aide à l'accueil.")
+        : errorText(e));
+    } finally { setBusy(false); }
   }
-  async function claim() {
+  async function act(path: string, body: Record<string, unknown>, done: string, clear: boolean) {
+    if (!check) return;
     setBusy(true); setError("");
-    try { await api("/api/desk/claim", { code: verifiedCode, role, item: claimItems[role] }); setNotice(t("Support recorded. The holder can see this in their activity.", "Aide enregistrée. La personne peut la voir dans son activité.")); setView(null); setVerifiedCode(""); }
-    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try { await api(path, { check_id: check.id, role, ...body }); setNotice(done); if (clear) reset(); }
+    catch (e) { setError(errorText(e)); if (e instanceof ApiError && (e.status === 409 || e.status === 410)) reset(); }
+    finally { setBusy(false); }
   }
-  async function upgrade() {
-    setBusy(true); setError("");
-    try { await api("/api/desk/upgrade", { code: verifiedCode, role }); setNotice(t("Pass verified. The same code and PIN still work. This does not issue money.", "Laissez-passer vérifié. Le code et le NIP restent valides. Aucun fonds n'est ajouté.")); }
-    catch (e) { setError(errorText(e)); } finally { setBusy(false); }
-  }
+  const claim = () => act("/api/desk/claim", { item: claimItems[role] }, t("Support recorded. The holder can see this in their activity.", "Aide enregistrée. La personne peut la voir dans son activité."), true);
+  const upgrade = () => act("/api/desk/upgrade", {}, t("Pass verified. The same pass number and PIN still work. This does not issue money.", "Laissez-passer vérifié. Le numéro et le NIP restent valides. Aucun fonds n'est ajouté."), false);
   return <GoabWorkspaceLayout pageHeader={<div className="desk-heading"><h1>{t("Staff desk", "Poste du personnel")}</h1><p>{t("A small view. Only what this desk needs.", "Seulement les renseignements nécessaires à ce poste.")}</p></div>} sideMenu={<nav className="desk-nav" aria-label={t("Desk navigation", "Navigation du poste")}><strong>Lantern Pass</strong><a href="/signin">{t("Resident sign-in", "Connexion résident")}</a><a href="/desk" aria-current="page">{t("Scan a pass", "Scanner un laissez-passer")}</a><p>{t("All roles are simulated. Do not use real personal information.", "Tous les rôles sont simulés. N'utilisez aucune donnée personnelle réelle.")}</p></nav>}>
     <div id="main" className="desk-content">
-      <section className="desk-role"><h2>{t("Your desk role (simulated)", "Votre rôle (simulation)")}</h2><label htmlFor="role">{t("Choose a role", "Choisir un rôle")}</label><select id="role" value={role} onChange={e => { setRole(e.target.value as Role); setSignedIn(false); setView(null); setVerifiedCode(""); setNotice(""); }}>{Object.entries(roleLabels).map(([key, labels]) => <option key={key} value={key}>{labels[lang === "fr" ? 1 : 0]}</option>)}</select><GoabFormItem label={t("Desk passcode", "Code d'accès du poste")}><GoabInput type="password" name="desk-passcode" value={passcode} width="100%" maxLength={128} autoComplete="current-password" ariaLabel={t("Desk passcode", "Code d'accès du poste")} onChange={d => setPasscode(d.value)} onKeyPress={d => { if (d.key === "Enter" && d.value && !busy) void login(); }} /></GoabFormItem><GoabButton disabled={busy || !passcode} onClick={login}>{signedIn ? t("Signed in", "Connecté") : t("Use this role", "Utiliser ce rôle")}</GoabButton></section>
+      <section className="desk-role"><h2>{t("Your desk role (simulated)", "Votre rôle (simulation)")}</h2><label htmlFor="role">{t("Choose a role", "Choisir un rôle")}</label><select id="role" value={role} onChange={e => { setRole(e.target.value as Role); setSignedIn(false); reset(); setNotice(""); }}>{Object.entries(roleLabels).map(([key, labels]) => <option key={key} value={key}>{labels[lang === "fr" ? 1 : 0]}</option>)}</select><GoabFormItem label={t("Desk passcode", "Code d'accès du poste")}><GoabInput type="password" name="desk-passcode" value={passcode} width="100%" maxLength={128} autoComplete="current-password" ariaLabel={t("Desk passcode", "Code d'accès du poste")} onChange={d => setPasscode(d.value)} onKeyPress={d => { if (d.key === "Enter" && d.value && !busy) void login(); }} /></GoabFormItem><GoabButton disabled={busy || !passcode} onClick={login}>{signedIn ? t("Signed in", "Connecté") : t("Use this role", "Utiliser ce rôle")}</GoabButton></section>
       <ErrorNotice message={error} />
       {notice && <div role="status"><Notice type="success" heading={t("Recorded", "Enregistré")}>{notice}</Notice></div>}
-      {signedIn && <section className="scan-area"><h2>{t("Scan or enter a pass code", "Scanner ou entrer un code")}</h2><Scanner onCode={acceptCode} /><GoabFormItem label={t("Pass code", "Code du laissez-passer")} helpText={t("Enter XXXX-XXXX or the full LP1. code.", "Entrez XXXX-XXXX ou le code LP1. complet.")}><GoabInput name="code" value={code} width="100%" maxLength={128} ariaLabel={t("Pass code", "Code du laissez-passer")} onChange={d => acceptCode(d.value)} /></GoabFormItem><GoabButton disabled={busy || !code.trim()} onClick={verify}>{busy ? t("Checking...", "Vérification...") : t("Check pass", "Vérifier le laissez-passer")}</GoabButton></section>}
-      {view && <section className="desk-result" aria-live="polite"><h2>{roleLabels[role][lang === "fr" ? 1 : 0]}</h2><p>{t("This check is now visible to the holder. No other desk's information is shown.", "La personne peut voir cette consultation. Aucun renseignement d'un autre poste n'est affiché.")}</p><ReadableView value={view} />{role === "pharmacy" && <Notice type="important" heading={t("A pharmacist must review this", "Un pharmacien doit vérifier")}>{t("Patient-reported and unverified. This pass does not give medical advice or authorize treatment.", "Déclaré par la personne et non vérifié. Ce laissez-passer ne donne pas de conseil médical et n'autorise aucun traitement.")}</Notice>}<GoabButton disabled={busy} onClick={claim}>{role === "pharmacy" ? t("Record pharmacist review", "Enregistrer la vérification") : t("Record support provided", "Enregistrer l'aide fournie")}</GoabButton></section>}
+      {signedIn && <section className="scan-area"><h2>{t("Scan or enter a pass code", "Scanner ou entrer un code")}</h2><Scanner onCode={acceptCode} /><GoabFormItem label={t("Pass code", "Code du laissez-passer")} helpText={t("Enter the one-time code from the holder's phone (XXXXX-XXXXX) or a printed pass number (XXXX-XXXX).", "Entrez le code à usage unique du téléphone (XXXXX-XXXXX) ou le numéro d'un laissez-passer imprimé (XXXX-XXXX).")}><GoabInput name="code" value={code} width="100%" maxLength={128} ariaLabel={t("Pass code", "Code du laissez-passer")} onChange={d => acceptCode(d.value)} /></GoabFormItem><GoabButton disabled={busy || !code.trim() || needPin} onClick={() => void verify()}>{busy && !needPin ? t("Checking...", "Vérification...") : t("Check pass", "Vérifier le laissez-passer")}</GoabButton></section>}
+      {needPin && <section className="holder-pin" aria-labelledby="holder-pin-title">
+        <h2 id="holder-pin-title">{t("Holder enters their PIN", "La personne entre son NIP")}</h2>
+        <p>{t("This is a printed, Wallet or reused pass number, so the holder must confirm it is theirs. Turn the screen to the holder. Staff should not see, say or type the PIN.", "Il s'agit d'un numéro imprimé, Wallet ou déjà utilisé : la personne doit confirmer qu'il lui appartient. Tournez l'écran vers elle. Le personnel ne doit ni voir, ni dire, ni taper le NIP.")}</p>
+        <ErrorNotice message={pinError} />
+        <form className="form-stack" onSubmit={e => { e.preventDefault(); if (holderPin.length === 4 && !busy) void verify(holderPin); }}>
+          <PinField value={holderPin} onChange={setHolderPin} label={t("Holder's 4-digit PIN", "NIP à 4 chiffres de la personne")} help={t("Three wrong tries pause this pass for 10 minutes. If the holder forgot their PIN, reception can help another way.", "Après trois erreurs, le laissez-passer est bloqué 10 minutes. Si la personne a oublié son NIP, l'accueil peut l'aider autrement.")} />
+          <div className="actions"><GoabButton disabled={busy || holderPin.length !== 4} onClick={() => void verify(holderPin)}>{busy ? t("Checking...", "Vérification...") : t("Confirm PIN", "Confirmer le NIP")}</GoabButton><GoabButton type="tertiary" onClick={reset}>{t("Cancel", "Annuler")}</GoabButton></div>
+        </form>
+      </section>}
+      {view && <section className="desk-result" aria-live="polite"><h2>{roleLabels[role][lang === "fr" ? 1 : 0]}</h2><p>{t("This check is now visible to the holder. No other desk's information is shown.", "La personne peut voir cette consultation. Aucun renseignement d'un autre poste n'est affiché.")}</p><p className="small">{check?.credential === "one_time" ? t("Checked with a one-time code from the holder's phone. That code cannot be used again.", "Vérifié avec un code à usage unique du téléphone. Ce code ne peut plus servir.") : t("Checked with the pass number and the holder's PIN.", "Vérifié avec le numéro du laissez-passer et le NIP de la personne.")}</p><ReadableView value={view} />{role === "pharmacy" && <Notice type="important" heading={t("A pharmacist must review this", "Un pharmacien doit vérifier")}>{t("Patient-reported and unverified. This pass does not give medical advice or authorize treatment.", "Déclaré par la personne et non vérifié. Ce laissez-passer ne donne pas de conseil médical et n'autorise aucun traitement.")}</Notice>}<GoabButton disabled={busy} onClick={claim}>{role === "pharmacy" ? t("Record pharmacist review", "Enregistrer la vérification") : t("Record support provided", "Enregistrer l'aide fournie")}</GoabButton></section>}
       {view && role === "reception" && <section className="reception-verify"><h3>{t("Verify this pass at reception", "Vérifier le laissez-passer à l'accueil")}</h3><p>{t("After your simulated identity check, mark the pass as desk-verified. This does not decide eligibility or add funds.", "Après la vérification simulée, marquez le laissez-passer comme vérifié. Cela ne décide pas l'admissibilité et n'ajoute aucun fonds.")}</p><GoabButton type="secondary" disabled={busy} onClick={upgrade}>{t("Mark pass verified (simulated)", "Marquer comme vérifié (simulation)")}</GoabButton></section>}
     </div>
   </GoabWorkspaceLayout>;

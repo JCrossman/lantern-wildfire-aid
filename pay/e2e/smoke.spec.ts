@@ -4,13 +4,21 @@ import { expect, test, type Page } from "@playwright/test";
 const CASHIER_PASSCODE = process.env.MERCHANT_PASSCODE ?? "e2e-cashier-passcode";
 const OFFICER_PASSCODE = process.env.GOV_PASSCODE ?? "e2e-officer-passcode";
 
-// Headline story against the in-process Pass mock: demo pass DEMO-0200, PIN 1234, $200 groceries.
+// Headline story against the in-process Pass mock: printed demo pass number DEMO-0200, PIN 1234, $200 groceries.
 const fill = async (page: Page, testId: string, value: string) => {
   // GoA inputs put the test id on the inner <input> inside the web component's shadow root.
   await page.getByTestId(testId).fill(value);
 };
 const typeDigits = async (page: Page, digits: string) => {
   for (const d of digits) await page.getByRole("button", { name: d, exact: true }).click();
+};
+
+// A printed or saved pass number shows nothing until the customer enters their PIN on the cashier's device.
+const holderPin = async (page: Page) => {
+  await expect(page.getByRole("heading", { name: "Hand the device to the customer" })).toBeVisible();
+  await expect(page.getByTestId("merchant-available")).toHaveCount(0);
+  await typeDigits(page, "1234");
+  await page.getByTestId("merchant-holder-confirm").click();
 };
 
 test("cashier charges $43.18, a $190 charge is declined, and the program office sees it live", async ({ page, browser }) => {
@@ -40,6 +48,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await page.getByTestId("merchant-signin").click();
   await fill(page, "merchant-code", "DEMO-0200");
   await page.getByTestId("merchant-check").click();
+  await holderPin(page);
   await expect(page.getByText("Verified evacuee (simulated)")).toBeVisible();
   await expect(page.getByTestId("merchant-available")).toHaveText("$200.00");
 
@@ -64,6 +73,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await page.getByTestId("merchant-next").click();
   await fill(page, "merchant-code", "DEMO-0200");
   await page.getByTestId("merchant-check").click();
+  await holderPin(page);
   await expect(page.getByTestId("merchant-available")).toHaveText("$156.82");
   await page.getByTestId("merchant-enter-total").click();
   await typeDigits(page, "19000");
@@ -77,6 +87,7 @@ test("cashier charges $43.18, a $190 charge is declined, and the program office 
   await page.getByTestId("merchant-next").click();
   await fill(page, "merchant-code", "DEMO-0200");
   await page.getByTestId("merchant-check").click();
+  await holderPin(page);
   await expect(page.getByTestId("merchant-available")).toHaveText("$156.82");
 
   await gov.goto("/gov/funds");

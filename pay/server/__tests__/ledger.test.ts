@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Ledger, type LedgerConfig, type MerchantActor, type ScanOk } from "../ledger.js";
 import { MockPassClient, MockPassService } from "../passClient.js";
 import { loadSeed } from "../seed.js";
-import type { Seed } from "../types.js";
+import { PassRefusal, type ResolveOptions, type Seed } from "../types.js";
 
 let clock = Date.parse("2026-11-28T21:40:00Z");
 const now = () => new Date(clock);
@@ -43,8 +43,8 @@ function setup(cfg: Partial<LedgerConfig> = {}, delayMs = 0) {
   ledger.load(seed);
 }
 
-async function scanOk(actor: MerchantActor, code = "DEMO-0200"): Promise<ScanOk> {
-  const s = await ledger.scan(actor, code);
+async function scanOk(actor: MerchantActor, code = "DEMO-0200", pin = "1234"): Promise<ScanOk> {
+  const s = await ledger.scan(actor, code, pin);
   if (!("redemption_context_id" in s)) throw new Error(`scan declined: ${s.reason}`);
   return s;
 }
@@ -63,7 +63,7 @@ beforeEach(() => {
 
 describe("scan", () => {
   it("returns only first name, verified, category, available and tier", async () => {
-    const s = await ledger.scan(cashier1, "DEMO-0200");
+    const s = await ledger.scan(cashier1, "DEMO-0200", "1234");
     expect(Object.keys(s).sort()).toEqual(["available_cents", "category", "first_name", "redemption_context_id", "tier", "verified"]);
     expect(s).toMatchObject({ first_name: "Marguerite", verified: true, category: "groceries", available_cents: 20000 });
     expect(JSON.stringify(s)).not.toContain("hh_m");
@@ -74,20 +74,66 @@ describe("scan", () => {
   });
 
   it("declines wrong category (no pharmacy allowance)", async () => {
-    expect(await ledger.scan({ merchant_id: "rx1", cashier: "Pat" }, "DEMO-0200")).toMatchObject({ declined: true, reason: "wrong_category" });
+    expect(await ledger.scan({ merchant_id: "rx1", cashier: "Pat" }, "DEMO-0200", "1234")).toMatchObject({ declined: true, reason: "wrong_category" });
   });
 
   it("declines revoked pass and paused merchant", async () => {
     svc.passes.find((p) => p.short_code === "DEMO-0200")!.status = "revoked";
-    expect(await ledger.scan(cashier1, "DEMO-0200")).toMatchObject({ reason: "revoked" });
+    expect(await ledger.scan(cashier1, "DEMO-0200", "1234")).toMatchObject({ reason: "revoked" });
     svc.passes.find((p) => p.short_code === "DEMO-0200")!.status = "active";
     ledger.pauseMerchant("nf1");
-    expect(await ledger.scan(cashier1, "DEMO-0200")).toMatchObject({ reason: "paused_merchant" });
+    expect(await ledger.scan(cashier1, "DEMO-0200", "1234")).toMatchObject({ reason: "paused_merchant" });
   });
 
   it("declines an expired allowance", async () => {
     ledger.allowances.get("al_m")!.valid_to = "2026-11-27T00:00:00Z";
-    expect(await ledger.scan(cashier1, "DEMO-0200")).toMatchObject({ reason: "expired" });
+    expect(await ledger.scan(cashier1, "DEMO-0200", "1234")).toMatchObject({ reason: "expired" });
+  });
+});
+
+describe("one-time codes and the holder's PIN at scan", () => {
+  it("a printed or saved pass number shows nothing until the holder enters their PIN", async () => {
+    const d = await ledger.scan(cashier1, "DEMO-0200");
+    expect(d).toMatchObject({ declined: true, reason: "holder_check" });
+    expect(JSON.stringify(d)).not.toMatch(/Marguerite|available_cents/);
+    const bad = await ledger.scan(cashier1, "DEMO-0200", "0000");
+    expect(bad).toMatchObject({ reason: "bad_pin", attempts_remaining: 2 });
+    expect(JSON.stringify(bad)).not.toMatch(/Marguerite|available_cents/);
+    await ledger.scan(cashier1, "DEMO-0200", "0000");
+    expect(await ledger.scan(cashier1, "DEMO-0200", "0000")).toMatchObject({ reason: "pin_locked" });
+    expect(await ledger.scan(cashier1, "DEMO-0200", "1234")).toMatchObject({ reason: "pin_locked" });
+    expect(ledger.allowances.get("al_m")!.remaining_cents).toBe(20000);
+  });
+
+  it("uses up a one-time code as this store, and a government lookup never uses it up", async () => {
+    const seen: ResolveOptions[] = [];
+    class Capture extends MockPassClient {
+      async resolve(_code: string, opts?: ResolveOptions) {
+        seen.push(opts ?? {});
+        return { household_id: "hh_m", tier: "signed_in" as const, status: "active" as const, first_name: "Marguerite", lang: "en", credential: "one_time" as const };
+      }
+    }
+    ledger = new Ledger(new Capture(svc), { now });
+    ledger.load(fixture());
+    expect(await ledger.scan(cashier1, "LT1.ABCDEFGHJK")).toMatchObject({ first_name: "Marguerite", available_cents: 20000 });
+    await ledger.resolvePass("LT1.ABCDEFGHJK");
+    expect(seen).toEqual([{ purpose: "redeem", consumer: "pay:nf1" }, { purpose: "lookup" }]);
+  });
+
+  it("a used or expired one-time code is declined with what to say, and nothing is charged", async () => {
+    for (const reason of ["code_used", "code_expired"] as const) {
+      class Refuse extends MockPassClient {
+        async resolve(): Promise<never> {
+          throw new PassRefusal(reason);
+        }
+      }
+      ledger = new Ledger(new Refuse(svc), { now });
+      ledger.load(fixture());
+      const d = await ledger.scan(cashier1, "LT1.ABCDEFGHJK");
+      expect(d).toMatchObject({ declined: true, reason });
+      expect(JSON.stringify(d)).toMatch(/new code/);
+      expect(ledger.allowances.get("al_m")!.remaining_cents).toBe(20000);
+    }
   });
 });
 
@@ -243,7 +289,7 @@ describe("government actions and invariant", () => {
     ledger.revokeAllowance("al_m");
     expect(ledger.allowances.get("al_m")).toMatchObject({ status: "revoked", remaining_cents: 0, voided_cents: 20000 });
     assertInvariant();
-    expect(await ledger.scan(cashier1, "DEMO-0200")).toMatchObject({ reason: "revoked" });
+    expect(await ledger.scan(cashier1, "DEMO-0200", "1234")).toMatchObject({ reason: "revoked" });
   });
 
   it("settlement totals equal captured totals; approve then pay", async () => {

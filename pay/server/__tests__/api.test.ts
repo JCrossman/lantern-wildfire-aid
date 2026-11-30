@@ -48,7 +48,7 @@ describe("http api", () => {
     await m.get("/api/gov/export.csv").expect(401);
     await m.post("/api/gov/allowances/al_marguerite_groceries/revoke").expect(401);
     const g = await govAgent();
-    await g.post("/api/merchant/scan").send({ code: "DEMO-0200" }).expect(401);
+    await g.post("/api/merchant/scan").send({ code: "DEMO-0200", pin: "1234" }).expect(401);
     await request(app).get("/api/merchant/transactions").expect(401);
     await request(app).get("/api/ledger/households/hh_marguerite/allowances").expect(401);
     await request(app).post("/api/admin/reset").expect(401);
@@ -61,14 +61,14 @@ describe("http api", () => {
 
   it("headline flow over HTTP, visible on /gov and to the pass service", async () => {
     const m = await merchantAgent();
-    const scan = await m.post("/api/merchant/scan").send({ code: "DEMO-0200" }).expect(200);
+    const scan = await m.post("/api/merchant/scan").send({ code: "DEMO-0200", pin: "1234" }).expect(200);
     expect(Object.keys(scan.body).sort()).toEqual(["available_cents", "category", "first_name", "redemption_context_id", "tier", "verified"]);
     expect(scan.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000 });
     const charge = await m.post("/api/merchant/charge").send({ redemption_context_id: scan.body.redemption_context_id, total_cents: 4318, idempotency_key: "idem-key-0001", pin: "1234" }).expect(200);
     expect(charge.body).toMatchObject({ status: "captured", remaining_cents: 15682 });
 
     const m2 = await merchantAgent("m_northfield_2", "Lee");
-    const scan2 = await m2.post("/api/merchant/scan").send({ code: "DEMO-0200" }).expect(200);
+    const scan2 = await m2.post("/api/merchant/scan").send({ code: "DEMO-0200", pin: "1234" }).expect(200);
     const d = await m2.post("/api/merchant/charge").send({ redemption_context_id: scan2.body.redemption_context_id, total_cents: 19000, idempotency_key: "idem-key-0002", pin: "1234" }).expect(200);
     expect(d.body).toMatchObject({ status: "declined", reason: "insufficient", available_cents: 15682, message: "Up to $156.82 is available." });
 
@@ -92,7 +92,7 @@ describe("http api", () => {
 
   it("admin reset re-seeds", async () => {
     const m = await merchantAgent();
-    const scan = await m.post("/api/merchant/scan").send({ code: "DEMO-0200" });
+    const scan = await m.post("/api/merchant/scan").send({ code: "DEMO-0200", pin: "1234" });
     await m.post("/api/merchant/charge").send({ redemption_context_id: scan.body.redemption_context_id, total_cents: 1000, idempotency_key: "idem-key-0003", pin: "1234" });
     await request(app).post("/api/admin/reset").set("x-lantern-service-secret", SECRET).expect(200);
     expect(ledger.allowances.get("al_marguerite_groceries")?.remaining_cents).toBe(20000);
@@ -101,7 +101,7 @@ describe("http api", () => {
   it("government top-up: lookup by pass code, idempotent, validated, gov-only, visible to cashier and pass", async () => {
     const g = await govAgent();
     const m = await merchantAgent();
-    const scan = await m.post("/api/merchant/scan").send({ code: "DEMO-0200" }).expect(200);
+    const scan = await m.post("/api/merchant/scan").send({ code: "DEMO-0200", pin: "1234" }).expect(200);
     const look = await g.post("/api/gov/lookup").send({ code: "DEMO-0200" }).expect(200);
     expect(look.body).toMatchObject({ first_name: "Marguerite" });
     expect(look.body.pass_ref).toHaveLength(3);

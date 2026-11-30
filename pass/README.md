@@ -102,7 +102,7 @@ Security trade-off: anyone who scans the holder's screen first, within three min
 |---|---|
 | `POST /api/wallet/install-transfers {household_id}` | Signed-in owner; returns `{install_url, handle, expires_at, qr_svg}` and ends older codes |
 | `GET /api/wallet/install-transfers/:handle` | Same owner; `{status: waiting \| opened \| downloaded \| expired \| replaced \| cancelled, expires_at}` |
-| `POST /api/wallet/install-transfers/:handle/cancel` | Same owner; ends the code |
+| `POST /api/wallet/install-transfers/:handle/cancel` | Same owner; ends an unclaimed code. A phone that already claimed it keeps its window; close the pass to stop it |
 | `POST /api/wallet/install/exchange {token}` | First phone claims; another phone gets 410 `{status:"used"}`; omitting token retries this phone's claim |
 | `GET /api/wallet/install/apple.pkpass` | This phone's claim cookie; uses the existing real signed renderer and live ledger |
 

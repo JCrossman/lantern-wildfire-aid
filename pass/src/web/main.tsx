@@ -131,25 +131,34 @@ function WalletHandoff({ householdId, onClose }: { householdId: string; onClose:
   const renewals = useRef(0);
   const handle = useRef("");
   const statusRef = useRef<HandoffStatus>("waiting");
+  const creating = useRef(false);
+  const polling = useRef(false);
   const update = (next: HandoffStatus) => { statusRef.current = next; setStatus(next); };
   const create = useCallback(async () => {
-    setFailed(false);
+    if (creating.current) return;
+    creating.current = true; setFailed(false);
     try {
       const next = await api<{ qr_svg: string; handle: string }>("/api/wallet/install-transfers", { household_id: householdId });
       handle.current = next.handle; setTransfer(next); update("waiting");
     } catch {
       handle.current = ""; setTransfer(null); setFailed(true);
-    }
+    } finally { creating.current = false; }
   }, [householdId]);
   useEffect(() => { void create(); }, [create]);
   useEffect(() => {
     const timer = window.setInterval(async () => {
-      if (!handle.current || ["downloaded", "replaced", "cancelled"].includes(statusRef.current)) return;
-      let next: HandoffStatus;
-      try { next = (await api<{ status: HandoffStatus }>(`/api/wallet/install-transfers/${encodeURIComponent(handle.current)}`)).status; }
-      catch (e) { if (!(e instanceof ApiError && e.status === 404)) return; next = "expired"; }
-      if (next === "expired" && statusRef.current === "waiting" && renewals.current < autoRenewals) { renewals.current++; await create(); return; }
-      update(next);
+      if (polling.current || creating.current || !handle.current || ["downloaded", "replaced", "cancelled"].includes(statusRef.current)) return;
+      polling.current = true;
+      const polled = handle.current;
+      try {
+        let next: HandoffStatus;
+        try { next = (await api<{ status: HandoffStatus }>(`/api/wallet/install-transfers/${encodeURIComponent(polled)}`)).status; }
+        catch (e) { if (!(e instanceof ApiError && e.status === 404)) return; next = "expired"; }
+        // Ignore an answer about a code that a newer one has replaced on this screen.
+        if (creating.current || handle.current !== polled) return;
+        if (next === "expired" && statusRef.current === "waiting" && renewals.current < autoRenewals) { renewals.current++; await create(); return; }
+        update(next);
+      } finally { polling.current = false; }
     }, 2000);
     return () => clearInterval(timer);
   }, [create]);

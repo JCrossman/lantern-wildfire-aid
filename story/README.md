@@ -20,7 +20,7 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 | [deck/index.html](deck/index.html) | The pitch: 12 slides plus a clickable Sources appendix (slide 13), 16:9, self-contained, with timed speaker notes. |
 | [evidence.md](evidence.md) | Every claim with its source URL, split into **Verified**, **Partly verified** and **Not verified (never claimed)**; dataset counts and caveats; prototype numbers kept separate from facts. |
 | [qa.md](qa.md) | Hard questions from judges, with honest answers. |
-| [video-script.md](video-script.md) | The two-minute pitch video (chat, wallet pass, partner scanner app, government dashboard): setup, honesty limits and shot list. |
+| [video-script.md](video-script.md) | The 2:32 pitch video (chat, phone-wallet pass, hotel check-in, pharmacy with prescriptions from Alberta Health, grocery till, government dashboard): what it shows, framing, setup and shot list. |
 | [data/scenario.md](data/scenario.md) | The personas, timeline, "4 times becomes 1" table and the demo script. |
 | [data/SCHEMA.md](data/SCHEMA.md) | Shapes of the seed files, posts and labels, plus the reference matching rules. |
 | `data/*.json` | Synthetic seed data: identities, households, allowances, merchants, redemptions, 41 labelled posts and their ground truth. |

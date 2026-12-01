@@ -50,13 +50,16 @@
 
 - **Staff sign-in on the hosted images:** App (`49a17f9`) and Pass (`687b488`) use one-click simulated staff sign-in with no passcode. Hosted Pay (`b1ded8d`) uses its built-in demo passcodes. The `*_PASSCODE` settings exist only in later main code, so setting them has no effect until those images are deployed. Pay keeps its ledger in memory, so any new Pay revision or restart resets it to the seed. A shared staff passcode was therefore not rolled out, and Pass and Pay were left untouched.
 
-### Pass Wallet handoff release staged (Nov 30, not promoted)
+### Pass Wallet handoff release (staged Nov 30, promoted Dec 1 UTC)
 
 - **Release:** `0db0ee1` (Apple Wallet badges, one-phone install codes, scan-from-computer dialog). It descends from the staged `627328e` and the serving `687b488`, and does not include main's one-time checkout codes, which hosted Pay does not support. It was built as an image only and staged with `infra/pass-lossless.sh` at 0% traffic.
 - **State:** the serving `.data` holds only `pass.json` and `wallet-registrations.json`; the Wallet update tags are stored in the registrations file. A fresh hash-bracketed snapshot (14 households, 3 passes, 3 PINs, 2 Wallet devices) matches the candidate and the incumbent after verification. Secret references are the same as the incumbent's, including the Wallet token key and signing identity, plus the two restore references.
 - **Checks:** health ok, `apple:true`, the canonical host is served, and the candidate's own revision address answers 421 to pages and writes (health 200). The public Pass address still served the incumbent.
 - **Desk sign-in:** this release keeps one-click simulated desk sign-in, so it was staged with `LANTERN_NO_DESK_PASSCODE=1` (no desk passcode stored or referenced).
-- **Still to do:** promote under a confirmed pause of every Pass writer (about 10 minutes). Promotion signs everyone out, because sessions and install codes are held in memory. After that, `release` and `disarm`. Until `release`, the older `627328e` candidate also stays active at 0%.
+- **Promotion:** the user explicitly waived the writer pause for this demo. At 03:03:33Z on Dec 1 (21:03 Nov 30 Central), `lantern-pass--c0db0ee1-f1224847a7` received 100% traffic. The immediate drift check passed; no new snapshot or restart was needed. Both revisions' file hashes still matched the private snapshot after the 45-second drain. No newer data was overwritten.
+- **Retirement:** the incumbent and older `627328e` candidate were deactivated, and both restore secrets were disarmed. Only the approved release remains active. Pay was not changed. Pass sessions and open install grants ended at cutover.
+- **Public check:** `/healthz` returned ok and Wallet availability reported `apple:true`. From `/signin`, selecting fictional Priya T. opened the preserved household's pass (still headed "Your pass, Marguerite"). Its Apple Wallet badge opened the desktop-to-iPhone dialog with a visible 260-by-260 installation QR. The temporary handoff was closed without scanning or downloading; the browser was left signed in. No pass code, PIN, QR payload or cookie was captured.
+- **Remaining limitation:** state is still container-local. Disarming prevents a newly started replica from silently restoring this point-in-time snapshot; it does not add durable storage. Do not restart or redeploy without a fresh preservation procedure.
 
 ## Run the checks
 

@@ -222,7 +222,12 @@ describe.skipIf(!opensslAvailable)("router", () => {
     expect(object.barcode).toEqual({ type: "QR_CODE", value: view.code, alternateText: view.short_code });
     expect(object.classId).toBe("3388000000000000001.lantern_pass_v1");
     expect(object.header.defaultValue.value).toBe("$200.00 groceries left");
-    expect(object.logo.sourceUri.uri).toBe(`${baseUrl}/assets/logo.png`);
+    // Google refuses the whole save ("Something went wrong") if it cannot fetch the logo, so it must be a path we serve.
+    const logo = new URL(object.logo.sourceUri.uri);
+    expect(logo.origin).toBe(baseUrl);
+    const served = await request(app).get(logo.pathname);
+    expect(served.status).toBe(200);
+    expect(served.headers["content-type"]).toBe("image/png");
     const redirect = await request(app).get("/api/wallet/google/hh_known?redirect=1");
     expect(redirect.status).toBe(302);
     expect(redirect.headers.location).toContain("https://pay.google.com/gp/v/save/");
@@ -400,6 +405,7 @@ describe("APNs push request", () => {
 
 describe.skipIf(!opensslAvailable)("Google Wallet Objects API", () => {
   const google = () => walletConfig(googleEnv, { baseUrl }).google!;
+  const logoUrl = `${baseUrl}/api/wallet/assets/logo.png`;
   const reply = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
   it("creates the class once, then PATCHes the object with the new balance", async () => {
@@ -409,18 +415,19 @@ describe.skipIf(!opensslAvailable)("Google Wallet Objects API", () => {
       calls.push({ method: String(init.method), url: String(url), body: typeof init.body === "string" && init.body.startsWith("{") ? JSON.parse(init.body) : undefined });
       return responses.shift()!;
     }) as unknown as typeof fetch;
-    const wallet = new GoogleWallet(google(), baseUrl, fetcher, () => new Date());
+    const wallet = new GoogleWallet(google(), logoUrl, fetcher, () => new Date());
     await expect(wallet.update(view, "hh_known")).resolves.toBe("updated");
     expect(calls.map((c) => c.method)).toEqual(["POST", "GET", "POST", "PATCH"]);
     expect(calls[0]!.url).toBe("https://oauth2.googleapis.com/token");
     expect(calls[3]!.url).toBe("https://walletobjects.googleapis.com/walletobjects/v1/genericObject/3388000000000000001.lantern_hh_known");
     expect(calls[3]!.body.barcode.value).toBe(view.code);
+    expect(calls[3]!.body.logo.sourceUri.uri).toBe(logoUrl);
   });
 
   it("reports not_saved when the user has not added the pass yet, and rejected on a refusal", async () => {
     const make = (patch: Response) => {
       const responses = [reply(200, { access_token: "tok", expires_in: 3600 }), reply(200), patch];
-      return new GoogleWallet(google(), baseUrl, (async () => responses.shift()!) as unknown as typeof fetch, () => new Date());
+      return new GoogleWallet(google(), logoUrl, (async () => responses.shift()!) as unknown as typeof fetch, () => new Date());
     };
     await expect(make(reply(404)).update(view, "hh_known")).resolves.toBe("not_saved");
     await expect(make(reply(403)).update(view, "hh_known")).resolves.toBe("rejected");

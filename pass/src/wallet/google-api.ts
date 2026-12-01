@@ -13,7 +13,7 @@ export class GoogleWallet {
 
   constructor(
     private readonly config: GoogleConfig,
-    private readonly baseUrl: string,
+    private readonly logoUrl: string,
     private readonly request: typeof fetch,
     private readonly now: () => Date,
   ) {}
@@ -65,7 +65,7 @@ export class GoogleWallet {
   async update(view: PassView, householdId: string, webPassUrl?: string): Promise<RefreshResult["google"]> {
     try {
       if (!(await this.ensureClass())) return "rejected";
-      const object = googleObject(view, this.config, householdId, `${this.baseUrl}/assets/logo.png`, webPassUrl);
+      const object = googleObject(view, this.config, householdId, this.logoUrl, webPassUrl);
       const response = await this.call("PATCH", `/genericObject/${encodeURIComponent(googleObjectId(this.config, householdId))}`, object);
       if (!response) return "rejected";
       if (response.ok) return "updated";

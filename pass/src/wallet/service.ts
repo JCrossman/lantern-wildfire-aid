@@ -23,7 +23,7 @@ export class WalletService {
     this.config = walletConfig(deps.env ?? process.env, { baseUrl: this.baseUrl, now: this.now() });
     this.registrations = new Registrations(deps.stateFile);
     this.started = Math.floor(this.now().getTime() / 1000) * 1000;
-    if (this.config.google) this.google = new GoogleWallet(this.config.google, this.baseUrl, deps.fetch ?? fetch, () => this.now());
+    if (this.config.google) this.google = new GoogleWallet(this.config.google, this.logoUrl(), deps.fetch ?? fetch, () => this.now());
   }
 
   readonly baseUrl: string;
@@ -34,6 +34,11 @@ export class WalletService {
 
   availability(): WalletAvailability {
     return availability(this.config, this.now());
+  }
+
+  /** The public logo the wallet router serves (index.ts `/assets/logo.png`); Google fetches it when a pass is saved. */
+  private logoUrl(): string {
+    return `${this.baseUrl}${this.mountPath}/assets/logo.png`;
   }
 
   /** PassKit web service root that Wallet is told about. */
@@ -70,7 +75,7 @@ export class WalletService {
   }
 
   googleSaveUrl(view: PassView, householdId: string): string | undefined {
-    return this.config.google ? googleSaveUrl(view, this.config.google, householdId, this.baseUrl, this.now(), this.webPass(householdId)) : undefined;
+    return this.config.google ? googleSaveUrl(view, this.config.google, householdId, this.baseUrl, this.logoUrl(), this.now(), this.webPass(householdId)) : undefined;
   }
 
   /** `Authorization: ApplePass <token>` for exactly this serial. */

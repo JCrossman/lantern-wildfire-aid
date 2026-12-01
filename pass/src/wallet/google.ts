@@ -50,8 +50,9 @@ export function signJwt(privateKey: GoogleConfig["privateKey"], header: Record<s
 
 const header = (config: GoogleConfig) => ({ alg: "RS256", typ: "JWT", ...(config.keyId ? { kid: config.keyId } : {}) });
 
-/** The "Add to Google Wallet" link for one pass. The JWT carries the object, so it is as private as the pass itself. */
-export function googleSaveUrl(view: PassView, config: GoogleConfig, householdId: string, baseUrl: string, now: Date, webPassUrl?: string): string {
+/** The "Add to Google Wallet" link for one pass. The JWT carries the object, so it is as private as the pass itself.
+ * `logoUrl` must be a URL the wallet router really serves: Google refuses the whole save if it cannot fetch the logo. */
+export function googleSaveUrl(view: PassView, config: GoogleConfig, householdId: string, baseUrl: string, logoUrl: string, now: Date, webPassUrl?: string): string {
   const claims = {
     iss: config.clientEmail,
     aud: "google",
@@ -60,7 +61,7 @@ export function googleSaveUrl(view: PassView, config: GoogleConfig, householdId:
     origins: [new URL(baseUrl).origin],
     payload: {
       genericClasses: [{ id: googleClassId(config) }],
-      genericObjects: [googleObject(view, config, householdId, `${baseUrl}/assets/logo.png`, webPassUrl)],
+      genericObjects: [googleObject(view, config, householdId, logoUrl, webPassUrl)],
     },
   };
   return `${googleSaveOrigin}${signJwt(config.privateKey, header(config), claims)}`;

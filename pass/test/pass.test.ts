@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { Router } from "express";
+import { createPublicKey, verify } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
 import { PassStore } from "../src/store.js";
-import { createWalletRouter } from "../src/wallet/index.js";
+import { createWalletRouter, type PassView } from "../src/wallet/index.js";
+import { makeFixtures, opensslAvailable, type Fixtures } from "../src/wallet/test-fixtures.js";
 import { roles, type Role } from "../src/types.js";
 import jsQR from "jsqr";
 
@@ -297,6 +299,151 @@ describe("short-lived Apple installation transfers", () => {
     }
     await request(wired.app).get("/api/wallet/install/apple.pkpass").expect(303);
     await request(wired.app).post("/api/wallet/install/exchange").set("Origin", "https://other.example").send({ token: await mint() }).expect(403);
+  });
+});
+describe("short-lived Google installation transfers", () => {
+  let wired: ReturnType<typeof createApp>;
+  let router: Parameters<typeof createApp>[0]["walletRouter"];
+  let googleAvailable: boolean;
+  const saveLink = (value: string) => `https://pay.google.com/gp/v/save/test-${value}`;
+  beforeEach(() => {
+    googleAvailable = true;
+    router = Object.assign(Router(), { availability: () => ({ apple: true, google: googleAvailable }) });
+    router!.get("/apple/:householdId.pkpass", (req, res) => {
+      if (!wired.walletOwner(req, req.params.householdId)) { res.status(403).end(); return; }
+      res.json({ household_id: req.params.householdId, code: store.active(req.params.householdId)?.code });
+    });
+    router!.get("/google/:householdId", (req, res) => {
+      if (!wired.walletOwner(req, req.params.householdId)) { res.status(403).end(); return; }
+      const link = saveLink(store.active(req.params.householdId)!.code);
+      if (req.query.redirect === "1") res.redirect(302, link); else res.json({ save_url: link });
+    });
+    wired = createApp({ store, serviceSecret: secret, fetcher: unavailable, walletRouter: router });
+  });
+  async function mint(platform = "google") {
+    const owner = request.agent(wired.app);
+    await owner.post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200);
+    const { body } = await owner.post("/api/wallet/install-transfers").send({ household_id: householdId, platform }).expect(201);
+    return { token: new URL(body.install_url).hash.slice(1), handle: body.handle as string, owner, url: body.install_url as string };
+  }
+  async function claim(token: string) {
+    const phone = request.agent(wired.app);
+    const { body } = await phone.post("/api/wallet/install/exchange").send({ token }).expect(200);
+    return { phone, body };
+  }
+  it("issues a Google code only to a signed-in owner, only for a known Wallet, and only while Google Wallet is on", async () => {
+    const path = "/api/wallet/install-transfers";
+    await request(wired.app).post(path).send({ household_id: householdId, platform: "google" }).expect(403);
+    const printed = request.agent(wired.app);
+    await printed.post("/api/printed/unlock").send({ code, pin: "2468" }).expect(200);
+    await printed.post(path).send({ household_id: householdId, platform: "google" }).expect(403);
+    const { owner, url } = await mint();
+    expect(new URL(url).search).toBe("?wallet=google");
+    await owner.post(path).send({ household_id: "hh_dale", platform: "google" }).expect(403);
+    await owner.post(path).send({ household_id: householdId, platform: "samsung" }).expect(400);
+    googleAvailable = false;
+    expect((await owner.post(path).send({ household_id: householdId, platform: "google" }).expect(503)).body.error).toContain("Google Wallet is unavailable");
+    await owner.post(path).send({ household_id: householdId }).expect(201);
+  });
+  it("sends a fresh Android phone that scans the screen to the save link, once, with retries, without changing state", async () => {
+    wired = createApp({ store, serviceSecret: secret, fetcher: unavailable, walletRouter: router, passUrl: "https://pass.example.test" });
+    const signIn = await request(wired.app).post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200);
+    const session = signIn.headers["set-cookie"][0].split(";")[0];
+    const { body } = await request(wired.app).post("/api/wallet/install-transfers").set("Cookie", session).send({ household_id: householdId, platform: "google" }).expect(201);
+    const scanned = decodeQrSvg(body.qr_svg)!;
+    expect(scanned).toBe(body.install_url);
+    expect(scanned).toMatch(/^https:\/\/pass\.example\.test\/wallet\/install\?wallet=google#[A-Za-z0-9_-]{43}$/);
+    expect(scanned).not.toContain(householdId);
+    expect(scanned).not.toContain(code);
+    const before = structuredClone(store.state);
+    const token = new URL(scanned).hash.slice(1);
+    const exchange = await request(wired.app).post("/api/wallet/install/exchange").send({ token }).expect(200);
+    expect(exchange.body).toEqual({ expires_at: expect.any(String), platform: "google" });
+    expect(exchange.headers["set-cookie"][0]).toContain("Secure");
+    const cookie = exchange.headers["set-cookie"][0].split(";")[0];
+    const progress = () => request(wired.app).get(`/api/wallet/install-transfers/${body.handle}`).set("Cookie", session).expect(200).then(r => r.body.status);
+    expect(await progress()).toBe("opened");
+    for (let retry = 0; retry < 2; retry++) {
+      const saved = await request(wired.app).get("/api/wallet/install/google").set("Cookie", cookie).expect(302);
+      expect(saved.headers.location).toBe(saveLink(code));
+    }
+    expect(await progress()).toBe("downloaded");
+    const second = await request(wired.app).post("/api/wallet/install/exchange").send({ token }).expect(410);
+    expect(second.body).toEqual({ error: expect.stringContaining("select Add to Google Wallet"), status: "used" });
+    expect(store.state).toEqual(before);
+  });
+  it("keeps Apple and Google codes apart, and the phone cookie never opens the ordinary download routes", async () => {
+    const google = await mint();
+    const { phone } = await claim(google.token);
+    const wrong = await phone.get("/api/wallet/install/apple.pkpass").expect(303);
+    expect(wrong.headers.location).toBe("/wallet/install?expired=1");
+    expect(wrong.headers["set-cookie"]).toBeUndefined();
+    await phone.get("/api/wallet/install/google").expect(302);
+    await phone.get(`/api/wallet/google/${householdId}?redirect=1`).expect(403);
+    await phone.get(`/api/wallet/apple/${householdId}.pkpass`).expect(403);
+    await phone.get("/api/wallet/google/hh_dale?redirect=1").expect(403);
+    await phone.get(`/api/pass/${householdId}`).expect(401);
+    // A new Apple code replaces the Google one: one live code per household.
+    const apple = await mint("apple");
+    await request(wired.app).post("/api/wallet/install/exchange").send({ token: google.token }).expect(410);
+    const ended = await phone.get("/api/wallet/install/google").expect(303);
+    expect(ended.headers.location).toBe("/wallet/install?expired=1&wallet=google");
+    const iphone = (await claim(apple.token)).phone;
+    expect((await iphone.get("/api/wallet/install/google").expect(303)).headers.location).toBe("/wallet/install?expired=1&wallet=google");
+    await iphone.get("/api/wallet/install/apple.pkpass").expect(200);
+  });
+  it("expires, refuses when Google turns off, and does not reveal which Wallet an unknown code was for", async () => {
+    const off = await mint();
+    googleAvailable = false;
+    expect((await request(wired.app).post("/api/wallet/install/exchange").send({ token: off.token }).expect(503)).body.error).toContain("Google Wallet");
+    googleAvailable = true;
+    const late = await mint();
+    clock += 3 * 60000;
+    await request(wired.app).post("/api/wallet/install/exchange").send({ token: late.token }).expect(410);
+    const unknown = await request(wired.app).post("/api/wallet/install/exchange").send({ token: "x".repeat(43) }).expect(410);
+    expect(unknown.body.error).toBe("This code expired. On your computer, select Add to Apple Wallet or Add to Google Wallet to show a new code.");
+    expect((await request(wired.app).get("/api/wallet/install/google").expect(303)).headers.location).toBe("/wallet/install?expired=1&wallet=google");
+  });
+});
+describe.skipIf(!opensslAvailable)("signed Google Wallet save link from a scanned screen", () => {
+  let fixtures: Fixtures;
+  beforeAll(() => { fixtures = makeFixtures(); });
+  afterAll(() => fixtures?.cleanup());
+  it("gives a cookie-free Android phone a save link signed by the service account for exactly the owner's pass", async () => {
+    const base = "https://pass.example.test";
+    const issuer = "3388000000000000001";
+    const getPassView = async (id: string): Promise<PassView | null> => {
+      const household = store.household(id), active = store.active(id);
+      return household && active ? { first_name: household.first_name, code: active.code, short_code: active.short_code, balances: [{ category: "groceries", remaining_cents: 20000 }], entitlements: [] } : null;
+    };
+    const env = { WALLET_GOOGLE_ENABLED: "true", WALLET_GOOGLE_ISSUER_ID: issuer, WALLET_GOOGLE_SERVICE_ACCOUNT: fixtures.googleServiceAccount };
+    const walletRouter = createWalletRouter({ baseUrl: base, env, getPassView, authorize: (req, id) => wired.walletOwner(req, id) });
+    const wired = createApp({ store, serviceSecret: secret, fetcher: unavailable, walletRouter, passUrl: base });
+    expect((await request(wired.app).get("/api/wallet/availability")).body).toEqual({ apple: false, google: true });
+    const session = (await request(wired.app).post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200)).headers["set-cookie"][0].split(";")[0];
+    await request(wired.app).post("/api/wallet/install-transfers").set("Cookie", session).send({ household_id: householdId }).expect(503);
+    const { body } = await request(wired.app).post("/api/wallet/install-transfers").set("Cookie", session).send({ household_id: householdId, platform: "google" }).expect(201);
+    const token = new URL(decodeQrSvg(body.qr_svg)!).hash.slice(1);
+    const cookie = (await request(wired.app).post("/api/wallet/install/exchange").send({ token }).expect(200)).headers["set-cookie"][0].split(";")[0];
+    const saved = await request(wired.app).get("/api/wallet/install/google").set("Cookie", cookie).expect(302);
+    expect(saved.headers["cache-control"]).toBe("no-store");
+    const prefix = "https://pay.google.com/gp/v/save/";
+    expect(saved.headers.location.startsWith(prefix)).toBe(true);
+    const jwt = saved.headers.location.slice(prefix.length);
+    const [header, payload, signature] = jwt.split(".");
+    const account = JSON.parse(fixtures.googleServiceAccount);
+    expect(verify("RSA-SHA256", Buffer.from(`${header}.${payload}`), createPublicKey(account.private_key), Buffer.from(signature!, "base64url"))).toBe(true);
+    const claims = JSON.parse(Buffer.from(payload!, "base64url").toString());
+    expect(claims).toMatchObject({ iss: account.client_email, aud: "google", typ: "savetowallet", origins: [base] });
+    const objects = claims.payload.genericObjects;
+    expect(objects).toHaveLength(1);
+    expect(objects[0].id.startsWith(`${issuer}.lantern_`)).toBe(true);
+    expect(objects[0].barcode).toMatchObject({ type: "QR_CODE", value: code });
+    expect(JSON.stringify(claims)).not.toContain(token);
+    // The phone cookie opens only the install route; the owner's own Android link still works.
+    await request(wired.app).get(`/api/wallet/google/${householdId}?redirect=1`).set("Cookie", cookie).expect(403);
+    const direct = await request(wired.app).get(`/api/wallet/google/${householdId}?redirect=1`).set("Cookie", session).expect(302);
+    expect(direct.headers.location.startsWith(prefix)).toBe(true);
   });
 });
 describe("PIN and opaque pass lifecycle", () => {

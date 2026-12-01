@@ -8,7 +8,8 @@ import { roles, type Allowance, type Household, type Role, type Service, type Ti
 
 interface Session { householdId?: string; role?: Role; readOnly?: boolean; passId?: string; expires: number }
 /** A short-lived handoff from the owner's signed-in screen to one phone. claim holds the SHA-256 of the secret given to the one phone that opened it. */
-interface InstallTransfer { householdId: string; passId: string; expires: number; handle: string; status: "waiting" | "opened" | "downloaded"; ended?: "replaced" | "cancelled"; claim?: string }
+interface InstallTransfer { householdId: string; passId: string; platform: WalletPlatform; expires: number; handle: string; status: "waiting" | "opened" | "downloaded"; ended?: "replaced" | "cancelled"; claim?: string }
+type WalletPlatform = "apple" | "google";
 interface Options {
   store: PassStore;
   serviceSecret?: string;
@@ -115,8 +116,13 @@ export function createApp(options: Options) {
   }
   function walletOwner(req: Request, householdId: string) {
     const transfer = installRequests.get(req);
-    return owner(req, householdId) || (currentTransfer(transfer) && !!transfer.claim && transfer.householdId === householdId);
+    // A claimed phone may fetch only its own household's pass, and only for the Wallet it was issued for.
+    return owner(req, householdId) || (currentTransfer(transfer) && !!transfer.claim && transfer.householdId === householdId && req.path.startsWith(`/${transfer.platform}/`));
   }
+  const walletName = (platform: WalletPlatform) => platform === "google" ? "Google Wallet" : "Apple Wallet";
+  const walletAvailable = (platform: WalletPlatform) => options.walletRouter?.availability?.()[platform] === true;
+  /** Where to send a phone whose code ended. The Apple address is unchanged from the Apple-only release. */
+  const installExpired = (platform: WalletPlatform) => platform === "google" ? "/wallet/install?expired=1&wallet=google" : "/wallet/install?expired=1";
   function installOwner(req: Request, res: Response) {
     const transfer = typeof req.params.handle === "string" ? transferByHandle(req.params.handle) : undefined;
     const current = session(req);
@@ -360,20 +366,23 @@ export function createApp(options: Options) {
     if (!text(id) || current?.householdId !== id || current.readOnly) {
       res.status(403).json({ error: "Sign in as the pass owner to create an installation QR." }); return;
     }
+    const platform = req.body.platform ?? "apple";
+    if (platform !== "apple" && platform !== "google") { res.status(400).json({ error: "Choose Apple Wallet or Google Wallet." }); return; }
     const pass = store.active(id);
     if (!pass) { res.status(409).json({ error: "This pass is no longer active." }); return; }
-    if (!options.walletRouter?.availability?.().apple) {
-      res.status(503).json({ error: "Apple Wallet is unavailable. Your web and printed pass still work." }); return;
+    if (!walletAvailable(platform)) {
+      res.status(503).json({ error: `${walletName(platform)} is unavailable. Your web and printed pass still work.` }); return;
     }
+    // One live code per household, whichever Wallet it is for.
     for (const [hash, transfer] of installTransfers) {
       if (transfer.expires + installLifetime <= store.now()) installTransfers.delete(hash);
       else if (transfer.householdId === id && !transfer.ended) transfer.ended = "replaced";
     }
     const token = randomBytes(32).toString("base64url");
-    const transfer: InstallTransfer = { householdId: id, passId: pass.id, expires: store.now() + installLifetime, handle: randomBytes(16).toString("base64url"), status: "waiting" };
+    const transfer: InstallTransfer = { householdId: id, passId: pass.id, platform, expires: store.now() + installLifetime, handle: randomBytes(16).toString("base64url"), status: "waiting" };
     installTransfers.set(digest(token), transfer);
-    // A fragment keeps the bearer out of HTTP request URLs, access logs and link previews.
-    const installUrl = `${new URL("/wallet/install", passUrl).href}#${token}`;
+    // A fragment keeps the bearer out of HTTP request URLs, access logs and link previews. The query only names the Wallet.
+    const installUrl = `${new URL(platform === "google" ? "/wallet/install?wallet=google" : "/wallet/install", passUrl).href}#${token}`;
     res.status(201).json({ install_url: installUrl, handle: transfer.handle, expires_at: new Date(transfer.expires).toISOString(), qr_svg: await QRCode.toString(installUrl, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) });
   }));
   // Owner-only progress for the computer that shows the code. It never reveals the token or the phone.
@@ -394,17 +403,20 @@ export function createApp(options: Options) {
   // the token is in the URL fragment and only the install page's script sends it here.
   app.post("/api/wallet/install/exchange", (req, res) => {
     const mine = claimedTransfer(req);
-    const ok = (transfer: InstallTransfer) => res.json({ expires_at: new Date(transfer.expires).toISOString() });
+    const ok = (transfer: InstallTransfer) => res.json({ expires_at: new Date(transfer.expires).toISOString(), platform: transfer.platform });
+    // An unknown code does not reveal which Wallet it was for.
+    const select = (platform?: WalletPlatform) => platform ? `Add to ${walletName(platform)}` : walletAvailable("google") ? "Add to Apple Wallet or Add to Google Wallet" : "Add to Apple Wallet";
+    const expired = () => res.status(410).json({ error: `This code expired. On your computer, select ${select()} to show a new code.`, status: "expired" });
     if (req.body.token === undefined) {
       if (mine) ok(mine);
-      else res.status(410).json({ error: "This code expired. On your computer, select Add to Apple Wallet to show a new code.", status: "expired" });
+      else expired();
       return;
     }
     const transfer = transferFor(req.body.token);
-    if (!transfer) { res.status(410).json({ error: "This code expired. On your computer, select Add to Apple Wallet to show a new code.", status: "expired" }); return; }
+    if (!transfer) { expired(); return; }
     if (transfer === mine) { ok(transfer); return; }
-    if (transfer.claim) { res.status(410).json({ error: "This code was already used on another phone. On your computer, select Add to Apple Wallet to show a new code.", status: "used" }); return; }
-    if (!options.walletRouter?.availability?.().apple) { res.status(503).json({ error: "Apple Wallet is temporarily unavailable. Try again or use the web pass." }); return; }
+    if (transfer.claim) { res.status(410).json({ error: `This code was already used on another phone. On your computer, select ${select(transfer.platform)} to show a new code.`, status: "used" }); return; }
+    if (!walletAvailable(transfer.platform)) { res.status(503).json({ error: `${walletName(transfer.platform)} is temporarily unavailable. Try again or use the web pass.` }); return; }
     const secret = randomBytes(32).toString("base64url");
     transfer.claim = digest(secret);
     transfer.status = "opened";
@@ -414,14 +426,28 @@ export function createApp(options: Options) {
   });
   app.get("/api/wallet/install/apple.pkpass", (req, res, next) => {
     const transfer = claimedTransfer(req);
-    if (!transfer) {
-      res.clearCookie(installCookie, { path: installCookiePath });
-      res.redirect(303, "/wallet/install?expired=1"); return;
+    if (transfer?.platform !== "apple") {
+      if (!transfer) res.clearCookie(installCookie, { path: installCookiePath });
+      res.redirect(303, installExpired("apple")); return;
     }
     if (!options.walletRouter) { res.status(503).json({ error: "Apple Wallet is unavailable." }); return; }
     installRequests.set(req, transfer);
     res.on("finish", () => { if (res.statusCode === 200) transfer.status = "downloaded"; });
     req.url = `/apple/${encodeURIComponent(transfer.householdId)}.pkpass`;
+    options.walletRouter(req, res, next);
+  });
+  // Sends the claimed Android phone to Google's signed save link for its household's pass. Retries are allowed in the claim window.
+  app.get("/api/wallet/install/google", (req, res, next) => {
+    const transfer = claimedTransfer(req);
+    if (transfer?.platform !== "google") {
+      if (!transfer) res.clearCookie(installCookie, { path: installCookiePath });
+      res.redirect(303, installExpired("google")); return;
+    }
+    if (!options.walletRouter) { res.status(503).json({ error: "Google Wallet is unavailable." }); return; }
+    installRequests.set(req, transfer);
+    res.on("finish", () => { if (res.statusCode === 302) transfer.status = "downloaded"; });
+    req.url = `/google/${encodeURIComponent(transfer.householdId)}?redirect=1`;
+    req.query = { redirect: "1" };
     options.walletRouter(req, res, next);
   });
   if (options.walletRouter) {

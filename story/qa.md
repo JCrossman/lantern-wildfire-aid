@@ -109,9 +109,11 @@ See [evidence.md](evidence.md):
 No. It is a hackathon prototype with simulated data. Northfield Market, Riverbend Pharmacy and Prairie Fuel are fictional.
 
 **25. Does the pass really go into Apple or Google Wallet?**
-Apple: signed, but not yet on a phone. Signing is configured through three Key Vault references scoped to the Pass service. The funded pass file from the live service was checked over HTTP and shows $256.82 groceries and $50 pharmacy. No physical iPhone install is confirmed, and we have no live push receipt. Google Wallet is off.
+Both badges are live as of Dec 1. **Google:** a user-approved browser check saved the fictional **[TEST ONLY]** pass from the public site to Google Wallet web. Access is limited to issuer users/test accounts pending publishing approval. Physical Android installation and Android QR handoff remain unverified; the web save does not prove either.
 
-To try it: on a computer, sign in to Pass as Priya T. (demo PIN 2468), open her existing pass (a replacement was already issued during testing) and select **Add to Apple Wallet**. Scan the one-phone installation QR with the iPhone Camera within three minutes, tap the link, then tap **Add**; the phone does not sign in or enter the PIN. On an iPhone in Safari, the same badge downloads the pass directly. Do not reset the demo or create a new pass. A Wallet card would show a new balance on its next sync, not instantly. Tonight's demo uses the web pass with the same QR, which updated within about 3 seconds on the hosted demo.
+**Apple:** the live service signs the pass and offers a desktop installation QR. Signing uses three scoped Key Vault references; the funded file was previously checked over HTTP at $256.82 groceries and $50 pharmacy. No physical iPhone install or live push receipt is confirmed.
+
+For an authorized demonstration, open the existing household pass; do not reset the demo or create a new pass. **Apple:** on a computer, the badge opens the one-phone installation QR; on an iPhone in Safari, it downloads the signed pass for the holder to confirm **Add**. **Google:** use the live Google Wallet badge with an issuer user or approved test account and let the holder approve the save. Do not describe that web flow as a verified Android QR handoff. The measured three-second refresh is for the web pass, not a native Wallet delivery guarantee.
 
 **26. How does this get to real use?**
 1. A program owner (Province or partner) decides funding, eligibility and categories.

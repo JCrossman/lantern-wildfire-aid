@@ -21,7 +21,7 @@ The QR on the last slide of the deck opens the Lantern app. Demo identities, PIN
 | [evidence.md](evidence.md) | Every claim with its source URL, split into **Verified**, **Partly verified** and **Not verified (never claimed)**; dataset counts and caveats; prototype numbers kept separate from facts. |
 | [qa.md](qa.md) | Hard questions from judges, with honest answers. |
 | [video-script.md](video-script.md) | The 2:47 pitch video (one link to everyone in the zone, chat, phone-wallet pass, hotel check-in, pharmacy with prescriptions from Alberta Health, grocery till, government dashboard with a proactive top-up): what it shows, framing, setup and shot list. |
-| [data/scenario.md](data/scenario.md) | The personas, timeline, "4 times becomes 1" table and the demo script. |
+| [data/scenario.md](data/scenario.md) | The fictional personas, timeline and demo script. |
 | [data/SCHEMA.md](data/SCHEMA.md) | Shapes of the seed files, posts and labels, plus the reference matching rules. |
 | `data/*.json` | Synthetic seed data: identities, households, allowances, merchants, redemptions, 41 labelled posts and their ground truth. |
 | `data/check-invariant.mjs`, `data/check-labels.mjs` | Checks: `node story/data/check-invariant.mjs && node story/data/check-labels.mjs` |
@@ -55,7 +55,7 @@ A historical sequence (13:23 Central, `docs/QA.md`). The shared balance has move
 - A $190 charge is declined, nothing is debited, and "up to $156.82 available" is shown.
 - A +$100 top-up gives $256.82 for groceries, plus $50 for pharmacy.
 - The pass and government views update within about 3 seconds.
-- Tonight's pass is a web pass. Apple Wallet signing is configured (three Key Vault references scoped to Pass), and the funded pass file was verified at $256.82 groceries and $50 pharmacy. No phone install is confirmed and there is no live push receipt, so we claim neither. Google Wallet is off, and a Wallet card would update on its next sync, not instantly.
+- Tonight's pass is a web pass. Apple Wallet signing is configured (three Key Vault references scoped to Pass), and the funded pass file was verified at $256.82 groceries and $50 pharmacy. Since Dec 1 the live Pass also shows **Add to Apple Wallet**, which on a computer opens a one-phone installation QR (`docs/QA.md`). No phone install is confirmed and there is no live push receipt, so we claim neither. Google Wallet is off, and a Wallet card would update on its next sync, not instantly.
 - The reference test set is 41 posts → 23 unique records → 14 need-to-offer matches under our reference rules. The live board shows whatever the engine actually finds.
 
 ## Honesty rules we kept

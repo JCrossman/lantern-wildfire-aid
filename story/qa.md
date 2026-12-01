@@ -111,7 +111,7 @@ No. It is a hackathon prototype with simulated data. Northfield Market, Riverben
 **25. Does the pass really go into Apple or Google Wallet?**
 Apple: signed, but not yet on a phone. Signing is configured through three Key Vault references scoped to the Pass service. The funded pass file from the live service was checked over HTTP and shows $256.82 groceries and $50 pharmacy. No physical iPhone install is confirmed, and we have no live push receipt. Google Wallet is off.
 
-To try it: open the Pass sign-in on an iPhone in Safari, sign in as Priya T. (demo PIN 2468), open her existing pass (a replacement was already issued during testing) and tap **Add to Apple Wallet**. Do not reset the demo or create a new pass. A Wallet card would show a new balance on its next sync, not instantly. Tonight's demo uses the web pass with the same QR, which updated within about 3 seconds on the hosted demo.
+To try it: on a computer, sign in to Pass as Priya T. (demo PIN 2468), open her existing pass (a replacement was already issued during testing) and select **Add to Apple Wallet**. Scan the one-phone installation QR with the iPhone Camera within three minutes, tap the link, then tap **Add**; the phone does not sign in or enter the PIN. On an iPhone in Safari, the same badge downloads the pass directly. Do not reset the demo or create a new pass. A Wallet card would show a new balance on its next sync, not instantly. Tonight's demo uses the web pass with the same QR, which updated within about 3 seconds on the hosted demo.
 
 **26. How does this get to real use?**
 1. A program owner (Province or partner) decides funding, eligibility and categories.

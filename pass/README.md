@@ -98,9 +98,16 @@ Security trade-off: anyone who scans the holder's screen first, within three min
 | `GET /api/wallet/install-transfers/:handle` | Same owner; `{status: waiting \| opened \| downloaded \| expired \| replaced \| cancelled, expires_at}` |
 | `POST /api/wallet/install-transfers/:handle/cancel` | Same owner; ends an unclaimed code. A phone that already claimed it keeps its window; close the pass to stop it |
 | `POST /api/wallet/install/exchange {token}` | First phone claims; another phone gets 410 `{status:"used"}`; omitting token retries this phone's claim |
-| `GET /api/wallet/install/apple.pkpass` | This phone's claim cookie; uses the existing real signed renderer and live ledger |
+| `GET /api/wallet/install/apple.pkpass` | This phone's claim cookie for an Apple code; uses the existing real signed renderer and live ledger |
+| `GET /api/wallet/install/google` | This phone's claim cookie for a Google code; 302 to Google's save page with the existing signed save link |
 
-The badges in `src/web/wallet-badges/` are Apple's official artwork, used unmodified under Apple's Wallet marketing licence; see `NOTICE.md` there. Pages carry the trademark credit line.
+### Google Wallet
+
+When the wallet router reports Google as available, the official **Add to Google Wallet** badge sits next to Apple's at the same height. On Android it opens the existing signed save link directly (`/api/wallet/google/:household?redirect=1`). On a computer it opens the same one-phone dialog for an Android phone: the mint body adds `platform: "google"` and the QR is `/wallet/install?wallet=google#<token>`. The phone claims the code exactly as above and is redirected to Google's save page. The same code rules apply: three minutes, one phone, live status, new code ends older codes of either Wallet. An Apple code opens only the Apple download, and a Google code opens only the Google save link. The token never reaches Google. iPhones see only the Apple badge; Android phones see only the Google badge. With Google off, no Google badge or code is shown (only the footer's trademark credit) and the Apple flow is unchanged.
+
+Google Wallet needs `WALLET_GOOGLE_ENABLED=true`, a numeric `WALLET_GOOGLE_ISSUER_ID`, `WALLET_GOOGLE_SERVICE_ACCOUNT` (JSON or base64 JSON, stored as a secret) and an HTTPS `PASS_URL`. Until the issuer is approved for publishing, Google lets only the issuer's users and test accounts save the pass, and labels it as a test. Saving is not proof of installation: only the holder can confirm the pass is on their phone.
+
+The badges in `src/web/wallet-badges/` are Apple's and Google's official artwork, used unmodified under their brand guidelines; see `NOTICE.md` there. Pages carry the trademark credit lines.
 
 Deployments for this flow must preserve the existing Pass state file and Wallet registration file losslessly. Do not reconstruct households, reset/reissue passes, or replay Pay transactions as a migration. Browser sessions may require sign-in again; the existing checkout QR, PIN, claims and balances must remain unchanged.
 

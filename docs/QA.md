@@ -61,6 +61,13 @@
 - **Public check:** `/healthz` returned ok and Wallet availability reported `apple:true`. From `/signin`, selecting fictional Priya T. opened the preserved household's pass (still headed "Your pass, Marguerite"). Its Apple Wallet badge opened the desktop-to-iPhone dialog with a visible 260-by-260 installation QR. The temporary handoff was closed without scanning or downloading; the browser was left signed in. No pass code, PIN, QR payload or cookie was captured.
 - **Remaining limitation:** state is still container-local. Disarming prevents a newly started replica from silently restoring this point-in-time snapshot; it does not add durable storage. Do not restart or redeploy without a fresh preservation procedure.
 
+### Google Wallet code deployed with Google disabled (Dec 1 UTC)
+
+- **Release:** `b4a465c`, a descendant of the Apple handoff release, was promoted at 03:37:35Z (21:37 Nov 30 Central) as `lantern-pass--cb4a465c-0fb0cc683d`. The incumbent template is unchanged except for image and revision suffix. There are no `WALLET_GOOGLE_*` settings, and `google-wallet-sa` remains unreferenced.
+- **Preservation:** a fresh private snapshot matched both revisions immediately before cutover and after the 45-second drain. No drift, overwrite or Pay mutation occurred. Old revisions were retired and restore secrets disarmed.
+- **Build correction:** an initial 0%-traffic image could not start because the operator's `umask 077` made archived source files unreadable to the non-root runtime. Rebuilding the same commit with `umask 022` fixed it; the failed candidate never received traffic and was retired.
+- **Checks:** public health returned 200, availability remained `apple:true, google:false`, and the candidate revision address rejected pages and writes with 421. The live browser showed the Google trademark footer but no Google Wallet badge. The Apple badge still opened its visible 260-by-260 installation QR; the temporary handoff was closed without scanning or downloading. The simulated session was left signed in.
+
 ## Run the checks
 
 From `e2e/`: `npm ci && npx playwright install chromium && npm run smoke`. Uses the three deployed URLs by default. Override `APP_URL`, `PASS_URL`, `PAY_URL` for an isolated local stack. The read-only smoke tests check actual service health, visible disclaimer, heading, language, phone overflow, JavaScript errors, axe results and ordinary error responses. Browser traces, screenshots and video are off so test artifacts do not record pass codes, PINs or cookies.

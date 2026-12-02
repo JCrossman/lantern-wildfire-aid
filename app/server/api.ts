@@ -105,7 +105,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     const ui = uiLang(input.lang);
     const result = await store.receive(input, { takeCall: takeAiCall, gate: true, replyLang: ui });
     // Outside Lantern's job: answer kindly, keep nothing and put nothing on the board.
-    if (result.off_topic) { res.json(redirectReply(result.off_topic, detectLanguage(redact(input.text).text), ui)); return; }
+    if (result.off_topic) { res.json(redirectReply(result.off_topic, detectLanguage(redact(input.text).text), input.lang ?? ui)); return; }
     const record = result.record!;
     // Another intake finishing at the record limit, or a reset, may have dropped this draft already.
     if (!store.records.includes(record)) { res.status(503).json({ error: "The demo is very busy and your message was not saved. Please send it again." }); return; }
@@ -140,7 +140,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     const ui = uiLang(input.lang);
     // An unrelated reply mid-conversation changes nothing; the earlier details stay as they were.
     const offTopic = offTopicReply(redact(input.latest ?? input.text).text);
-    if (offTopic) { res.json(redirectReply(offTopic, detectLanguage(redact(input.latest ?? input.text).text), ui)); return; }
+    if (offTopic) { res.json(redirectReply(offTopic, detectLanguage(redact(input.latest ?? input.text).text), input.lang ?? ui)); return; }
     const owning = store;
     const release = owning.hold(record.id);
     const previousFlag = record.safety_flag;

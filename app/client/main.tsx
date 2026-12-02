@@ -297,7 +297,8 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
     ? offer ? fr ? "Merci. Votre offre est dans la liste du coordonnateur. Aucune réservation n'a été faite. Voici la suite." : "Thank you. Your offer is on the coordinator's list. No booking has been made. Here's what happens next."
       : fr ? "Merci. Votre demande est dans la liste du coordonnateur. Aucune réservation n'a été faite. Voici la suite." : "Thank you. Your request is on the coordinator's list. No booking has been made. Here's what happens next."
     : message.text;
-  const replies = record && nextField && !editing ? followUp(record, nextField, lang).replies : [];
+  const redirected = messages.at(-1)?.kind === "redirect";
+  const replies = record && nextField && !editing && !redirected ? followUp(record, nextField, lang).replies : [];
   return <main id="main" className="public-main conversation-main">
     <h1>{fr ? "Parlons de ce qu'il vous faut." : "Let's find your next step."}</h1>
     <p className="conversation-intro">{fr ? "Un message à la fois. Réponses automatisées, pas une personne." : "One message at a time. Automated replies, not a person."}</p>
@@ -311,7 +312,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
       </div>)}
       {busy && <p className="reply-status"><span className="typing" aria-hidden="true"><i /><i /><i /></span>{fr ? "Lantern lit votre message…" : "Lantern is reading your message…"}</p>}
     </div>
-    {record && !nextField && !editing && !confirmed && <section className="chat-confirmation" aria-labelledby="confirmation-title">
+    {record && !nextField && !editing && !confirmed && !redirected && <section className="chat-confirmation" aria-labelledby="confirmation-title">
       <h2 id="confirmation-title">{fr ? "Est-ce exact ?" : "Does this look right?"}</h2>
       <p className="confirmation-service"><strong>{offer ? fr ? "Vous offrez : " : "You can offer: " : ""}{record.aid_types.map(a => aidName(a, lang)).join(" · ")}</strong><br />{region(record.region_to ?? record.region_from, lang)} · {record.quantity.people} {fr ? "personne(s)" : record.quantity.people === 1 ? "person" : "people"} · {record.quantity.pets} {fr ? "animal/animaux" : record.quantity.pets === 1 ? "pet" : "pets"}</p>
       <p className="confirmation-access">{record.accessibility.length ? record.accessibility.map(a => ({ ground_floor: fr ? "Sans escalier" : "Step-free access", walker: fr ? "Déambulateur" : "Walker", ramp: fr ? "Rampe" : "Ramp", wheelchair: fr ? "Fauteuil roulant" : "Wheelchair" }[a] ?? a)).join(" · ") : fr ? "Aucun besoin d'accès indiqué" : "No access needs stated"}{record.time_window ? ` · ${record.time_window}` : ""}</p>
@@ -326,8 +327,8 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
         <button className="example-chip" disabled={busy} onClick={() => { setText(example[lang]); composer.current?.focus(); }}>{fr ? "Essayer un exemple fictif" : "Try a fictional example"}</button>
       </div>}
       {replies.length > 0 && <div className="quick-replies" aria-label={fr ? "Réponses rapides" : "Quick replies"}>{replies.map(reply => <button key={reply} disabled={busy} onClick={() => send(reply)}>{reply}</button>)}<button disabled={busy} onClick={edit}>{fr ? "Corriger les détails" : "Correct earlier details"}</button></div>}
-      {(nextField || !record || editing) && <p className="privacy-note">{fr ? "Détails fictifs seulement. Évitez les noms complets, téléphones et adresses." : "Fictional details only. Leave out full names, phone numbers and addresses."}</p>}
-      {(nextField || !record || editing) && <form className={`message-composer${messages.length ? "" : " at-start"}`} onSubmit={event => { event.preventDefault(); void send(); }}>
+      {(nextField || !record || editing || redirected) && <p className="privacy-note">{fr ? "Détails fictifs seulement. Évitez les noms complets, téléphones et adresses." : "Fictional details only. Leave out full names, phone numbers and addresses."}</p>}
+      {(nextField || !record || editing || redirected) && <form className={`message-composer${messages.length ? "" : " at-start"}`} onSubmit={event => { event.preventDefault(); void send(); }}>
         <label htmlFor="message-input">{editing ? fr ? "Corrigez les détails, puis envoyez" : "Correct the details, then send" : fr ? "Votre message" : "Your message"}</label>
         <div className="composer-input-row"><textarea id="message-input" ref={composer} value={text} rows={editing ? 5 : 2} maxLength={6000} placeholder={fr ? "Écrivez votre message…" : "Type your message…"} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} /><button className="send-message" type="submit" disabled={busy || text.trim().length < 1}>{busy ? fr ? "Envoi…" : "Sending…" : fr ? "Envoyer" : "Send"}</button></div>
         <div className="composer-options"><span>{fr ? "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne" : "Enter to send · Shift+Enter for a new line"}</span><button type="button" className="text-button" onClick={voice} disabled={busy}>{listening ? w.listening : fr ? "Dicter" : "Use voice"}</button></div>

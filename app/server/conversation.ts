@@ -121,7 +121,7 @@ const redirects: Record<Language, Record<OffTopicKind, string>> = {
   ar: { off_topic: "يمكنني المساعدة فقط في الاحتياجات أو عروض المساعدة المتعلقة بالإخلاء بسبب حرائق الغابات. ما الذي تحتاجه الآن، أو ما الذي يمكنك تقديمه؟", greeting: "مرحبًا. أنا المساعد الآلي من Lantern للمساعدة أثناء الإخلاء بسبب حرائق الغابات. ما الذي تحتاجه الآن، أو ما الذي يمكنك تقديمه؟" },
 };
 /** Replies in the language the person wrote in when it is recognisably not English; otherwise in the page language. */
-export function redirectReply(kind: OffTopicKind, detected: Language, ui: UiLang) {
+export function redirectReply(kind: OffTopicKind, detected: Language, ui: Language) {
   const lang = detected !== "en" ? detected : ui;
   return { off_topic: true as const, kind, lang, reply: redirects[lang][kind] };
 }

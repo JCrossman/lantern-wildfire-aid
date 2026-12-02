@@ -44,7 +44,7 @@ export function detectLanguage(text: string): Language {
   const word = (words: string) => new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])`, "iu");
   if (word("besoin|chambre|bonjour|nous|chien|deux|évacu\\p{L}*|héberg\\p{L}*|ordonnance|écri[st]|j'ai|moi|famille|aidez").test(text)) return "fr";
   if (word("necesito|necesitamos|alojamiento|personas|perro|comida|hola|escr[ií]beme").test(text)) return "es";
-  if (word("kailangan|kami|po|pagkain|matutuluyan|pamilya").test(text)) return "tl";
+  if (word("kailangan|kami|po|pagkain|matutuluyan|pamilya|sumulat|tula|biro|kumusta").test(text)) return "tl";
   return "en";
 }
 

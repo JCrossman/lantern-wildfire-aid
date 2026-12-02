@@ -20,6 +20,8 @@ Open `http://localhost:4001/` for the English/French conversational intake and `
 
 Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `SERVICE_SECRET`, `SEED_DIR`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_CLIENT_ID`, optional `AZURE_OPENAI_API_KEY`, `COORDINATOR_PASSCODE` (required in production, at least 12 characters), `INTAKE_LIMIT_PER_ADDRESS` (30 per 10 minutes), `AI_CALLS_PER_HOUR` (300; beyond it intake uses local rules). At 2,000 records the oldest unconfirmed draft is dropped to make room.
 
+For the hosted fictional demo, the user-approved coordinator code is intentionally public: `lantern-demo`. It is displayed on `/board` and in the paths directory; configure the same value through the App's Container Apps secret, not a server-side default. It provides no confidentiality or real staff identity verification. Pass and Pay keep their own unchanged sign-in flows.
+
 Azure uses `DefaultAzureCredential` with the user-assigned managed identity selected by `AZURE_CLIENT_ID`, including the Container Apps identity endpoint. API-key authentication is also supported for compatible development resources. Structured output is validated at runtime. Missing credentials, malformed output or a failed AI request switches to explicit local-rule mode. Seed loading always uses rules for a repeatable demonstration.
 
 Deploy from the repository root with `AZURE_SUBSCRIPTION_ID` set to the authorized subscription:

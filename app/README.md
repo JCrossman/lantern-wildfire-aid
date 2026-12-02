@@ -45,7 +45,7 @@ The script assembles a service-directory container context with `story/data` and
 - One need may request multiple services. Offers reserve capacity per service; suggestions never exceed that service's people or pet capacity. Accepted reservations survive later urgent arrivals. Declining releases capacity.
 - Both household and host consent must be recorded by the demo coordinator before a match is confirmed. An assisted-handoff override does **not** bypass consent or access constraints. No phone/address is stored, so the demo never reveals actual contact information.
 - Exact normalized reposts and high-similarity text with equal structured constraints collapse across channels. Known distinct households/first names stay separate. Counters are measured, not hardcoded to the narrative target; suggestions and confirmed matches are separate.
-- State is in-memory, single-replica and deliberately disposable on restart/reset. No production persistence or real identity authentication. Refreshing the intake page loses its in-memory holder token.
+- Server state is in-memory, single-replica and deliberately disposable on restart/reset. No production persistence or real identity authentication. The browser uses per-tab sessionStorage for the redacted conversation and holder token, so page reloads retain them when storage is available. Starting a new conversation clears that state; server restarts still discard its record.
 
 ## Scenario evaluation
 

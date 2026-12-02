@@ -1,6 +1,8 @@
 # Lantern acceptance checks
 
-**Status, 13:44 Central, 28 November:** all three services run their real revisions. The resident-to-cashier-to-officer journey was demonstrated once on the hosted services (single coordinated write by the Pass owner) and repeatedly on an isolated local stack. Open items: Pay's hosted revision still has the accessibility findings fixed on `main` (see 13:42), Apple Wallet installation on a physical iPhone is unconfirmed, and final scans run at feature freeze. The 12:49 checkpoint below is kept as history.
+**Latest App update, 2 December UTC:** guided chat and multilingual off-topic handling are live. Coordinator sign-in now uses the intentionally public demo code shown on `/board`, not one-click access. App minimum/maximum replicas remain 1/1; Pass and Pay were untouched. See the December release entry below. Earlier entries describe their historical revisions.
+
+**Historical status, 13:44 Central, 28 November:** all three services run their real revisions. The resident-to-cashier-to-officer journey was demonstrated once on the hosted services (single coordinated write by the Pass owner) and repeatedly on an isolated local stack. Open items: Pay's hosted revision still has the accessibility findings fixed on `main` (see 13:42), Apple Wallet installation on a physical iPhone is unconfirmed, and final scans run at feature freeze. The 12:49 checkpoint below is kept as history.
 
 | Scope | Evidence |
 |---|---|
@@ -67,6 +69,17 @@
 - **Preservation:** a fresh private snapshot matched both revisions immediately before cutover and after the 45-second drain. No drift, overwrite or Pay mutation occurred. Old revisions were retired and restore secrets disarmed.
 - **Build correction:** an initial 0%-traffic image could not start because the operator's `umask 077` made archived source files unreadable to the non-root runtime. Rebuilding the same commit with `umask 022` fixed it; the failed candidate never received traffic and was retired.
 - **Checks:** public health returned 200, availability remained `apple:true, google:false`, and the candidate revision address rejected pages and writes with 421. The live browser showed the Google trademark footer but no Google Wallet badge. The Apple badge still opened its visible 260-by-260 installation QR; the temporary handoff was closed without scanning or downloading. The simulated session was left signed in.
+
+### Guided chat and public coordinator demo access (Dec 2 UTC)
+
+- **App release:** `a223dbdb89bc4a614ad7629d42000f9fca6662fe`, image `lantern/app:a223dbdb89bc-9fb843`, serving revision `lantern-app--ra223dbdb89bc-9fb843`. `/healthz` returned 200; latest and ready revisions agree. Minimum and maximum replicas remain 1. App's in-memory state reseeded on rollout.
+- **Off-topic handling:** the live Python-script prompt shows a plain wildfire-help redirect, no town buttons and no confirmation. English, French, Spanish, Tagalog, Punjabi and Arabic redirects returned no record identifier or holder token; authenticated board records, matches and counters were identical before and after the six requests. Local tests also exercise AI-returned off-topic results and Azure-failure fallback.
+- **Real needs and recovery:** `need a room in Edmonton tonight for 2 and a dog` used Azure, retained Edmonton, two people and one pet, and asked only about access needs. `help`, `I'm scared` and `we had to leave` remained in scope. In the same browser conversation, the Python redirect could be followed by the real request and a correct editable confirmation.
+- **Chat journey:** both hosted conversation tests passed, including retention of the walker, focus on Edit details, and the opt-in synthetic confirmation. The Hinton-to-Edmonton journey reached confirmation, next steps and `/your-pass`. That pass is explicitly a simulated preview; no Pass account, booking, payment or contact exchange was created. Confirmed synthetic requests remain on the App board.
+- **Coordinator and accessibility:** `/board` displays `Demo passcode: lantern-demo`, and that approved public demo code signs in successfully. It is not private staff authentication. The phone check found an unfocusable horizontal records table; the final release adds a labelled keyboard-focusable region and focus outline. Actual ArrowRight scrolling and axe now pass. No WCAG A/AA axe violations were detected in the tested phone chat, review, edit, outcome, pass-preview or signed-in board states; this is not full accessibility certification.
+- **Directory:** the portal owner published `f89bc00049f08dfc16ad6dac034d536db25a8959` as `lantern-paths--0000004` and verified its English/French wording and six destination links. It points to the coordinator sign-in instructions rather than printing the code or describing coordinator access as one-click. Only the stateless directory was redeployed.
+- **Isolation:** read-only before/after comparison found identical Pass and Pay images, latest/ready revisions, scaling and traffic. Neither service was redeployed, restarted or reset by this release.
+- **Local evidence:** 61 tests and the production type-check/build pass. Scenario evaluation remains 41 posts into 24 records (23 labelled); after manual checks, 16 suggestions cover all 14 distinct labelled pairs, with two repeat suggestions and no unexpected or forbidden pairs. The translated cross-author repost remains the known missed merge.
 
 ## Run the checks
 

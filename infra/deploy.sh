@@ -36,14 +36,22 @@ fi
 if [[ "$build_only" != 1 ]]; then lantern_ensure_passcodes "$service" "$group" "$app" check; fi
 
 # Assemble an allowlisted build context; never upload the worktree or local signing material.
-stage=$(mktemp -d "${TMPDIR:-/tmp}/lantern-build.XXXXXXXX")
-trap 'find "$stage" -depth -delete' EXIT
-git archive "$ref:$service" | tar -xf - -C "$stage"
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/lantern-build.XXXXXXXX")
+trap 'find "$build_dir" -depth -delete' EXIT
+stage="$build_dir/context"
+archive="$build_dir/source.tar"
+mkdir "$stage"
+# BSD tar can close a pipe before Git finishes writing padding, causing exit 141 under pipefail.
+git archive --format=tar --output="$archive" "$ref:$service"
+tar -xf "$archive" -C "$stage"
 mkdir -p "$stage/story/data" "$stage/ui-kit"
-git archive "$ref" ui-kit | tar -xf - -C "$stage"
+git archive --format=tar --output="$archive" "$ref" ui-kit
+tar -xf "$archive" -C "$stage"
 if git cat-file -e "$ref:story/data" 2>/dev/null; then
-  git archive "$ref" story/data | tar -xf - -C "$stage"
+  git archive --format=tar --output="$archive" "$ref" story/data
+  tar -xf "$archive" -C "$stage"
 fi
+rm -f "$archive"
 tag="$(git rev-parse --short=12 "$ref")-$(openssl rand -hex 3)"
 image="$login_server/lantern/$service:$tag"
 azl acr build -r "$registry" -t "lantern/$service:$tag" --platform linux/amd64 "$stage"

@@ -81,9 +81,17 @@
 - **Isolation:** read-only before/after comparison found identical Pass and Pay images, latest/ready revisions, scaling and traffic. Neither service was redeployed, restarted or reset by this release.
 - **Local evidence:** 61 tests and the production type-check/build pass. Scenario evaluation remains 41 posts into 24 records (23 labelled); after manual checks, 16 suggestions cover all 14 distinct labelled pairs, with two repeat suggestions and no unexpected or forbidden pairs. The translated cross-author repost remains the known missed merge.
 
+### Phone coordinator smoke regression (Dec 2 UTC)
+
+- **Coverage:** `/board` now runs at both desktop and 390-by-844 phone sizes, including sign-in and the authenticated workspace's axe checks. The phone case also checks that the labelled All records region is in the Tab/Shift+Tab order and that ArrowRight actually moves its scroll position.
+- **Before/after:** the pre-fix App source `f89bc00` failed the phone check with serious `scrollable-region-focusable` on `.table-scroll`. With the App owner's `a223dbd` fix, both desktop and phone cases passed locally and against hosted revision `ra223dbdb89bc-9fb843`.
+- **Scope:** checks only signed in, read the board and scrolled. No confirmation, scenario reload or funding action was taken; no Pass or Pay checks or mutations were run. Local helper servers were stopped afterwards.
+
 ## Run the checks
 
 From `e2e/`: `npm ci && npx playwright install chromium && npm run smoke`. Uses the three deployed URLs by default. Override `APP_URL`, `PASS_URL`, `PAY_URL` for an isolated local stack. The read-only smoke tests check actual service health, visible disclaimer, heading, language, phone overflow, JavaScript errors, axe results and ordinary error responses. Browser traces, screenshots and video are off so test artifacts do not record pass codes, PINs or cookies.
+
+For just the desktop and phone coordinator checks, set `APP_URL` and export the target stack's `COORDINATOR_PASSCODE`, then run `npm run smoke -- --grep 'app /board' --workers=1` from `e2e/`.
 
 `npm run journey` (from `e2e/`) runs the write journey and is refused unless `LANTERN_QA_MUTATE=1` and all three URLs are `localhost`. Start an isolated stack from the repository root with fresh data, for example `APP_PORT=4101 PASS_PORT=4102 PAY_PORT=4103 DATA_FILE=/tmp/lantern-qa.json PASS_MOCK=off scripts/run-all-local.sh` (first export `COORDINATOR_PASSCODE`, `DESK_PASSCODE`, `MERCHANT_PASSCODE` and `GOV_PASSCODE` in both that shell and the test shell), and use a new `DATA_FILE` for each rerun. This is also the backup demo: it never touches hosted balances. `npx playwright test conversation.spec.mjs` checks intake retention and accessibility on the hosted App without confirming. Add `LANTERN_QA_MUTATE=1` only when a synthetic request on the coordinator board is acceptable.
 

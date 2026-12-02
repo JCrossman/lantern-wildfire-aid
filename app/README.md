@@ -12,7 +12,7 @@ npm run build --prefix app
 npm start --prefix app
 ```
 
-Open `http://localhost:4001/` for the English/French conversational intake and `/board` for the simulated coordinator workspace. Resident intake is a message transcript with clearly labelled automated replies, a composer, relevant missing-fact questions, quick replies and an editable confirmation. It is not a general chatbot. Enter sends; Shift+Enter adds a line; errors preserve the draft. The coordinator workspace needs the shared `COORDINATOR_PASSCODE` (printed at start-up for local runs); it is not production identity verification. Only fictional data belongs here. The same Express server serves the UI and API.
+Open `http://localhost:4001/` for the English/French conversational intake and `/board` for the simulated coordinator workspace. Resident intake is a message transcript with clearly labelled automated replies, starter options, a composer, relevant missing-fact questions, contextual quick replies and an editable confirmation. With Azure OpenAI on, the first line of each reply is a short warm acknowledgement written by the model from the redacted, extracted record; the questions, chips and every decision stay deterministic. Messages unrelated to wildfire help (coding, poems, trivia) get a kind redirect in the writer's language and create no record; vague distress ("help, we had to leave") is always in scope and gets a "what kind of help" question. After confirmation the page shows what happens next, who would contact the person, and a simulated "Your pass" preview (also at `/your-pass`) built from this tab's conversation. It does not create a Pass account or touch Pass/Pay state. It is not a general chatbot. Enter sends; Shift+Enter adds a line; errors preserve the draft. The coordinator workspace needs the shared `COORDINATOR_PASSCODE` (printed at start-up for local runs); it is not production identity verification. Only fictional data belongs here. The same Express server serves the UI and API.
 
 `npm test --prefix app` runs the privacy, parser, dedupe, matching, auth and consent tests. `npm run dev:ui --prefix app` starts Vite with an API proxy to port 4001; run `npm run dev --prefix app` alongside it.
 
@@ -64,7 +64,8 @@ The shared endpoints are implemented as documented in `docs/contract.md`. The UI
 
 - `GET /api/config`
 - `POST /api/coordinator/login {passcode}` (30 wrong passcodes per address per 15 minutes)
-- `POST /api/intake/:id/confirm` and `/correct` with `x-lantern-intake-token`
+- `POST /api/intake/:id/confirm` and `/correct` with `x-lantern-intake-token`; confirm also returns `outcome` (simulated pass services and their status; see `docs/contract.md`)
+- `GET /api/intake/:id/outcome` with `x-lantern-intake-token`; 404 until confirmed
 - `POST /api/records/:id/review {note}` (coordinator); notes are validated then discarded to avoid storing new personal data
 - `POST /api/matches/:id/decline` and `/override {reason}` (coordinator)
 

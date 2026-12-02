@@ -19,6 +19,8 @@ export function redact(text: string): { text: string; changed: boolean } {
       return `__PLACE${places.length - 1}__`;
     });
   }
+  // "I'm sorry you…" or "I'm scared we…" describe feelings, not a first name and surname.
+  const notFirstName = /^(?:sorry|glad|scared|afraid|worried|terrified|so|not|really|very|still|just|also|here|there|now|currently|going|trying|sure|ok|okay|fine|safe|alone|stuck|out|on|at|in|with|a|an|the|staying|hoping|waiting|tired|exhausted|desperate|pregnant|sick|new|happy|able|unable|home|back|done|ready|calling|writing|texting|asking)$/i;
   // Conservative local masking: uncertain title-cased pairs lose their second token,
   // except a leading preposition followed only by known towns ("In Edmonton", "From Jasper").
   safe = safe.replace(/\b(?!I'm\b|I've\b|I'll\b)([\p{Lu}][\p{L}'-]{1,})((?:\s+[\p{Lu}][\p{L}'-]{1,})+)\b/gu, (match, first: string, rest: string) =>
@@ -26,7 +28,7 @@ export function redact(text: string): { text: string; changed: boolean } {
       ? match : `${first} [surname removed]`);
   safe = safe.replace(/((?:my name is|i am|i'm|je m'appelle|me llamo|ako si)\s+)([\p{L}'-]+)\s+([\p{L}'-]+)/giu,
     (match, prefix: string, first: string, last: string) =>
-      /^(?:and|from|in|need|have|avec|et|de|y|at|en|am|is|looking|offering|leaving)$/i.test(last) ? match : `${prefix}${first} [surname removed]`);
+      notFirstName.test(first) || /^(?:and|from|in|need|have|avec|et|de|y|at|en|am|is|looking|offering|leaving|you|we|they|he|she|it|i|that|this|to|for|about|so|not|but|or|if|because|when|with|the|a|an|my|our|your|of|on|too|now|here|right)$/i.test(last) ? match : `${prefix}${first} [surname removed]`);
   safe = safe.replace(/__PLACE(\d+)__/g, (_, i: string) => places[Number(i)]);
   return { text: safe.trim(), changed: safe !== text };
 }

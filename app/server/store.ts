@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import { z } from "zod";
 import { isDuplicate } from "./dedupe.js";
 import { held, matchRecords } from "./matcher.js";
-import { languages, type AidRecord, type HouseholdSummary, type Match, type SeedPost } from "./model.js";
-import { parseIntake, type AIConfig } from "./parser.js";
+import { languages, type AidRecord, type AidType, type Parsed, type HouseholdSummary, type Match, type SeedPost } from "./model.js";
+import { parseIntake, type AIConfig, type IntakeOptions } from "./parser.js";
 import { redact } from "./privacy.js";
 
 export const seedSchema = z.array(z.object({
@@ -15,6 +15,22 @@ export const seedSchema = z.array(z.object({
   created_at: z.string().datetime().optional(),
 }));
 export const RECORD_LIMIT = 2000;
+export type PassService = "lodging" | "transport" | "food" | "pharmacy" | "pets" | "info" | "support";
+const serviceOf: Partial<Record<AidType, PassService>> = {
+  accommodation: "lodging", transportation: "transport", accessible_transport: "transport", food_water: "food",
+  chronic_care_medication: "pharmacy", medical_health: "pharmacy", animal_care: "pets",
+  information_navigation: "info", emotional_social_support: "info",
+};
+export interface OutcomeService {
+  service: PassService; aid_type: AidType;
+  status: "human_check" | "requested" | "suggested" | "awaiting_consent" | "confirmed" | "ready";
+  /** The other side of a suggested match; a first name only once both sides have agreed. */
+  match?: { region: string | null; people: number; pets: number; step_free: boolean; first_name?: string };
+}
+export interface Outcome {
+  record_id: string; direction: AidRecord["direction"]; confirmed: boolean; human_check: boolean; held: boolean;
+  services: OutcomeService[]; simulated: true;
+}
 export class RecordLimitError extends Error {
   constructor() { super("Demo record limit reached. Ask a coordinator to reset the scenario."); }
 }
@@ -30,9 +46,18 @@ export class Store {
   constructor(public ai: AIConfig = {}) {}
 
   async intake(post: SeedPost, confirmed = false, rulesOnly = false, takeCall?: () => boolean) {
+    return (await this.receive(post, { confirmed, rulesOnly, takeCall })).record!;
+  }
+  /** Reads one message. A message outside Lantern's job (gate) creates no record and is not counted. */
+  async receive(post: SeedPost, options: IntakeOptions & { confirmed?: boolean; rulesOnly?: boolean; takeCall?: () => boolean } = {}) {
+    const { confirmed = false, rulesOnly = false, takeCall, ...intakeOptions } = options;
     // Refuse before any AI call when nothing could be dropped to make room.
     if (this.records.length >= this.recordLimit && this.oldestDraft() < 0) throw new RecordLimitError();
-    const { parsed, redacted, mode } = await parseIntake(post.text, post.lang, rulesOnly ? {} : this.ai, takeCall);
+    const { parsed, redacted, mode, off_topic, reply_ack } = await parseIntake(post.text, post.lang, rulesOnly ? {} : this.ai, takeCall, intakeOptions);
+    if (off_topic) return { off_topic, mode };
+    return { record: this.add(post, parsed, redacted, mode, confirmed), reply_ack, mode };
+  }
+  private add(post: SeedPost, parsed: Parsed, redacted: { text: string; changed: boolean }, mode: AidRecord["parser_mode"], confirmed: boolean) {
     const id = randomUUID();
     const record: AidRecord = {
       ...parsed, id, household_id: post.household_id, first_name: post.first_name ? redact(post.first_name).text.split(/\s/)[0] : undefined,
@@ -116,6 +141,27 @@ export class Store {
       seed_source: this.seedSource,
       simulated: true,
     };
+  }
+  /** What a person sees after confirming: each service, where it stands, and only what is safe to share before both sides agree. */
+  outcome(record: AidRecord): Outcome {
+    const human_check = held(record) || (record.needs_human_review && !record.human_reviewed);
+    const services: OutcomeService[] = [];
+    for (const aid of record.aid_types) {
+      const service = serviceOf[aid] ?? "support";
+      if (services.some(s => s.service === service)) continue;
+      const match = this.matches.find(m => m.status !== "declined" && m.aid_type === aid && (m.need_id === record.id || m.offer_id === record.id));
+      const other = match && this.records.find(r => r.id === (match.need_id === record.id ? match.offer_id : match.need_id));
+      services.push({
+        service, aid_type: aid,
+        status: human_check ? "human_check" : match ? match.status as OutcomeService["status"] : service === "info" ? "ready" : "requested",
+        ...(other && !human_check ? { match: {
+          region: other.region_to ?? other.region_from, people: other.quantity.people, pets: other.quantity.pets,
+          step_free: other.accessibility.some(a => a === "ground_floor" || a === "ramp"),
+          ...(match!.status === "confirmed" && other.first_name ? { first_name: other.first_name } : {}),
+        } } : {}),
+      });
+    }
+    return { record_id: record.id, direction: record.direction, confirmed: record.confirmed, human_check, held: held(record), services, simulated: true };
   }
   summary(id: string): HouseholdSummary | undefined {
     const need = this.records.find(r => r.household_id === id && r.direction === "need" && r.confirmed);

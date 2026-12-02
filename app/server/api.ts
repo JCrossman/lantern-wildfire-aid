@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { languages } from "./model.js";
 import { held } from "./matcher.js";
-import { parseIntake, type AIConfig } from "./parser.js";
+import { composeReply, redirectReply, type UiLang } from "./conversation.js";
+import { detectLanguage, offTopicReply, parseIntake, type AIConfig } from "./parser.js";
+import { redact } from "./privacy.js";
 import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { loadSeed, RecordLimitError, Store } from "./store.js";
 
@@ -20,7 +22,13 @@ interface Config {
   /** AI parsing calls allowed per hour across all clients; beyond it intake uses the local rules. */
   aiCallsPerHour?: number;
 }
-const intakeSchema = z.object({ text: z.string().trim().min(3).max(6000), lang: z.enum(languages).optional(), channel: z.enum(["web", "sms", "email", "voice", "social", "facebook", "reddit", "whatsapp"]).default("web") });
+const intakeSchema = z.object({
+  text: z.string().trim().min(3).max(6000), lang: z.enum(languages).optional(), channel: z.enum(["web", "sms", "email", "voice", "social", "facebook", "reddit", "whatsapp"]).default("web"),
+  /** The newest chat reply when text is the whole conversation so far; absent when the person rewrote the details. */
+  latest: z.string().trim().min(1).max(600).optional(),
+});
+const uiLang = (lang?: string): UiLang => lang === "fr" ? "fr" : "en";
+const understood = (lang: string, summary: string) => ({ title: lang === "fr" ? "Voici ce que nous avons compris. Est-ce exact ?" : "Here is what we understood. Is this right?", summary, confirm_required: true });
 const validSecret = (value: string | undefined, secret: string | undefined) =>
   !!secret && !!value && Buffer.byteLength(value) === Buffer.byteLength(secret) && timingSafeEqual(Buffer.from(value), Buffer.from(secret));
 
@@ -94,14 +102,18 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   });
   app.post("/api/intake", intakeLimit, async (req, res) => {
     const input = intakeSchema.parse(req.body);
-    const record = await store.intake(input, false, false, takeAiCall);
+    const ui = uiLang(input.lang);
+    const result = await store.receive(input, { takeCall: takeAiCall, gate: true, replyLang: ui });
+    // Outside Lantern's job: answer kindly, keep nothing and put nothing on the board.
+    if (result.off_topic) { res.json(redirectReply(result.off_topic, detectLanguage(redact(input.text).text), ui)); return; }
+    const record = result.record!;
     // Another intake finishing at the record limit, or a reset, may have dropped this draft already.
     if (!store.records.includes(record)) { res.status(503).json({ error: "The demo is very busy and your message was not saved. Please send it again." }); return; }
     const token = randomBytes(24).toString("hex");
     store.access.set(record.id, token);
     res.status(201).json({
-      ...record, intake_token: token,
-      understood_card: { title: record.lang === "fr" ? "Voici ce que nous avons compris. Est-ce exact ?" : "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true },
+      ...record, intake_token: token, understood_card: understood(ui, record.summary_plain),
+      reply: composeReply(record, { ack: result.reply_ack, stage: "first", lang: ui }),
     });
   });
   app.post("/api/intake/:id/confirm", owner, (req, res) => {
@@ -111,7 +123,12 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     record.household_id ??= randomBytes(16).toString("hex");
     store.refresh();
     store.log("Intake confirmed by its holder", record.id);
-    res.json({ record, matches: store.matches.filter(m => m.need_id === record.id || m.offer_id === record.id) });
+    res.json({ record, matches: store.matches.filter(m => m.need_id === record.id || m.offer_id === record.id), outcome: store.outcome(record) });
+  });
+  app.get("/api/intake/:id/outcome", owner, (req, res) => {
+    const record = store.records.find(r => r.id === req.params.id && r.confirmed);
+    if (!record) { res.status(404).json({ error: "This request was not found." }); return; }
+    res.json(store.outcome(record));
   });
   app.post("/api/intake/:id/correct", owner, intakeLimit, async (req, res) => {
     const record = store.records.find(r => r.id === req.params.id);
@@ -120,16 +137,24 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
       res.status(409).json({ error: "A coordinator must release the existing reservation before changing these details." }); return;
     }
     const input = intakeSchema.parse(req.body);
+    const ui = uiLang(input.lang);
+    // An unrelated reply mid-conversation changes nothing; the earlier details stay as they were.
+    const offTopic = offTopicReply(redact(input.latest ?? input.text).text);
+    if (offTopic) { res.json(redirectReply(offTopic, detectLanguage(redact(input.latest ?? input.text).text), ui)); return; }
     const owning = store;
     const release = owning.hold(record.id);
+    const previousFlag = record.safety_flag;
     // Hold the draft until the change is saved: another intake must not drop it in between.
     try {
-      const result = await parseIntake(input.text, input.lang, owning.ai, takeAiCall);
+      const result = await parseIntake(input.text, input.lang, owning.ai, takeAiCall, { latest: input.latest, replyLang: ui });
       // A scenario reload while the message was being read replaced the store that held this draft.
       if (store !== owning) { res.status(404).json({ error: "This request was not found." }); return; }
       Object.assign(record, result.parsed, { redacted_text: result.redacted.text, pii_redacted: result.redacted.changed, parser_mode: result.mode, confirmed: false, human_reviewed: false });
       store.refresh();
-      res.json({ ...record, understood_card: { title: "Here is what we understood. Is this right?", summary: record.summary_plain, confirm_required: true } });
+      res.json({
+        ...record, understood_card: understood(ui, record.summary_plain),
+        reply: composeReply(record, { ack: result.reply_ack, stage: input.latest ? "reply" : "edit", lang: ui, previousFlag }),
+      });
     } finally { release(); }
   });
   app.get("/api/board", staff, (_req, res) => res.json(store.board()));

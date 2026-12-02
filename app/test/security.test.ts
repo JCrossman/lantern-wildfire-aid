@@ -114,11 +114,11 @@ describe("intake limits", () => {
   });
   it("asks for a resend when a new draft is dropped before its reply", async () => {
     const store = new Store();
-    const intake = store.intake.bind(store);
-    store.intake = async (...args) => {
-      const record = await intake(...args);
-      store.records.splice(store.records.indexOf(record), 1);
-      return record;
+    const receive = store.receive.bind(store);
+    store.receive = async (...args) => {
+      const result = await receive(...args);
+      store.records.splice(store.records.indexOf(result.record!), 1);
+      return result;
     };
     const lost = await request(createApp(store)).post("/api/intake").send(message).expect(503);
     expect(lost.body.intake_token).toBeUndefined();

@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import QRCode from "qrcode";
+import { appendAccessGrant, type Gate } from "./gate.js";
 import { PassStore } from "./store.js";
 import { roles, type Allowance, type Household, type Role, type Service, type Tier } from "./types.js";
 
@@ -21,10 +22,15 @@ interface Options {
   fetcher?: typeof fetch;
   walletRouter?: Router & { availability?: () => { apple: boolean; google: boolean }; refreshPass?: (householdId: string) => Promise<unknown> };
   staticDir?: string;
+  /** Shared access gate; mounted after the canonical-host guard and before every other route. */
+  gate?: Gate;
 }
 const roleService: Record<Role, Service> = { reception: "lodging", food: "food", funding: "funding", pharmacy: "pharmacy", tracing: "safe_checkin" };
 const text = (value: unknown, max = 160): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const isRole = (value: unknown): value is Role => roles.some(role => role === value);
+/** Paths an issued Wallet pass needs without a browser: Apple's PassKit web service, the logo Google fetches, and the health probe. */
+export const passGateExempt = (method: string, pathname: string) =>
+  pathname.startsWith("/api/wallet/apple/v1/") || (method === "GET" && ["/api/wallet/availability", "/api/wallet/assets/logo.png"].includes(pathname));
 const isTier = (value: unknown): value is Tier => ["guest", "signed_in", "desk_verified"].includes(String(value));
 
 export function createApp(options: Options) {
@@ -55,6 +61,7 @@ export function createApp(options: Options) {
       next();
     });
   }
+  if (options.gate) app.use(options.gate.middleware);
   app.use(express.json({ limit: "16kb" }));
   app.use(express.urlencoded({ extended: false, limit: "16kb" }));
   app.use((req, res, next) => {
@@ -382,7 +389,9 @@ export function createApp(options: Options) {
     const transfer: InstallTransfer = { householdId: id, passId: pass.id, platform, expires: store.now() + installLifetime, handle: randomBytes(16).toString("base64url"), status: "waiting" };
     installTransfers.set(digest(token), transfer);
     // A fragment keeps the bearer out of HTTP request URLs, access logs and link previews. The query only names the Wallet.
-    const installUrl = `${new URL(platform === "google" ? "/wallet/install?wallet=google" : "/wallet/install", passUrl).href}#${token}`;
+    const plainInstallUrl = `${new URL(platform === "google" ? "/wallet/install?wallet=google" : "/wallet/install", passUrl).href}#${token}`;
+    // The phone has no access cookie yet: a grant valid as long as the code lets it through the gate once.
+    const installUrl = options.gate ? appendAccessGrant(plainInstallUrl, options.gate.issueGrant(plainInstallUrl, installLifetime / 1000)) : plainInstallUrl;
     res.status(201).json({ install_url: installUrl, handle: transfer.handle, expires_at: new Date(transfer.expires).toISOString(), qr_svg: await QRCode.toString(installUrl, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) });
   }));
   // Owner-only progress for the computer that shows the code. It never reveals the token or the phone.

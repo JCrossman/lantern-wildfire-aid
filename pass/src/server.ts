@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createApp } from "./app.js";
+import { createApp, passGateExempt } from "./app.js";
+import { createGate, gateConfigFromEnv } from "./gate.js";
 import { PassStore } from "./store.js";
 import { createWalletRouter, type PassView } from "./wallet/index.js";
 
@@ -9,6 +10,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const seedDir = process.env.SEED_DIR ?? resolve(root, "../story/data");
 const store = new PassStore(seedDir, process.env.DATA_FILE ?? resolve(root, ".data/pass.json"));
 const passUrl = process.env.PASS_URL ?? "http://localhost:4002";
+const gateConfig = gateConfigFromEnv(process.env, process.env.SERVICE_SECRET);
 const walletRouter = createWalletRouter({
   baseUrl: passUrl,
   serviceSecret: process.env.SERVICE_SECRET,
@@ -35,7 +37,8 @@ const service = createApp({
   passUrl: process.env.PASS_URL,
   demoAuth: process.env.DEMO_AUTH_ENABLED !== "false",
   walletRouter,
+  gate: gateConfig ? createGate({ ...gateConfig, exempt: passGateExempt }) : undefined,
   staticDir: existsSync(resolve(root, "dist")) ? resolve(root, "dist") : undefined,
 });
 const port = Number(process.env.PORT ?? 4002);
-service.app.listen(port, "0.0.0.0", () => { console.log(`Lantern Pass listening on port ${port} (simulated services)`); });
+service.app.listen(port, "0.0.0.0", () => { console.log(`Lantern Pass listening on port ${port} (simulated services, access gate ${gateConfig ? "on" : "off"})`); });

@@ -226,7 +226,11 @@ test('a newly dispatched household uses one pass at the service desk and checkou
     if (shots) { await deskResult.scrollIntoViewIfNeeded(); await desk.screenshot({ path: `${shots}/desk-phone-390.png` }); }
 
     const cashier = await device({ ...phone, storageState: noAccess });
+    const stores = cashier.waitForResponse(r => r.url().endsWith('/api/merchant/merchants') && r.ok());
     await cashier.goto(cashierUrl);
+    // Over a real network the sign-in form settles after the session check and store list load; typing earlier is lost.
+    await stores;
+    await expect.poll(() => cashier.evaluate(() => document.querySelector('form goa-dropdown')?.value ?? '')).not.toBe('');
     await offerCameraFrame(cashier, qr);
     await cashier.getByTestId('merchant-cashier').fill('Alex');
     await cashier.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));

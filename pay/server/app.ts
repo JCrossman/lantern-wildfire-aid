@@ -103,7 +103,15 @@ export function createApp(opts: AppOptions) {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   if (opts.gate) app.use(opts.gate.middleware);
-  if (opts.persister) app.use(durableMiddleware(opts.persister as Persister<unknown>));
+  // Program ledger reads are POSTs (they carry household ids) but never change state, so they must not write a new ledger version.
+  const readOnlyPost = new Set(["/api/internal/dispatch/ledger"]);
+  if (opts.persister) {
+    app.use(
+      durableMiddleware(opts.persister as Persister<unknown>, {
+        autoDirty: (path, method, status) => !["GET", "HEAD", "OPTIONS"].includes(method) && status < 500 && !readOnlyPost.has(path),
+      }),
+    );
+  }
   app.use(express.json({ limit: "64kb" }));
   app.use(cookieParser());
   app.use((_req, res, next) => {

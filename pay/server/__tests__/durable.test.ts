@@ -145,6 +145,11 @@ describe("durable ledger", () => {
     expect(two.ledger.redemptions.filter((r) => r.idempotency_key === "restart-0001")).toHaveLength(1);
     expect(two.ledger.fundings.filter((f) => f.household_id === DISPATCHED.household_id)).toHaveLength(3);
     expect(two.ledger.totals()).toEqual(before);
+
+    // Government program views poll the ledger; reading it must not write a new ledger version.
+    const writes = store.writes;
+    await request(two.app).post("/api/internal/dispatch/ledger").set("x-lantern-service-secret", SECRET).send({ household_ids: [DISPATCHED.household_id] }).expect(200);
+    expect(store.writes).toBe(writes);
   });
 
   it("answers 503 when a change cannot be saved, rolls it back, and a retry applies it once", async () => {

@@ -14,7 +14,7 @@ Env vars every service reads (none is committed; local dev uses `.env`, which is
 
 Service-to-service auth: header `x-lantern-service-secret: <SERVICE_SECRET>`. Anything under `/api/internal/*` and `/api/ledger/*` requires it. Human-facing endpoints require the role session described below.
 
-All services: Node 20+ (Node 24 is fine), TypeScript, `GET /healthz` → `200 {"ok":true,"service":"<name>"}`, `POST /api/admin/reset` (requires `x-lantern-service-secret`) re-seeds from `SEED_DIR`, JSON in/out, money is **integer cents only** (never floats), timestamps are ISO-8601 UTC, ids are opaque strings.
+All services: Node 20+ (Node 24 is fine), TypeScript, `GET /healthz` → `200 {"ok":true,"service":"<name>"}`, `POST /api/admin/reset` (requires `x-lantern-service-secret`) re-seeds from `SEED_DIR` (`409` while a service keeps durable PostgreSQL records), JSON in/out, money is **integer cents only** (never floats), timestamps are ISO-8601 UTC, ids are opaque strings.
 
 ## Look and feel (all UIs)
 Government of Alberta Design System, via the **GoA Design System MCP** (`npx -y @abgov/design-system-mcp`) and skills (`npx skills add GovAlta/ui-components --skill using-goa-design-system`, `content-design`, `component-search`). Fallback: `https://design.alberta.ca/llms.txt` and `/components/{slug}.md`. React + Vite + `@abgov/react-components`. **Public form** layout for citizen pages; **Workspace** layout for desk, merchant, gov and coordinator pages. WCAG 2.2 AA, mobile-first, grade-6 plain language. See `docs/GOA-DESIGN.md`.
@@ -108,6 +108,11 @@ Government (`/gov`, simulated "program officer" login)
 Service-to-service
 * `GET /api/ledger/households/:id/allowances` (service secret) → `{allowances: Allowance[], recent: Redemption[]}` for the pass page.
 * Pay calls `pass` `POST /api/internal/resolve`, `verify-pin`, `activity`, `wallet/refresh`.
+### Dispatch (additive)
+Service-secret endpoints for the `lantern-app` dispatch portal.
+* `POST /api/internal/dispatch/fund {program_id, household_id, allocations:[{category, amount_cents}], officer?, reason?}` funds a household that Pass issued: 1–6 allocations with unique categories (`groceries`, `pharmacy`, `fuel`, `lodging`, `transport`, `pets`). Idempotent per program, household and category: a retry replays the original funding; a different amount returns `409 idempotency_conflict`; invalid input returns `400` (`bad_category`, `bad_amount`, …). Returns `{status:"funded", household_id, pass_ref, replayed, allocations[]}`. Funded allowances are spent at the matching partner through the normal scan → PIN → capture flow.
+* `POST /api/internal/dispatch/ledger {household_ids}` (up to 1000) → `{households:[{household_id, pass_ref, allowances:[{allowance_id, category, amount_cents, remaining_cents, redeemed_cents, voided_cents, status, valid_to}], uses[]}]}` for the program view.
+
 Rules: authorize → PIN → capture; idempotency keys; atomic balance updates (two simultaneous $120 charges vs $200 → exactly one succeeds); per-transaction cap (default $150, config); velocity rule (same pass at two merchants within 10 min, or 3 declines) → review flag; decline reasons `revoked|expired|paused_merchant|wrong_category|over_cap|pin_locked|bad_pin|unknown_pass|insufficient`. **No AI in the money path.** AI only writes the calm decline message and the one-line flag explanations.
 
 ## Seed data (`story/data/`, Session B owns; every service reads from `SEED_DIR`)

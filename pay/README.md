@@ -40,7 +40,7 @@ Merchant (cookie `lp_merchant`): `GET /api/merchant/merchants`, `POST /api/merch
 
 Government (cookie `lp_gov`, a merchant session gets 401): `POST /api/gov/login|logout`, `GET /api/gov/me|summary|allowances|flags|fundings|settlement|export.csv`, `GET /api/gov/feed` (SSE: `hello`, `redemption`, `change`, `flag`), `POST /api/gov/lookup`, `GET /api/gov/lookup/:id`, `POST /api/gov/fund`, `POST /api/gov/flags/:id/review`, `POST /api/gov/settlement/run`, `POST /api/gov/settlement/:batchId/approve|pay`, `POST /api/gov/merchants/:id/pause`, `POST /api/gov/allowances/:id/revoke`.
 
-Service (header `x-lantern-service-secret`): `GET /api/ledger/households/:id/allowances` returns `{ allowances, recent }`, `POST /api/admin/reset` re-seeds. `GET /healthz` is public.
+Service (header `x-lantern-service-secret`): `GET /api/ledger/households/:id/allowances` returns `{ allowances, recent }`; `POST /api/internal/dispatch/fund` and `POST /api/internal/dispatch/ledger` serve the dispatch portal (see [`docs/contract.md`](../docs/contract.md#dispatch-additive)); `POST /api/admin/reset` re-seeds an in-memory ledger and answers `409` while the ledger is durable. `GET /healthz` is public and reports `storage` (`durable`, `unavailable` or `memory`) and `invariant_ok`.
 
 After a capture, void or top-up, Pay calls Pass `POST /api/internal/activity` and `POST /api/wallet/refresh`, best effort; a Pass outage never blocks a sale.
 
@@ -54,8 +54,9 @@ After a capture, void or top-up, Pay calls Pass `POST /api/internal/activity` an
 | `PASS_MOCK` | `auto` | `on` = in-process Pass mock, `off` = real Pass only, `auto` = mock only when Pass is unreachable |
 | `SEED_DIR` | `../story/data` | Seed JSON (`allowances`, `merchants`, `households`, `redemptions`); falls back to `seed-stub/` |
 | `PER_TXN_CAP_CENTS` | `15000` | Per-transaction cap |
+| `DATABASE_URL` | none | PostgreSQL connection string; required for a durable ledger. Deployment sets it with `PASS_MOCK=off`. |
 
-State is in memory and re-seeds on start and on `POST /api/admin/reset`.
+Without `DATABASE_URL`, state is in memory and re-seeds on start and on `POST /api/admin/reset` (development and tests). With it, allowances, transactions, fundings, flags, settlement and merchant/officer sessions are kept as one versioned `json` document in the `lantern_documents` table. The first start against an empty database seeds the fictional ledger once; later starts load it and add only partners missing from it. A write that finds a newer version reloads and fails with a retryable `503` instead of overwriting, and API requests first reload any newer version. Nothing expires or reseeds the ledger. Run one replica.
 
 ## Develop and test
 

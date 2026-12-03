@@ -15,7 +15,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       ['Program office', `${config.pay_url}/gov`],
     ];
     await page.goto(`${app}/paths`);
-    await expect(page.getByRole('heading', { name: 'Choose your path through Lantern' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Help finds the household. One pass carries it.' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Start with government dispatch' })).toHaveAttribute('href', '/dispatch');
     const links = page.locator('.path-list a');
     await expect(links).toHaveCount(6);
     for (const [label, destination] of expectedPaths) {
@@ -32,7 +33,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await page.screenshot({ path: process.env.PATHS_SCREENSHOT, fullPage: true });
     }
     await page.getByRole('button', { name: 'Français' }).click();
-    await expect(page.getByRole('heading', { name: 'Choisissez votre parcours dans Lantern' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: "L'aide trouve le ménage. Un laissez-passer l'accompagne." })).toBeVisible();
     await expect(page.locator('.path-list a')).toHaveCount(6);
     await page.getByRole('link', { name: "Demander ou offrir de l'aide" }).click();
     await expect(page.getByRole('textbox', { name: 'Your message' })).toBeVisible();

@@ -1,490 +1,1107 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-intent="innovation">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lantern: help that finds you</title>
+<title>Lantern · Help that finds you</title>
+<meta name="description" content="Lantern Innovation walkthrough: government activation, tailored household support, proactive pass delivery, provider services and program visibility. Interactive local demonstration with fictional data.">
+<meta name="color-scheme" content="light dark">
+<script>
+  /* URL override, then saved choice, then the viewer's system preference. */
+  const deckTheme = (() => {
+    const key = "deck-theme:" + location.pathname;
+    const system = window.matchMedia("(prefers-color-scheme: dark)");
+    let t = new URLSearchParams(location.search).get("theme");
+    if (t !== "dark" && t !== "light") { try { t = localStorage.getItem(key); } catch (e) { t = null; } }
+    let explicit = t === "dark" || t === "light";
+    function apply(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      const button = document.getElementById("themeBtn");
+      if (button) button.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
+    }
+    apply(explicit ? t : system.matches ? "dark" : "light");
+    system.addEventListener("change", (event) => {
+      if (!explicit) apply(event.matches ? "dark" : "light");
+    });
+    return {
+      set(theme) {
+        explicit = true;
+        apply(theme);
+        try { localStorage.setItem(key, theme); } catch (e) { /* storage blocked: choice lasts for this view */ }
+      }
+    };
+  })();
+</script>
 <style>
-:root{
-  --blue:#0070c4; --blue-dark:#004f84; --brand:#0081a2; --brand-dark:#005072; --brand-light:#c8eefa;
-  --info-bg:#eff8ff; --info:#004a8f; --ok:#006f4c; --ok-bg:#f2fffa; --warn:#f9ce2d; --warn-bg:#fff6e5;
-  --bad:#da291c; --bad-bg:#fff6f6; --ink:#333; --ink2:#666; --g100:#f1f1f1; --g200:#dcdcdc; --focus:#feba35;
-  --sans: acumin-pro-semi-condensed, "Helvetica Neue", helvetica-neue, Arial, sans-serif;
-  --mono: roboto-mono, ui-monospace, Menlo, monospace;
+/* ==========================================================================
+   AZURE DAYLIGHT · html-storytelling deck system v2 (standalone, offline)
+   1 tokens · 2 legacy aliases · 3 base & type · 4 chrome · 5 stage & motion
+   6 components · 7 diagram primitives · 8 signature visuals · 9 responsive
+   10 reduced motion · 11 print
+   Change tokens, not components. Never hard-code a hex colour inside a slide.
+   ========================================================================== */
+
+/* 1 · TOKENS -------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  /* Azure ramp (Fluent communication blue) */
+  --azure-50: #eff6fc; --azure-100: #deecf9; --azure-200: #c7e0f4; --azure-300: #71afe5;
+  --azure-400: #2b88d8; --azure-500: #0078d4; --azure-600: #106ebe; --azure-700: #005a9e; --azure-800: #004578;
+  /* Accents: at most one per slide besides Azure */
+  --cyan: #50e6ff;     /* signal glow, decorative only - never text on white */
+  --indigo: #5b5fc7;   /* AI / intelligence emphasis */
+  --teal: #038387;     /* data-movement emphasis */
+  /* Neutrals with a cool blue cast */
+  --paper: #f2f6fa; --surface: #ffffff; --surface-2: #f6f9fc;
+  --ink: #0e1c2f; --ink-2: #43536a; --ink-3: #5f6f84;
+  --line: #dce4ee; --line-2: #b5c3d3;
+  /* Status: text-safe on white */
+  --ok: #107c10; --warn: #8a5300; --warn-mark: #ffb900; --bad: #c50f1f;
+  /* Roles - components use only these */
+  --az: var(--azure-500);
+  --az-deep: var(--azure-700);
+  --az-ink: color-mix(in srgb, var(--az) 34%, var(--ink));
+  --az-mid: color-mix(in srgb, var(--az) 55%, var(--surface));
+  --az-soft: color-mix(in srgb, var(--az) 9%, var(--surface));
+  --az-softer: color-mix(in srgb, var(--az) 4%, var(--surface));
+  --az-line: color-mix(in srgb, var(--az) 26%, var(--line));
+  --grid: color-mix(in srgb, var(--az) 7%, transparent);
+  --on-az: #ffffff;
+  /* Type: distinct, offline, system-installed on Windows 11 with macOS fallbacks */
+  --font-display: "Segoe UI Variable Display", "Segoe UI", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-text: "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-label: "Bahnschrift SemiCondensed", Bahnschrift, "DIN Alternate", "DIN Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", "SF Mono", Consolas, Menlo, monospace;
+  --font-serif: "Sitka Heading", "Sitka Text", "Iowan Old Style", Charter, Georgia, serif;
+  /* Shape, depth, motion */
+  --r: 10px; --r-card: 16px; --r-slide: 22px;
+  --shadow-card: 0 1px 2px rgba(14, 28, 47, .07), 0 10px 22px -16px rgba(0, 69, 120, .28);
+  --shadow-slide: 0 1px 2px rgba(14, 28, 47, .06), 0 34px 70px -34px rgba(0, 69, 120, .38);
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --stagger: 90ms;
+  /* Stage: PowerPoint 16:9 */
+  --W: 1440px; --H: 810px;
 }
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#1d1d1d;font-family:var(--sans);color:var(--ink)}
-#stage{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden}
-#deck{width:1600px;height:900px;position:absolute;left:50%;top:50%;transform-origin:center center;transform:translate(-50%,-50%)}
-.slide{position:absolute;inset:0;background:#fff;display:none;flex-direction:column;overflow:hidden}
-.slide.active{display:flex}
-.top{height:72px;background:var(--ink);color:#fff;display:flex;align-items:center;gap:20px;padding:0 56px;flex:none}
-.top .mark{font-weight:700;font-size:28px;letter-spacing:.5px;display:flex;align-items:center;gap:12px}
-.top .mark i{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 50% 45%,#ffe9a8 0 30%,var(--focus) 31% 60%,#b86b00 61%);display:inline-block}
-.top .sec{font-size:20px;color:#ddd;border-left:1px solid #777;padding-left:20px}
-.top .clock{margin-left:auto;font-family:var(--mono);font-size:18px;color:#bbb}
-.body{flex:1;padding:44px 72px 24px;display:flex;flex-direction:column;min-height:0}
-.foot{flex:none;height:44px;background:var(--info-bg);border-top:4px solid var(--brand);display:flex;align-items:center;padding:0 56px;font-size:17px;color:var(--ink);gap:16px}
-.foot .n{margin-left:auto;font-family:var(--mono);color:var(--ink2)}
-h1{font-size:64px;line-height:1.08;margin:0 0 20px;font-weight:700;letter-spacing:-.5px}
-h2{font-size:48px;line-height:1.1;margin:0 0 24px;font-weight:700}
-h3{font-size:28px;margin:0 0 10px}
-p,li{font-size:28px;line-height:1.38}
-ul{margin:0;padding-left:1.1em}
-li{margin:.18em 0}
-.lead{font-size:34px;line-height:1.35;color:var(--ink);max-width:1250px}
-.muted{color:var(--ink2)}
-.small{font-size:21px;line-height:1.4}
-.xs{font-size:18px;line-height:1.4}
-.row{display:flex;gap:28px}
-.col{flex:1;min-width:0}
-.card{border:1px solid var(--g200);border-radius:6px;padding:22px 26px;background:#fff}
-.card.blue{border-top:6px solid var(--blue)}
-.card.brand{border-top:6px solid var(--brand)}
-.card.ok{border-top:6px solid var(--ok);background:var(--ok-bg)}
-.card.warn{border-top:6px solid var(--warn);background:var(--warn-bg)}
-.card.bad{border-top:6px solid var(--bad);background:var(--bad-bg)}
-.card.info{border-left:8px solid var(--info);background:var(--info-bg);border-top:1px solid var(--g200)}
-.card h3{margin-top:0}
-.big{font-size:84px;font-weight:700;line-height:1;color:var(--brand-dark)}
-.big.blue{color:var(--blue)}
-.stat{display:flex;flex-direction:column;gap:8px}
-.stat .lbl{font-size:23px;line-height:1.3}
-.src{font-size:16px;color:var(--ink2);margin-top:6px}
-.tag{display:inline-block;font-size:17px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:4px 10px;border-radius:4px;background:var(--g100);color:var(--ink)}
-.tag.live{background:var(--bad);color:#fff}
-.tag.sim{background:var(--warn);color:#333}
-.tag.ver{background:var(--ok);color:#fff}
-.tag.no{background:var(--ink);color:#fff}
-.url{font-family:var(--mono);font-size:19px;color:var(--blue-dark);word-break:break-all}
-a{color:var(--blue)}
-.flow{display:flex;align-items:stretch;gap:0;margin-top:12px}
-.flow .step{flex:1;border:2px solid var(--g200);border-radius:8px;padding:18px 18px;background:#fff;display:flex;flex-direction:column;gap:6px}
-.flow .step h3{font-size:27px;margin:0}
-.flow .step p{font-size:20px;line-height:1.35;margin:0}
-.flow .arrow{width:46px;flex:none;display:grid;place-items:center;font-size:36px;color:var(--brand)}
-.flow .step.l{border-color:var(--brand);background:#f3fbfd}
-.flow .step.p{border-color:var(--blue);background:var(--info-bg)}
-.flow .step.y{border-color:var(--ok);background:var(--ok-bg)}
-.persona{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
-.persona .card p{font-size:22px;margin:.3em 0 0}
-.persona .card h3{font-size:30px}
-.vs{display:grid;grid-template-columns:1fr 1fr;gap:28px}
-.tight li{font-size:23px;line-height:1.35}
-.ticks li::marker{content:"✓  ";color:var(--ok);font-weight:700}
-.qs li::marker{content:"?  ";color:#8a6200;font-weight:700}
-.cross li::marker{content:"✕  ";color:var(--bad);font-weight:700}
-.receipt{font-family:var(--mono);font-size:26px;line-height:1.55;background:var(--g100);border-radius:6px;padding:18px 24px}
-.receipt b{font-family:var(--sans)}
-.demo{border:3px dashed var(--blue);border-radius:10px;padding:22px 28px;background:var(--info-bg)}
-table{border-collapse:collapse;width:100%}
-th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--g200);font-size:22px;vertical-align:top}
-th{background:var(--g100);font-size:20px}
-.qr{width:300px;height:300px;flex:none;background:#fff;border:1px solid var(--g200);padding:8px}
-.qr svg{width:100%;height:100%;display:block}
-.hero-q{font-size:30px;line-height:1.45;border-left:8px solid var(--brand);padding:14px 26px;background:#f7fbfc;font-style:italic;max-width:1300px}
-.notes{display:none}
-#nav{position:fixed;bottom:14px;right:18px;display:flex;gap:8px;z-index:5;opacity:.35;transition:opacity .2s}#nav:hover,#nav:focus-within{opacity:1}
-#nav button{font:600 16px var(--sans);padding:10px 16px;border-radius:4px;border:1px solid #888;background:#fff;color:#333;cursor:pointer;min-height:44px}
-#nav button:hover{background:var(--info-bg)}
-#nav button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-#notesPanel{position:fixed;left:0;right:0;bottom:0;max-height:42vh;overflow:auto;background:#111;color:#eee;padding:16px 22px 70px;font:17px/1.5 var(--sans);display:none;z-index:4;border-top:3px solid var(--focus)}
-#notesPanel.on{display:block}
-#notesPanel h4{margin:0 0 6px;color:var(--focus);font-size:16px;letter-spacing:.5px;text-transform:uppercase}
-#notesPanel p,#notesPanel li{font-size:17px;line-height:1.5}
-#help{position:fixed;top:10px;right:16px;color:#aaa;font:13px var(--sans);z-index:5}
-.srcs{margin:0;padding-left:1.6em}
-.srcs li{font-size:21px;line-height:1.4;margin:.45em 0}
-.src a,.foot a{color:var(--blue-dark)}
-@page{size:1600px 900px;margin:0}
-@media print{
-  html,body{background:#fff;height:auto}
-  #nav,#help,#notesPanel{display:none!important}
-  #stage{position:static;display:block;overflow:visible}
-  #deck{transform:none!important;width:auto;height:auto;position:static}
-  .slide{position:relative;display:flex!important;width:1600px;height:900px;page-break-after:always}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #08121f; --surface: #0f1c2e; --surface-2: #13243a;
+  --ink: #e7eef7; --ink-2: #b0bfd1; --ink-3: #8b9cb1;
+  --line: #233751; --line-2: #3a5574;
+  --ok: #6ccb5f; --warn: #f2c661; --warn-mark: #f2c661; --bad: #ff99a4;
+  --az: #479ef5;
+  --az-deep: color-mix(in srgb, var(--az) 62%, #ffffff);
+  --az-ink: color-mix(in srgb, var(--az) 40%, var(--ink));
+  --on-az: #04111f;
+  --grid: color-mix(in srgb, var(--az) 10%, transparent);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 26px -16px rgba(0, 0, 0, .7);
+  --shadow-slide: 0 1px 2px rgba(0, 0, 0, .45), 0 34px 70px -34px rgba(0, 0, 0, .8);
 }
+
+/* 2 · LEGACY ALIASES - lets slides ported from older decks (--cp-*, --font, --mono) render unchanged */
+:root {
+  --cp-bg: var(--paper); --cp-surface: var(--surface); --cp-surface-soft: var(--surface-2);
+  --cp-border: var(--line); --cp-border-strong: var(--line-2); --cp-text: var(--ink);
+  --cp-text-muted: var(--ink-2); --cp-text-soft: var(--ink-3); --cp-link: var(--az);
+  --cp-success: var(--ok); --cp-warning: var(--warn-mark); --cp-danger: var(--bad);
+  --cp-accent-fg: var(--on-az); --cp-shadow: var(--shadow-slide);
+  --cp-panel: color-mix(in srgb, var(--surface) 84%, transparent);
+  --cp-overlay: color-mix(in srgb, var(--paper) 90%, transparent);
+  --font: var(--font-text); --mono: var(--font-mono);
+}
+
+/* 3 · BASE & TYPE --------------------------------------------------------- */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font-text); color: var(--ink); background: var(--paper);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+a { color: var(--az-deep); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--az); outline-offset: 2px; border-radius: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+h1, h2, h3, h4 { margin: 0; font-family: var(--font-display); font-weight: 600; color: var(--ink); text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+.eyebrow {
+  font-family: var(--font-label); font-size: 14px; letter-spacing: .16em; text-transform: uppercase;
+  color: var(--az); display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
+}
+.eyebrow::before { content: ""; width: 28px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--az), var(--azure-300)); flex: none; }
+.slide h2 { font-size: 40px; line-height: 1.08; font-weight: 300; letter-spacing: -0.022em; }
+.slide h2.compact { font-size: 34px; }
+.slide h1 b, .slide h2 b { font-weight: 600; color: var(--az-ink); }
+.lede { font-size: 19px; line-height: 1.5; color: var(--ink-2); margin-top: 12px; max-width: 1080px; }
+h3 { font-size: 20px; line-height: 1.25; letter-spacing: -0.01em; }
+h4 { font-size: 16.5px; line-height: 1.3; letter-spacing: -0.005em; }
+.label { font-family: var(--font-label); font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--az-deep); }
+.mono, code { font-family: var(--font-mono); font-size: .92em; }
+.muted { color: var(--ink-2); }
+.small { font-size: 14px; line-height: 1.45; }
+.xs { font-size: 12.5px; line-height: 1.4; color: var(--ink-3); }
+.tnum { font-variant-numeric: tabular-nums lining-nums; }
+
+/* 4 · CHROME -------------------------------------------------------------- */
+.deck {
+  position: fixed; inset: 0; display: grid; grid-template-rows: 52px minmax(0, 1fr) 60px; overflow: hidden;
+  background:
+    radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, var(--az) 14%, transparent), transparent 62%),
+    radial-gradient(900px 520px at -6% 110%, color-mix(in srgb, var(--cyan) 16%, transparent), transparent 60%),
+    var(--paper);
+}
+.topbar, .bottombar {
+  background: color-mix(in srgb, var(--surface) 84%, transparent); backdrop-filter: blur(10px); z-index: 5;
+}
+.topbar { display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--az-line); }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; font-family: var(--font-display); font-weight: 600; font-size: 14px; white-space: nowrap; }
+.brand svg { width: 22px; height: 22px; flex: none; }
+.brand small { font-weight: 400; font-size: 13px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+.chapter-tag {
+  font-family: var(--font-label); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--az-deep);
+  padding: 4px 12px; border: 1px solid var(--az-line); border-radius: 999px; background: var(--az-softer);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 36vw;
+}
+.chapter-tag:empty { display: none; }
+.spacer { flex: 1; }
+.iconbtn, .navbtn {
+  font: 500 13px var(--font-text); color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--r); height: 34px; padding: 0 12px;
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer; transition: border-color .2s, background-color .2s;
+}
+.iconbtn:hover, .navbtn:hover { border-color: var(--az); background: var(--az-softer); }
+.iconbtn svg, .navbtn svg { width: 16px; height: 16px; flex: none; }
+.navbtn.primary { background: var(--az); border-color: var(--az); color: var(--on-az); }
+.navbtn.primary:hover { background: var(--az-deep); border-color: var(--az-deep); }
+.navbtn:disabled { opacity: .45; cursor: default; }
+.bottombar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 0 20px; border-top: 1px solid var(--az-line); }
+.counter { font-family: var(--font-label); font-size: 14px; letter-spacing: .06em; color: var(--ink-3); min-width: 74px; text-align: center; font-variant-numeric: tabular-nums; }
+.counter b { color: var(--ink); font-weight: 600; }
+.progress { display: flex; gap: 6px; align-items: center; height: 100%; min-width: 0; }
+.progress .seg { flex: var(--n, 1) 1 0; min-width: 0; display: flex; flex-direction: column; gap: 5px; cursor: pointer; border: 0; background: none; padding: 8px 0; font: inherit; color: inherit; text-align: left; }
+.progress .seg .bar { height: 4px; border-radius: 4px; background: var(--az-line); position: relative; overflow: hidden; }
+.progress .seg .bar i { position: absolute; inset: 0; border-radius: 4px; background: linear-gradient(90deg, var(--az), var(--azure-300)); transform: scaleX(var(--p, 0)); transform-origin: left center; transition: transform .4s var(--ease); }
+.progress .seg span { font-family: var(--font-label); font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.progress .seg.on span { color: var(--az-deep); }
+.navgroup { display: flex; gap: 8px; align-items: center; }
+.menu { position: fixed; inset: 52px 0 60px 0; z-index: 20; display: none; overflow: auto; padding: 28px 36px; background: color-mix(in srgb, var(--paper) 90%, transparent); backdrop-filter: blur(14px); }
+.menu.open { display: block; }
+.menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 24px; max-width: 1400px; margin: 0 auto; }
+.menu h3 { font-family: var(--font-label); font-weight: 400; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--az); margin: 0 0 8px; }
+.menu ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.menu .item { width: 100%; display: flex; gap: 10px; text-align: left; font: 14px var(--font-text); color: var(--ink); background: none; border: 0; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.menu .item:hover, .menu .item.cur { background: var(--az-soft); }
+.menu .item span { font-family: var(--font-label); color: var(--ink-3); min-width: 24px; padding-top: 1px; font-variant-numeric: tabular-nums; }
+.toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); z-index: 30; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font-size: 13.5px; box-shadow: var(--shadow-card); opacity: 0; pointer-events: none; transition: opacity .25s; }
+.toast.show { opacity: 1; }
+.iconbtn .fs-out { display: none; }
+.is-fs .iconbtn .fs-in { display: none; }
+.is-fs .iconbtn .fs-out { display: inline; }
+.is-fs .deck { grid-template-rows: 0 minmax(0, 1fr) 52px; }
+.is-fs .topbar { opacity: 0; pointer-events: none; height: 0; overflow: hidden; border: 0; }
+.is-fs .topbar:focus-within { opacity: 1; pointer-events: auto; }
+.is-fs .bottombar { opacity: .35; transition: opacity .3s; }
+.is-fs .bottombar:hover, .is-fs .bottombar:focus-within { opacity: 1; }
+.is-fs .menu { inset: 0 0 52px 0; }
+
+/* 5 · STAGE & MOTION ------------------------------------------------------ */
+.viewport { position: relative; overflow: hidden; min-height: 0; min-width: 0; }
+.stage { position: absolute; left: 50%; top: 50%; width: var(--W); height: var(--H); transform: translate(-50%, -50%) scale(var(--s, 1)); transform-origin: center; }
+.slide {
+  position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden;
+  padding: 48px 64px 46px; background: var(--surface); border: 1px solid var(--az-line);
+  border-radius: var(--r-slide); box-shadow: var(--shadow-slide);
+  opacity: 0; visibility: hidden; transform: translateX(28px);
+  transition: opacity .45s ease, transform .55s var(--ease), visibility 0s linear .55s;
+}
+.slide.back { transform: translateX(-28px); }
+.slide.active { opacity: 1; visibility: visible; transform: none; transition: opacity .45s ease, transform .55s var(--ease), visibility 0s; }
+.slide::before { /* spectrum rule - signature */
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; pointer-events: none;
+  background: linear-gradient(90deg, var(--az) 0%, var(--azure-300) 34%, color-mix(in srgb, var(--cyan) 60%, transparent) 58%, transparent 86%);
+}
+.slide::after { /* blueprint registration mark - signature */
+  content: ""; position: absolute; top: 22px; right: 22px; width: 14px; height: 14px; pointer-events: none;
+  border-top: 1.5px solid var(--az-line); border-right: 1.5px solid var(--az-line);
+}
+.slide.pb { padding-bottom: 70px; }
+.slide .corner { position: absolute; right: 28px; bottom: 16px; font-family: var(--font-label); font-size: 12px; letter-spacing: .12em; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.slide .src { position: absolute; left: 64px; right: 140px; bottom: 15px; font-size: 11.5px; line-height: 1.4; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slide.pb .src { white-space: normal; }
+.slide .src b { font-family: var(--font-label); font-weight: 400; letter-spacing: .12em; text-transform: uppercase; color: var(--az-deep); margin-right: 6px; }
+.slide .src a { color: var(--ink-3); }
+.rv { opacity: 0; transform: translateY(14px); }
+.slide.active .rv { animation: rv .6s var(--ease) forwards; animation-delay: calc(var(--i, 0) * var(--stagger) + 120ms); }
+@keyframes rv { to { opacity: 1; transform: none; } }
+
+/* 6 · COMPONENTS ---------------------------------------------------------- */
+.head { margin-bottom: 22px; }
+.body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
+.fill { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 8px 0 18px; }
+.stack { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+.grid { display: grid; gap: 16px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.g6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: stretch; flex: 1; min-height: 0; }
+.split.wide { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.split.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.split.narrow { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+.split > .stack { justify-content: center; }
+.card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px 20px; box-shadow: var(--shadow-card); min-width: 0; }
+.card.tint { background: var(--az-softer); border-color: var(--az-line); box-shadow: none; }
+.card.solid { background: linear-gradient(150deg, var(--az), var(--az-deep)); border-color: transparent; color: var(--on-az); }
+html[data-theme="dark"] .card.solid { background: linear-gradient(150deg, var(--az), color-mix(in srgb, var(--az) 70%, var(--surface))); }
+.card.solid h3, .card.solid h4, .card.solid p { color: inherit; }
+.card h3 + p, .card h4 + p, .card h3 + ul, .card h4 + ul { margin-top: 6px; }
+.card p { font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.ichead { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.ichead svg { width: 34px; height: 34px; flex: none; color: var(--az); }
+.ichead .tag { margin-left: auto; }
+.ic { width: 40px; height: 40px; display: block; margin-bottom: 12px; color: var(--az); }
+.num { display: block; font-family: var(--font-label); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--az); margin-bottom: 8px; }
+.tag {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; vertical-align: middle; white-space: nowrap;
+  font-family: var(--font-label); font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase;
+  border: 1px solid var(--az-line); color: var(--az-deep); background: var(--az-softer);
+}
+.tag.ga { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 38%, var(--line)); background: color-mix(in srgb, var(--ok) 8%, var(--surface)); }
+.tag.pv { color: var(--warn); border-color: color-mix(in srgb, var(--warn-mark) 60%, var(--line)); background: color-mix(in srgb, var(--warn-mark) 14%, var(--surface)); }
+.tag.no { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); background: color-mix(in srgb, var(--bad) 7%, var(--surface)); }
+.tag.ai { color: var(--indigo); border-color: color-mix(in srgb, var(--indigo) 35%, var(--line)); background: color-mix(in srgb, var(--indigo) 7%, var(--surface)); }
+ul.ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+ul.ticks li { position: relative; padding-left: 24px; font-size: 15.5px; line-height: 1.45; color: var(--ink); }
+ul.ticks li::before { content: ""; position: absolute; left: 1px; top: 7px; width: 9px; height: 9px; border-radius: 3px; background: var(--az-soft); border: 2px solid var(--az); }
+ul.ticks.sm { gap: 6px; }
+ul.ticks.sm li { font-size: 14px; }
+ul.ticks.x li::before { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border-radius: 50%; }
+.callout { position: relative; background: var(--az-softer); border: 1px solid var(--az-line); border-radius: var(--r); padding: 12px 18px 12px 44px; font-size: 15.5px; line-height: 1.5; color: var(--ink); }
+.callout::before { content: ""; position: absolute; left: 17px; top: 17px; width: 11px; height: 11px; border-radius: 3px; transform: rotate(45deg); background: linear-gradient(135deg, var(--az), var(--azure-300)); }
+.callout b { color: var(--az-ink); }
+.callout.warn { background: color-mix(in srgb, var(--warn-mark) 9%, var(--surface)); border-color: color-mix(in srgb, var(--warn-mark) 45%, var(--line)); }
+.callout.warn::before { background: var(--warn-mark); }
+.callout.ok { background: color-mix(in srgb, var(--ok) 6%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 30%, var(--line)); }
+.callout.ok::before { background: var(--ok); }
+.kpi { font-family: var(--font-display); font-size: 56px; font-weight: 250; letter-spacing: -0.03em; line-height: 1; color: var(--az-ink); font-variant-numeric: tabular-nums lining-nums; }
+.kpi small { font-family: var(--font-label); font-size: 16px; font-weight: 400; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-left: 6px; }
+table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14.5px; }
+table.t th, table.t td { padding: 10px 14px; text-align: left; vertical-align: top; line-height: 1.4; border-bottom: 1px solid var(--line); }
+table.t th { font-family: var(--font-label); font-weight: 400; font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--az-deep); background: var(--az-softer); border-bottom-color: var(--az-line); }
+table.t th:first-child { border-top-left-radius: var(--r); }
+table.t thead th { vertical-align: middle; }
+table.t th svg { width: 22px; height: 22px; vertical-align: middle; margin: -3px 8px 0 0; }
+table.t th:last-child { border-top-right-radius: var(--r); }
+table.t td { color: var(--ink-2); }
+table.t td:first-child { font-weight: 600; color: var(--ink); }
+table.t td svg { width: 22px; height: 22px; vertical-align: -6px; margin-right: 8px; }
+table.t tr:hover td { background: var(--az-softer); }
+table.t .yes { color: var(--ok); font-weight: 600; }
+table.t.roomy { font-size: 16.5px; }
+table.t.roomy th, table.t.roomy td { padding: 16px 18px; }
+table.t.roomy th { font-size: 13px; }
+.step { position: relative; padding: 16px 18px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-card); min-width: 0; }
+.step .n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 12px; background: var(--az); color: var(--on-az); font: 600 14px var(--font-label); }
+.step .ic { width: 36px; height: 36px; position: absolute; top: 14px; right: 16px; margin: 0; }
+.step h4 { margin-bottom: 5px; }
+.step p { font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.arrowrow { display: grid; gap: 28px; align-items: stretch; }
+.arrowrow > .step:not(:last-child)::after {
+  content: ""; position: absolute; right: -21px; top: 50%; width: 12px; height: 12px;
+  border-top: 2px solid var(--az-mid); border-right: 2px solid var(--az-mid); transform: translateY(-50%) rotate(45deg);
+}
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13.5px; color: var(--ink); }
+.chip svg { width: 20px; height: 20px; flex: none; color: var(--az); }
+.chip.az { border-color: var(--az-line); background: var(--az-softer); }
+.iconrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.quote { position: relative; font-family: var(--font-serif); font-style: italic; font-size: 25px; line-height: 1.42; color: var(--az-ink); padding-left: 34px; }
+.quote::before { content: "\201C"; position: absolute; left: -4px; top: -26px; font-size: 84px; font-style: normal; color: var(--azure-200); line-height: 1; }
+html[data-theme="dark"] .quote::before { color: color-mix(in srgb, var(--az) 45%, var(--surface)); }
+.persona { display: flex; gap: 14px; align-items: center; }
+.persona .av { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--az-soft); border: 1px solid var(--az-line); }
+.persona .av svg { width: 26px; height: 26px; color: var(--az); }
+.persona b { display: block; font-size: 15px; }
+.persona span { font-size: 13px; color: var(--ink-3); }
+.track { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 16px; position: relative; margin-top: 30px; }
+.track::before { content: ""; position: absolute; left: 24px; right: 24px; top: -1px; height: 2px; border-radius: 2px; background: var(--az-line); }
+.track::after { content: ""; position: absolute; left: 24px; right: 24px; top: -2px; height: 4px; border-radius: 4px; pointer-events: none; background: linear-gradient(90deg, transparent, var(--az), transparent) no-repeat; background-size: 160px 100%; background-position: -160px 0; }
+.slide.active .track::after { animation: signal 4.2s var(--ease) infinite 1s; }
+@keyframes signal { to { background-position: calc(100% + 160px) 0; } }
+.track .stop { position: relative; padding: 30px 18px 18px; }
+.track.lg .stop { padding: 38px 22px 24px; }
+.track.lg .stop h4 { font-size: 19px; }
+.track.lg .stop p { font-size: 15.5px; }
+.track.lg .stop .ic { width: 42px; height: 42px; }
+.track .pin { position: absolute; top: -16px; left: 18px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--az); color: var(--on-az); font: 600 14px var(--font-label); box-shadow: 0 0 0 5px var(--surface); }
+.track .stop .ic { position: absolute; top: 14px; right: 16px; width: 34px; height: 34px; margin: 0; }
+.track .stop .when { font-family: var(--font-label); font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--az); margin-bottom: 6px; display: block; }
+.track .stop p { font-size: 14px; line-height: 1.45; color: var(--ink-2); margin-top: 6px; }
+.vs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 18px; align-items: center; align-content: center; }
+.vs .mid { align-self: center; font: 600 13px var(--font-label); letter-spacing: .14em; color: var(--az); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--az-line); background: var(--surface); }
+.refs { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 16px; }
+.refs .group { background: var(--az-softer); border: 1px solid var(--az-line); border-radius: var(--r-card); padding: 18px 22px 20px; }
+.refs h4 { display: flex; align-items: center; gap: 10px; font-family: var(--font-label); font-weight: 400; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: var(--az); margin-bottom: 10px; }
+.refs h4 svg { width: 22px; height: 22px; flex: none; color: var(--az); }
+.refs ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.refs li { font-size: 16px; line-height: 1.4; }
+.refs li a { color: var(--ink); text-decoration-color: var(--az-line); }
+.refs li span { color: var(--ink-3); font-size: 13px; margin-left: 4px; }
+.stamp { display: inline-flex; gap: 10px; align-items: center; font-family: var(--font-label); font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); border: 1px dashed var(--az-line); border-radius: 999px; padding: 4px 12px; }
+.stamp svg { width: 16px; height: 16px; color: var(--ok); }
+.legend { display: grid; grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+.legend div { font-size: 12.5px; line-height: 1.38; color: var(--ink-2); display: flex; gap: 8px; }
+.legend b { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--az); color: var(--on-az); font: 600 11.5px var(--font-label); }
+.slide.brief .card p, .slide.brief ul.ticks li { font-size: 17px; }
+.slide.brief .card h3 { font-size: 22px; }
+.slide.brief .card { padding: 22px 24px; }
+.slide.brief .answer { font-size: 21px; line-height: 1.45; color: var(--az-ink); margin-bottom: 18px; }
+
+/* 7 · DIAGRAM PRIMITIVES (svg.dia) ---------------------------------------- */
+.dia-wrap { flex: 1; min-height: 0; position: relative; }
+svg.dia { width: 100%; height: 100%; display: block; overflow: visible; font-family: var(--font-text); }
+svg.dia.w { height: auto; } /* fit-width: natural height from the viewBox; centre it with .fill */
+svg.dia .box { fill: var(--surface); stroke: var(--line-2); stroke-width: 1.2; }
+svg.dia .box.az { fill: var(--az-softer); stroke: var(--az-line); }
+svg.dia .box.hl { fill: var(--az-soft); stroke: var(--az); stroke-width: 1.6; }
+svg.dia .box.solid { fill: var(--az); stroke: var(--az); }
+svg.dia .box.zone { fill: none; stroke: var(--az-line); stroke-width: 1.4; stroke-dasharray: 6 5; }
+svg.dia .box.zone2 { fill: var(--az-softer); stroke: var(--az-line); stroke-width: 1.2; }
+svg.dia .box.sub { fill: var(--surface); stroke: var(--az-line); stroke-dasharray: 3 4; }
+svg.dia .box.grey { fill: var(--surface-2); stroke: var(--line); }
+svg.dia .box.warnz { fill: color-mix(in srgb, var(--warn-mark) 10%, var(--surface)); stroke: color-mix(in srgb, var(--warn-mark) 60%, var(--line)); stroke-dasharray: 5 4; }
+svg.dia .box.q { fill: var(--az-soft); stroke: var(--az); stroke-width: 1.4; }
+svg.dia text { fill: var(--ink); font-size: 13px; }
+svg.dia text.b { font-weight: 600; }
+svg.dia text.lbl { fill: var(--ink-2); font-size: 11.5px; }
+svg.dia text.t1 { font-size: 15px; font-weight: 600; }
+svg.dia text.t2 { font-family: var(--font-label); font-size: 12px; letter-spacing: .12em; fill: var(--az-deep); }
+svg.dia text.inv { fill: var(--on-az); }
+svg.dia text.c { text-anchor: middle; }
+svg.dia text.r { text-anchor: end; }
+svg.dia .ln { fill: none; stroke: var(--az-mid); stroke-width: 1.8; }
+svg.dia .ln.thin { stroke-width: 1.2; }
+svg.dia .ln.grey { stroke: var(--line-2); }
+svg.dia .flow { fill: none; stroke: var(--az); stroke-width: 2.2; stroke-dasharray: 7 7; }
+svg.dia .flow.warn, svg.dia .ln.warn { stroke: var(--warn-mark); }
+svg.dia .flow.ai { stroke: var(--indigo); }
+.slide.active svg.dia .flow { animation: dash 1.4s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -28; } }
+svg.dia .arrowhead { fill: var(--az-mid); }
+svg.dia .arrowhead.strong { fill: var(--az); }
+svg.dia .arrowhead.warn { fill: var(--warn-mark); }
+svg.dia .dot { fill: var(--az); }
+svg.dia .ring { fill: none; stroke: var(--az); stroke-width: 2; opacity: .35; }
+svg.dia .pin { fill: var(--az); }
+svg.dia .pin-t { fill: var(--on-az); font-family: var(--font-label); font-size: 12.5px; font-weight: 600; text-anchor: middle; }
+svg.dia .pill rect { fill: var(--surface); stroke: var(--az-line); }
+svg.dia .pill.warn rect { fill: color-mix(in srgb, var(--warn-mark) 12%, var(--surface)); stroke: color-mix(in srgb, var(--warn-mark) 60%, var(--line)); }
+svg.dia .pill text { font-size: 11.5px; fill: var(--ink-2); text-anchor: middle; }
+svg.dia .ico { color: var(--az); }
+.g-rv { opacity: 0; }
+.slide.active .g-rv { animation: grv .7s ease forwards; animation-delay: calc(var(--i, 0) * 110ms + 200ms); }
+@keyframes grv { to { opacity: 1; } }
+.pulse { transform-box: fill-box; transform-origin: center; }
+.slide.active .pulse { animation: pulse 2.6s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { transform: scale(1); opacity: .35; } 50% { transform: scale(1.16); opacity: .1; } }
+
+/* 8 · SIGNATURE VISUALS --------------------------------------------------- */
+.slide.title { padding: 0; }
+.title-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); height: 100%; }
+.title-copy { padding: 84px 40px 64px 76px; display: flex; flex-direction: column; justify-content: center; }
+.title-copy h1 { font-size: 66px; font-weight: 300; letter-spacing: -0.035em; line-height: 1.03; }
+.title-copy h1 b { display: block; color: var(--az); }
+.title-copy .lede { font-size: 20px; max-width: 560px; margin-top: 22px; }
+.title-meta { margin-top: 40px; display: flex; gap: 28px; flex-wrap: wrap; }
+.title-meta div { border-left: 2px solid var(--az); padding-left: 12px; }
+.title-meta b { display: block; font-family: var(--font-display); font-size: 19px; font-weight: 600; color: var(--az-ink); }
+.title-meta span { font-family: var(--font-label); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.title-art { position: relative; overflow: hidden; border-left: 1px solid var(--az-line); background: linear-gradient(160deg, var(--az-soft), var(--az-softer) 60%, var(--surface)); }
+.title-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.orbit-ring { fill: none; stroke: var(--az-mid); stroke-width: 1.2; stroke-dasharray: 2 7; }
+.orbit { transform-box: view-box; transform-origin: 360px 405px; }
+.slide.active .orbit.o1 { animation: spin 90s linear infinite; }
+.slide.active .orbit.o2 { animation: spin 120s linear infinite reverse; }
+.counter-rot { transform-box: fill-box; transform-origin: center; }
+.slide.active .o1 .counter-rot { animation: spin 90s linear infinite reverse; }
+.slide.active .o2 .counter-rot { animation: spin 120s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.slide.chapter { justify-content: center; background: linear-gradient(135deg, var(--az-soft), var(--surface) 68%); }
+.chapter .big {
+  position: absolute; right: 76px; top: 64px; font-family: var(--font-label); font-size: 240px; font-weight: 300; line-height: .9;
+  letter-spacing: -0.02em; color: transparent; -webkit-text-stroke: 1.5px var(--az-mid); font-variant-numeric: tabular-nums;
+}
+.chapter h2 { font-size: 68px; letter-spacing: -0.03em; max-width: 900px; }
+.chapter .lede { font-size: 22px; max-width: 800px; }
+.chapter .agenda { margin-top: 34px; display: flex; gap: 10px; flex-wrap: wrap; max-width: 860px; }
+.chapter .agenda .chip { font-size: 14.5px; padding: 7px 14px 7px 9px; }
+.chapter .agenda .chip svg { width: 22px; height: 22px; }
+svg.dia.chapter-art { position: absolute; right: 56px; bottom: 44px; width: 440px; height: 300px; }
+/* Animated workflow player: [data-player] wraps buttons, caption and a diagram whose groups carry data-step */
+.player { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.player .dia-wrap { flex: none; }
+.player-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.player-bar .iconbtn { height: 32px; }
+.player-cap { flex: 1 1 320px; min-width: 0; font-size: 15px; color: var(--az-ink); font-weight: 600; }
+.player-dots { display: flex; gap: 6px; }
+.player-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--az-line); transition: background-color .3s; }
+.player-dots i.on { background: var(--az); }
+.player [data-step] { transition: opacity .35s ease; }
+.player.stepping [data-step]:not(.on) { opacity: .16; }
+.player [data-step].cur .box { stroke: var(--az); stroke-width: 2; }
+
+/* 9 · RESPONSIVE (phones / narrow windows: slides reflow and the page scrolls) */
+@media screen and (max-width: 860px) {
+  .deck { position: static; display: block; min-height: 100%; overflow: visible; }
+  .topbar { position: sticky; top: 0; height: 52px; gap: 8px; padding: 0 10px; }
+  .chapter-tag, .brand small, .fs-label { display: none; }
+  .iconbtn { padding: 0 9px; }
+  .bottombar { position: sticky; bottom: 0; grid-template-columns: 1fr auto; padding: 10px 14px; }
+  .progress { display: none; }
+  .viewport { overflow: visible; padding: 12px; }
+  .stage { position: relative; left: auto; top: auto; width: 100% !important; height: auto; transform: none !important; }
+  .slide { position: relative; inset: auto; display: none; width: 100%; min-height: 70vh; padding: 28px 18px 44px; border-radius: 16px; transform: none; opacity: 1; visibility: visible; }
+  .slide.active { display: flex; }
+  .slide h2, .slide h2.compact { font-size: 28px; }
+  .lede { font-size: 16px; }
+  .g2, .g3, .g4, .g5, .g6, .split, .split.wide, .split.even, .split.narrow, .title-grid, .vs, .arrowrow, .track, .legend { grid-template-columns: minmax(0, 1fr) !important; }
+  .slide [style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
+  .arrowrow > .step:not(:last-child)::after { right: 50%; top: auto; bottom: -21px; transform: translateX(50%) rotate(135deg); }
+  .track { gap: 26px; }
+  .track::before, .track::after, .vs .mid { display: none; }
+  .title-copy { padding: 30px 6px; }
+  .title-copy h1 { font-size: 40px; }
+  .title-art { min-height: 340px; border-left: 0; border-top: 1px solid var(--az-line); }
+  .chapter .big { position: static; font-size: 72px; margin-bottom: 6px; }
+  .chapter h2 { font-size: 38px; }
+  svg.dia.chapter-art { display: none; }
+  .dia-wrap { flex: none; }
+  .dia-wrap svg.dia, .card svg.dia { height: auto !important; }
+  .refs { grid-template-columns: minmax(0, 1fr); }
+  table.t { font-size: 13.5px; }
+  table.t, table.t tbody, table.t tr, table.t td { display: block; width: 100%; }
+  table.t thead { display: none; }
+  table.t tr { padding: 4px 0 10px; border-bottom: 1px solid var(--line); }
+  table.t td, table.t.roomy td { border-bottom: 0; padding: 5px 2px; }
+  table.t td:first-child { padding-top: 12px; font-size: 15px; }
+  table.t td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-family: var(--font-label); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--az-deep); }
+  table.t tr:hover td { background: transparent; }
+  .slide .src { position: static; white-space: normal; margin-top: 16px; }
+  .slide .corner { bottom: 12px; }
+  .menu { inset: 52px 0 0 0; }
+}
+
+/* 9b · PAGE MODE: <html data-mode="page"> turns the deck into a one-page explainer.
+   Slides become stacked sections with natural height and one page scrollbar. */
+html[data-mode="page"] .deck { position: static; display: block; min-height: 100%; overflow: visible; }
+html[data-mode="page"] .topbar { position: sticky; top: 0; height: 52px; }
+html[data-mode="page"] .bottombar, html[data-mode="page"] #fsBtn { display: none; }
+html[data-mode="page"] .viewport { overflow: visible; padding: 28px 24px 56px; }
+html[data-mode="page"] .stage { position: relative; left: auto; top: auto; transform: none; width: min(var(--W), 100%); height: auto; margin: 0 auto; }
+html[data-mode="page"] .slide { position: relative; inset: auto; display: flex; height: auto; min-height: 0; margin-bottom: 28px; opacity: 1; visibility: visible; transform: none; transition: none; scroll-margin-top: 72px; }
+html[data-mode="page"] .slide.title { height: 700px; }
+html[data-mode="page"] .slide.chapter { min-height: 660px; }
+html[data-mode="page"] .fill { flex: none; }
+html[data-mode="page"] .menu { inset: 52px 0 0 0; }
+@media screen and (max-width: 860px) {
+  html[data-mode="page"] .slide { display: flex; }
+  html[data-mode="page"] .slide.title { height: auto; }
+}
+
+/* 10 · REDUCED MOTION ----------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  .rv, .g-rv { opacity: 1 !important; transform: none !important; }
+}
+
+/* 11 · PRINT: one slide per 16:9 page, no chrome -------------------------- */
+@media print {
+  @page { size: 1440px 810px; margin: 0; }
+  html, body { height: auto; }
+  body { background: var(--surface); }
+  .sr-only { display: none !important; }
+  .deck { position: static; display: block; background: none; overflow: visible; }
+  .topbar, .bottombar, .menu, .toast { display: none !important; }
+  .viewport { overflow: visible; }
+  .stage { position: relative; left: auto; top: auto; transform: none !important; width: 1440px; height: auto; }
+  .slide { position: relative; display: flex !important; width: 1440px; height: 810px; opacity: 1 !important; visibility: visible !important; transform: none !important; box-shadow: none; border-radius: 0; break-after: page; break-inside: avoid; }
+  .slide:last-child { break-after: auto; }
+  .rv, .g-rv { opacity: 1 !important; transform: none !important; animation: none !important; }
+}
+
 </style>
 </head>
 <body>
-<div id="stage">
-<main id="deck" aria-live="polite">
+<div class="deck">
+  <header class="topbar">
+    <div class="brand"><svg aria-hidden="true"><use href="#f-lightbulb"/></svg>Lantern briefing <small>· Wildfire evacuation support</small></div>
+    <div class="chapter-tag" id="chapterTag"></div>
+    <div class="spacer"></div>
+    <button class="iconbtn" id="menuBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu" title="All slides (M)">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="9.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg>
+      <span>Slides</span>
+    </button>
+    <button class="iconbtn" id="fsBtn" type="button" title="Full screen (F)" aria-label="Enter full screen" aria-pressed="false">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path class="fs-in" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/><path class="fs-out" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></svg>
+      <span class="fs-label">Full screen</span>
+    </button>
+    <button class="iconbtn" id="themeBtn" type="button" title="Light or dark" aria-label="Dark theme" aria-pressed="false">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></svg>
+    </button>
+  </header>
 
-<!-- 1 HOOK -->
-<section class="slide" data-time="0:00" data-sec="Lantern">
-  <div class="body" style="justify-content:center">
-    <span class="tag">Climate + Health Hackathon · Mutual Aid for Wildfire Evacuation</span>
-    <h1 style="font-size:88px;margin-top:24px">Lantern</h1>
-    <p class="lead" style="font-size:44px;margin:0 0 30px;line-height:1.3"><b>Help that finds you.<br>One pass that carries it. Spend it with dignity.</b></p>
-    <div class="hero-q">"It's me and my mom Marguerite, 78, uses a walker, she CANNOT do stairs, plus her little dog. She left her blood pressure pills on the counter…"<div class="xs muted" style="font-style:normal;margin-top:6px">Priya, posting from Highway 16 (fictional composite)</div></div>
-    <p class="small muted" style="margin-top:30px">AI matching for mutual aid · a pass every desk can scan · a merchant app that redeems relief with government visibility</p>
-  </div>
-  <aside class="notes">
-    <h4>0:00 to 0:25 · Hook</h4>
-    <p>"Picture a Friday in July, like Jasper in 2024. Priya picks up her mom Marguerite: 78, a walker, a little dog, and her blood pressure pills still on the kitchen counter. Priya knows exactly what her mom needs. What she doesn't know is where they can find a room with no stairs tonight, or who can refill those pills."</p>
-    <p>Marguerite and Priya are fictional composites; say so if asked.</p>
-    <p>"We built Lantern so a family gets matched to real help, and carries it with them, without piecing it together themselves."</p>
-  </aside>
-</section>
-
-<!-- 2 PEOPLE -->
-<section class="slide" data-time="0:10" data-sec="The people">
-  <div class="body">
-    <h2>Four people, one evacuation</h2>
-    <div class="persona">
-      <div class="card brand"><h3>Marguerite, 78</h3><p>Walker. No stairs. A small dog. Daily medication, left behind.</p><p class="small muted">Needs a room she can get into, tonight.</p></div>
-      <div class="card blue"><h3>Priya</h3><p>Her daughter. Posts on Facebook, Reddit, texts the hotline, emails reception.</p><p class="small muted">Knows what her mom needs. Not where to find it.</p></div>
-      <div class="card ok"><h3>Dale</h3><p>West Edmonton. Ground-floor suite with a ramp, built for his late father.</p><p class="small muted">14 replies; can't tell who still needs it.</p></div>
-      <div class="card warn"><h3>Aisha</h3><p>Reception-centre volunteer. Six tabs, a clipboard, a line out the door.</p><p class="small muted">Matches needs to offers by hand.</p></div>
-    </div>
-    <div class="vs" style="margin-top:30px">
-      <div class="card ok"><h3>What Priya knows</h3><ul class="tight ticks"><li>Her mom uses a walker: no stairs</li><li>Her blood pressure pills are on the counter</li><li>The little dog comes too</li></ul></div>
-      <div class="card warn"><h3>What she doesn't know</h3><ul class="tight qs"><li>Where there's a room with no stairs, tonight</li><li>Who can refill her mom's pills</li><li>What help they can get, and how to pay for it</li></ul></div>
-    </div>
-    <p class="small" style="margin:20px 0 0"><b>The help exists. Finding it, and fitting it together, is the hard part.</b> A coordinator matches a confirmed need to the right help, and one pass carries it from desk to desk.</p>
-    <p class="xs muted" style="margin-top:auto">Personas are a fictional scenario, not a measurement. Details are patterned on the kinds of posts in the organisers' de-identified dataset.</p>
-  </div>
-  <aside class="notes">
-    <h4>0:10 to 0:25 · People</h4>
-    <p>Point at each card. Dale: "He posted once and got fourteen replies in four places. He asks: what's the right channel?" Aisha: "She can't tell which need is oldest or which offer is real."</p>
-    <p>Land it: "Priya knows what her mom needs. She doesn't know where to find it. The help exists; finding it and fitting it together is the hard part." Less retelling is a side benefit, not the headline.</p>
-  </aside>
-</section>
-
-<!-- 3 PROBLEM -->
-<section class="slide" data-time="0:25" data-sec="The verified problem">
-  <div class="body">
-    <h2>The problem is real, and it's information, not goodwill</h2>
-    <div class="row" style="gap:24px">
-      <div class="col card blue stat"><div class="big blue">~25,000</div><div class="lbl">people ordered out of Jasper in July 2024</div><div class="src">Source: <a href="https://www.publicsafety.gc.ca/cnt/trnsprnc/brfng-mtrls/prlmntry-bndrs/20250130/11-en.aspx" target="_blank" rel="noopener">Public Safety Canada</a> (V1)</div></div>
-      <div class="col card blue stat"><div class="big blue">80,000+</div><div class="lbl">evacuated from Fort McMurray in 2016</div><div class="src">Source: <a href="https://www.redcross.ca/in-your-community/alberta/major-responses/past-emergencies/alberta-fires-response-2016" target="_blank" rel="noopener">Canadian Red Cross</a> (V2)</div></div>
-      <div class="col card brand stat"><div class="big">41%</div><div class="lbl">of 208 public mutual-aid records involve <b>information and navigation</b>: where to go, how to get or give help</div><div class="src">Organisers' dataset, 8 events (model-coded)</div></div>
-      <div class="col card brand stat"><div class="big">~½</div><div class="lbl">of 43 requests are <b>would-be helpers</b> asking where to help; 18 are households with a specific need</div><div class="src">Organisers' dataset, our reading</div></div>
-    </div>
-    <div class="row" style="margin-top:26px">
-      <div class="col card info"><p class="small" style="margin:0"><b>Help already exists</b>: Red Cross and provincial payments, neighbours offering rooms and rides. <b>The gap is matching.</b> The <a href="https://www.ualberta.ca/en/events/public-health/eventclimate-health-hackathon-mutual-aid-for-wildfire-evacuation.html" target="_blank" rel="noopener">challenge brief</a> describes requests scattered across uncoordinated feeds, offers missed and resources duplicated. That evacuees retell their story at each desk is our design hypothesis, not a measured fact.</p></div>
-      <div class="col card warn"><p class="small" style="margin:0"><b>Only 1 of 208</b> records mentions accessible transport: a limit of a public, mostly-Reddit sample, not proof the need is rare. In records about a specific household, <b>chronic medication</b> is the second most common need (7 of 34), after information.</p></div>
-    </div>
-    <p class="xs muted" style="margin-top:auto">Dataset: 208 de-identified public posts, 2021 to 2026; model-coded fields are not validated, so these are directional, not a census. Every claim and its URL: <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener"><b>story/evidence.md</b></a> and the Sources slide (13).</p>
-  </div>
-  <aside class="notes">
-    <h4>0:25 to 1:05 · Verified problem (40 s)</h4>
-    <p>"These are verified numbers, and the sources are in our evidence one-pager." Jasper about twenty-five thousand; Fort McMurray more than eighty thousand.</p>
-    <p>"The organisers gave us 208 real, de-identified posts from eight Canadian wildfires. Forty-one percent involve information and navigation: where to go, how to get or give help. By our reading, about half of the requests come from people asking where they can help. Goodwill isn't the bottleneck, finding each other is."</p>
-    <p>Honest caveat in one line: "The coded fields aren't validated, so treat these as directional."</p>
-    <p>If asked about the one accessible-transport record: "That's a sample limit. Low counts may reflect who posts publicly, not true need."</p>
-  </aside>
-</section>
-
-<!-- 4 ONE PICTURE -->
-<section class="slide" data-time="1:05" data-sec="How it works">
-  <div class="body">
-    <h2>Lantern, Pass and Pay: one record, three moments</h2>
-    <div class="flow">
-      <div class="step"><span class="tag">Typed, pasted or transcribed</span><h3>Messy posts</h3><p>Fictional examples written as Facebook, Reddit, SMS, email and voice posts, in six languages, with duplicates, a scam and an injection attempt. No live channel feeds.</p></div>
-      <div class="arrow">→</div>
-      <div class="step l"><span class="tag">1 · Lantern</span><h3>Help that finds you</h3><p>AI turns a story into a structured record, shows "here's what I understood", collapses duplicates, and matches with hard constraints (no stairs for a walker). Health, child and fraud cases go to a human.</p></div>
-      <div class="arrow">→</div>
-      <div class="step p"><span class="tag">2 · Lantern Pass</span><h3>Carry it everywhere</h3><p>Sign in once (Alberta.ca, simulated). One pass. Reception, lodging, pharmacy, funding and "I'm safe" desks scan it and see only their slice.</p></div>
-      <div class="arrow">→</div>
-      <div class="step y"><span class="tag">3 · Lantern Pay</span><h3>Spend with dignity</h3><p>A cashier scans the pass, the holder enters a PIN, and the purchase is deducted from a relief allowance. Government sees it live; the merchant's payable is tracked.</p></div>
-    </div>
-    <div class="row" style="margin-top:28px">
-      <div class="col card info"><p class="small" style="margin:0"><b>The QR holds no personal data.</b> It is an opaque, revocable code. Balances live in the program's ledger. The pass screen (and a Wallet card) shows its holder a first name and balances.</p></div>
-      <div class="col card info"><p class="small" style="margin:0"><b>Funding is a program decision.</b> Who funds an allowance, how much, the categories and who is eligible are not ours to set. Tonight's demo rules (caps, categories, matching) are set in code and demo settings.</p></div>
-    </div>
-  </div>
-  <aside class="notes">
-    <h4>1:05 · One picture (10 s, then straight to demo)</h4>
-    <p>"Three parts, one record. Lantern understands. The Pass carries it. Pay closes the loop." Then go to the live demo.</p>
-    <p>If asked: the demo Pass uses separately seeded fictional households (Priya's is one). Ordinary intake does not create a pass account; linking the two is a future step.</p>
-  </aside>
-</section>
-
-<!-- 5 DEMO LANTERN -->
-<section class="slide" data-time="1:15" data-sec="Live demo 1 · Help that finds you">
-  <div class="body">
-    <div class="row" style="align-items:center;gap:16px"><span class="tag live">Live demo</span><h2 style="margin:0">Help that finds you</h2></div>
-    <div class="row" style="margin-top:26px">
-      <div class="col demo">
-        <h3>Intake</h3>
-        <p class="url">lantern-app…azurecontainerapps.io/</p>
-        <ul class="small"><li>Type or paste Priya's post (screens in English or French)</li><li>"Here's what I understood": 2 people, 1 dog, walker, no stairs, Jasper → Edmonton, medication</li><li>Phone, email and likely surnames masked before storage or the model (heuristic; synthetic text only)</li><li>Health-critical, so a human reviews it</li></ul>
+  <main class="viewport" id="main">
+    <div class="stage" id="stage">
+<!-- SLIDES:START -->
+<!-- THESIS: Government activates household-ready support; one pass connects the response.
+OWN-WORLD: Supplied Azure Daylight briefing, offline typography, official Fluent icons and signal flows.
+STORY: Draw an area, tailor support, issue a pass, record a service, see the program ledger.
+FIRST VIEWPORT: Human-readable promise on the left; a government-to-service signal path on the right.
+FORM: Brief-pinned Innovation walkthrough, 16 slides. No ask, limits or pitch scaffolding. -->
+<section class="slide title" id="welcome" data-chapter="Walkthrough" data-title="Help that finds you" data-nosource>
+  <div class="title-grid">
+    <div class="title-copy">
+      <div class="eyebrow rv" style="--i:0">Lantern · Innovation walkthrough</div>
+      <h1 class="rv" style="--i:1">Help that <b>finds you</b></h1>
+      <p class="lede rv" style="--i:2">Government activates support for an affected area. Each household gets a tailored pass. Providers deliver the services, and the program sees how support is used.</p>
+      <div class="title-meta rv" style="--i:3">
+        <div><b>One response</b><span>From area to household</span></div>
+        <div><b>One pass</b><span>Across services</span></div>
       </div>
-      <div class="col demo">
-        <h3>Coordinator board</h3>
-        <p class="url">lantern-app…azurecontainerapps.io/board</p>
-        <ul class="small"><li>Load the scenario posts; duplicates collapse; <b>counters are measured live</b></li><li>Marguerite → Dale's ground-floor suite, with "why this match"</li><li>The earlier walk-up is skipped (stairs)</li><li>Deposit scam and prompt injection: held</li><li>Wheelchair van: <b>gap shown</b>, not hidden</li></ul>
-      </div>
+      <p class="small muted rv" style="--i:4;margin-top:30px">A working local demonstration with fictional places, households and CAD amounts.</p>
     </div>
-    <p class="xs muted" style="margin-top:auto">Both sides must consent before a match is confirmed; the demo stores no phone or address and exchanges no contact details. The AI never gives medical advice. Reference set: 41 fictional labelled posts in 5 channel styles and 6 languages; the board shows what the engine actually finds. If asked: with rules only (no AI), it found all 14 labelled matches with no forbidden pair; one translated cross-post stayed separate, so 24 records instead of 23 (app/README.md).</p>
-  </div>
-  <aside class="notes">
-    <h4>1:05 to 1:35 · Help that finds you (30 s)</h4>
-    <p>Set it up in one line: "When an order goes out, the program could send everyone in the zone one link: tell us what you need." That outreach is a concept; today the App takes what people type or paste in.</p>
-    <p>Paste p01. Read the understood card aloud: "Two people, one dog, walker, no stairs, Edmonton, medication runs out tomorrow."</p>
-    <p>Board: say the numbers that are ON SCREEN; do not quote a scripted number. Click Priya's request: "It skipped the cheaper walk-up because Marguerite can't do stairs. It held the deposit scam. It refused an instruction hidden inside a post. And it shows the gap: nobody has offered a wheelchair van."</p>
-    <p>If the model is slow, the rules parser still works; say "it falls back to rules, so it never blocks".</p>
-    <p>Open the App about a minute before presenting: it scales to zero when idle, so the first load can take more than 10 s, and idling resets the board to its seed.</p>
-  </aside>
-</section>
-
-<!-- 6 DEMO PASS -->
-<section class="slide" data-time="1:35" data-sec="Live demo 2 · Carry it everywhere">
-  <div class="body">
-    <div class="row" style="align-items:center;gap:16px"><span class="tag live">Live demo</span><h2 style="margin:0">Carry it everywhere</h2></div>
-    <div class="row" style="margin-top:26px">
-      <div class="col demo">
-        <h3>Priya's pass</h3>
-        <p class="url">lantern-pass…azurecontainerapps.io/signin</p>
-        <ul class="small"><li>Sign in: "Alberta.ca Account (simulated, not connected)"</li><li>One pass for the household: lodging, grocery allowance, pharmacy support, "I'm safe" check-in</li><li>Live balance and an activity log: "Pharmacy checked your pass"</li><li>QR = opaque code; spending needs a PIN</li></ul>
-      </div>
-      <div class="col demo">
-        <h3>Desks see only their slice</h3>
-        <p class="url">lantern-pass…azurecontainerapps.io/desk</p>
-        <ul class="small"><li>Reception scans: household, accessibility, lodging confirmed. Nothing to re-type.</li><li>Pharmacy: "verified evacuee", patient-shared medication list (marked unverified); the pharmacist's own process decides</li><li>Tracing: "OK to tell Priya: safe". Shared only with whom Marguerite chose.</li></ul>
-      </div>
-    </div>
-    <div class="card warn" style="margin-top:22px"><p class="xs" style="margin:0"><b>Web pass, plus Apple and Google Wallet.</b> Both badges are live. A fictional [TEST ONLY] pass was saved to Google Wallet web with user approval on Dec 1; access is limited to issuer users/test accounts pending publishing approval. Apple signs the pass and offers an installation QR. Physical phone installation, Android QR handoff and instant push are not claimed. No smartphone? Print the pass or ask reception for a guest pass. The pass is never a prerequisite for help.</p></div>
-  </div>
-  <aside class="notes">
-    <h4>1:35 to 2:50 · Pass and desks (75 s)</h4>
-    <p>Sign in as Priya T. (demo PIN 2468). Her pass already exists (a replacement was issued during testing): open it. Do not reset the demo or create a new pass. Show allocations, the current balances and "where to use it".</p>
-    <p>Switch to /desk (desk passcode from your private notes) as reception, scan the QR: "Aisha sees what she needs and nothing else. No retyping." Switch the role to tracing: "the tracing desk only learns: OK to tell Priya she's safe."</p>
-    <p>Say: "Both Wallet badges are live. The fictional test pass was saved to Google Wallet web with user approval on Dec 1. Google access is still limited to issuer users and test accounts pending publishing approval. Apple signs the pass and offers an installation QR." Do not turn that web save into a claim of physical Android installation or Android QR handoff: neither is verified. Physical Apple installation and live push receipt are also unconfirmed. Keep using the existing pass; do not reset or reissue it.</p>
-  </aside>
-</section>
-
-<!-- 7 DEMO PAY -->
-<section class="slide" data-time="2:50" data-sec="Live demo 3 · Spend with dignity">
-  <div class="body">
-    <div class="row" style="align-items:center;gap:16px"><span class="tag live">Live demo</span><h2 style="margin:0">Spend with dignity</h2><span class="tag sim" style="margin-left:auto">Prototype amounts · simulated · no real money</span></div>
-    <div class="row" style="margin-top:22px">
-      <div class="col">
-        <div class="demo">
-          <h3>Northfield Market (fictional), Store #1 Edmonton West</h3>
-          <p class="url">lantern-pay…azurecontainerapps.io/</p>
-          <p class="xs muted" style="margin:0 0 8px"><b>Measured earlier today on the hosted demo</b> (a historical sequence). Live, we use the balance on screen.</p>
-          <div class="receipt">
-            Grocery allowance <span style="float:right">$200.00</span><br>
-            Purchase, PIN OK <span style="float:right">− $43.18</span><br>
-            <b>Remaining</b> <span style="float:right"><b>$156.82</b></span><br>
-            Purchase $190.00 <span style="float:right;color:var(--bad)"><b>declined</b></span><br>
-            <span class="xs">"Up to $156.82 available." Nothing debited.</span><br>
-            Program top-up <span style="float:right">+ $100.00</span><br>
-            <b>Groceries</b> <span style="float:right"><b>$256.82</b></span> · pharmacy $50.00
-          </div>
-        </div>
-      </div>
-      <div class="col">
-        <div class="demo" style="height:100%">
-          <h3>Government view</h3>
-          <p class="url">lantern-pay…azurecontainerapps.io/gov</p>
-          <ul class="small"><li>Each redemption appears live (web views updated within about 3 s on the hosted demo)</li><li>Issued = redeemed + remaining + voided, per allowance and in total</li><li>Merchant payable and settlement batches (simulated)</li><li>Pause a merchant, revoke an allowance, export CSV</li></ul>
-          <p class="xs muted">The cashier sees a first name, "verified", the category and what's available. No household id, no other allowances, no story.</p>
-        </div>
-      </div>
-    </div>
-    <p class="xs muted" style="margin-top:auto">Amounts are illustrative prototype values measured on our hosted demo, not facts about any program. No current Alberta grocery allowance, grocer partnership or settlement process is claimed. Merchants are fictional.</p>
-  </div>
-  <aside class="notes">
-    <h4>2:50 to 3:50 · Spend (60 s)</h4>
-    <p>The receipt on this slide is the sequence measured earlier today. Do NOT replay $43.18 and $190 on the shared pass: its balance has moved, so $190 could now be approved. Never reset the shared ledger.</p>
-    <p>Live: cashier Mei at Northfield Market (fictional) scans Priya's pass. Read the groceries balance on screen. Charge a small amount (say $12.50); the holder enters the PIN: "Approved. Same dignity as any other card at the till." Then try an amount above the balance on screen: "Declined, calmly, with the amount available. Nothing was taken."</p>
-    <p>Switch to /gov (already signed in with the officer passcode): "The program sees it within seconds, and the books balance: issued equals redeemed plus remaining plus voided." Skip the top-up unless there is time; if you do one, say the new balance shown on screen.</p>
-    <p>If the network fails, point at the receipt and say "measured earlier today".</p>
-    <p>Precedent if asked: Alberta issued preloaded debit cards to Fort McMurray evacuees in 2016 and 1,100 people showed up at two Calgary sites on day one; US D-SNAP loads grocery benefits redeemable at authorized retailers.</p>
-  </aside>
-</section>
-
-<!-- 8 PRIVACY & SECURITY -->
-<section class="slide" data-time="3:50" data-sec="Privacy and security">
-  <div class="body">
-    <h2>Privacy and security by design</h2>
-    <div class="row">
-      <div class="col card blue"><h3>Least data, least view</h3><ul class="small ticks tight"><li>QR holds only an opaque, revocable code: no name, no balance</li><li>Each desk sees only its role's fields; every scan is logged and visible to the holder</li><li>Phones, emails, addresses and likely surnames masked at intake (heuristic, not a de-identification guarantee)</li><li>Both sides consent before a match; the demo stores and shares no contact details</li><li>Spending needs a PIN; 3 wrong tries locks for 10 minutes</li></ul></div>
-      <div class="col card brand"><h3>AI with guardrails</h3><ul class="small ticks tight"><li>Structured output against a fixed schema; "here's what I understood" before anything is saved</li><li>Health, child, fraud and injection cases go to a human</li><li>Text inside a post is data, never instructions; injection attempts never reach the model</li><li>Rules fallback: no model, still works</li><li>No medical advice: pharmacist, 811</li></ul></div>
-      <div class="col card ok"><h3>Platform</h3><ul class="small ticks tight"><li>Azure, Canada Central resources</li><li>Managed identity; no model keys (key auth disabled)</li><li>Secrets as platform references, never in code; Apple Wallet signing via 3 Key Vault references scoped to Pass</li><li>Synthetic data only tonight</li></ul><p class="xs muted" style="margin-top:10px">Honest note: the small model uses Azure Global Standard deployment; Canadian-only processing would need a regional deployment.</p></div>
-    </div>
-    <p class="xs muted" style="margin-top:auto">Real use would need a Privacy Impact Assessment, a security assessment and program and partner agreements. Sign-in, staff roles and settlement are simulated.</p>
-  </div>
-  <aside class="notes">
-    <h4>3:50 to 4:15 · Privacy and security (25 s)</h4>
-    <p>Speak to the CIO: "The QR is a key, not a record. Every desk sees a slice. Every scan shows up in the holder's own activity log. The model has no keys, it uses managed identity, and anything health, child, fraud or injection goes to a person."</p>
-    <p>Volunteer the limit before they ask: "Our model deployment is Global Standard; for production we'd pin processing to Canada."</p>
-  </aside>
-</section>
-
-<!-- 9 EQUITY -->
-<section class="slide" data-time="4:15" data-sec="Health equity and dignity">
-  <div class="body">
-    <h2>Health equity: the hardest constraints come first</h2>
-    <div class="row">
-      <div class="col card ok"><h3>Accessibility is a hard rule</h3><p class="small">A walker is never matched to stairs. Oxygen goes to an offer that has it. A wheelchair van that doesn't exist shows as a <b>gap</b>, so a human can fill it.</p></div>
-      <div class="col card blue"><h3>Your language, your words</h3><p class="small">Intake and Pass screens in English and French. Posts in six languages are understood; with the model, the card restates in the person's language, and the rules fallback keeps their own words.</p></div>
-      <div class="col card brand"><h3>No phone? Still served.</h3><p class="small">A printed pass, a guest pass, or assisted issue at reception. The pass is never a prerequisite, and the till always has a normal way to pay.</p></div>
-    </div>
-    <div class="row" style="margin-top:24px">
-      <div class="col card info"><p class="small" style="margin:0"><b>Health, not just logistics:</b> chronic medication is the second most common need in household records. Lantern flags it for a human and points to the pharmacist's existing process. The aim, not a guarantee: a 78-year-old doesn't go a night without her pills.</p></div>
-      <div class="col card info"><p class="small" style="margin:0"><b>Less stress, less load:</b> help comes looking for you, you see what was understood, and you know who will see what. Hosts get one clear request instead of fourteen threads.</p></div>
-    </div>
-    <p class="xs muted" style="margin-top:auto">Automated accessibility checks were run during the build; there has been no formal independent accessibility audit. Pay has five known findings on its signed-in screens; their fixes are not live yet, because redeploying resets the shared demo ledger.</p>
-  </div>
-  <aside class="notes">
-    <h4>4:15 to 4:40 · Equity (25 s)</h4>
-    <p>"Equity means the person with the walker, the oxygen, the language, or no smartphone is served first, not last. Our dataset had one accessible-transport record out of 208, which may say more about who posts publicly than about need. Lantern treats access as a hard rule and shows the gap instead of hiding it."</p>
-  </aside>
-</section>
-
-<!-- 10 HONEST LIMITS -->
-<section class="slide" data-time="4:30" data-sec="Honest limits">
-  <div class="body">
-    <h2>What's verified, and what isn't</h2>
-    <div class="vs">
-      <div class="card ok"><span class="tag ver">Verified, with sources</span><ul class="small ticks" style="margin-top:12px"><li>Evacuations of tens of thousands (Jasper 2024, Fort McMurray 2016)</li><li>Alberta offered preloaded debit cards to Fort McMurray evacuees in 2016; 1,100 people came to two Calgary sites on day one</li><li>Register once already exists: BC's Evacuee Registration &amp; Assistance tool</li><li>Wallet emergency passes exist (ADAC, Germany)</li><li>Grocery benefits redeemable at authorized retailers (US D-SNAP)</li><li>Alberta pharmacists can adapt or renew prescriptions in an emergency</li></ul></div>
-      <div class="card bad"><span class="tag no">Not claimed</span><ul class="small cross" style="margin-top:12px"><li>Any current Alberta grocery allowance, grocer partnership or settlement process. The $200 is illustrative.</li><li>Any public Alberta.ca Account sign-in path for third parties</li><li>Any Alberta "safe and well" registry; ours is consent-only check-in</li><li>Endorsement by any government, grocer, pharmacy, Red Cross or Blue Cross</li><li>Real money, payments or settlement tonight</li><li>Live Facebook, Reddit, SMS or voice feeds: posts are typed, pasted or transcribed</li></ul></div>
-    </div>
-    <p class="xs muted" style="margin-top:auto">Dataset caveat: public, mostly Reddit, de-identified, without source text; only relevance was hand-validated. Our 41-post test set is fictional, written in its spirit, not copied from it. Links for every item: slide 13 and <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener">story/evidence.md</a>.</p>
-  </div>
-  <aside class="notes">
-    <h4>4:30 to 4:40 · Honest limits (10 s; longer in Q&amp;A)</h4>
-    <p>"Everything on the left has a source URL. Everything on the right we deliberately do not claim. The $200 is a stand-in for whatever a program decides."</p>
-  </aside>
-</section>
-
-<!-- 11 PATH & ASK -->
-<section class="slide" data-time="4:40" data-sec="Path to real use">
-  <div class="body">
-    <h2>Path to real use, and our ask</h2>
-    <div class="row" style="gap:36px">
-      <div class="col">
-        <table>
-          <tr><th style="width:150px">Step</th><th>What it takes</th></tr>
-          <tr><td><b>1 · Lantern</b></td><td class="small">Pilot the matching board with one reception centre or mutual-aid group on synthetic, then consented, data. No government integration needed.</td></tr>
-          <tr><td><b>2 · Pass</b></td><td class="small">Desk-issued passes at reception; real identity only through an approved Alberta.ca Account integration, privacy impact assessment and security review.</td></tr>
-          <tr><td><b>3 · Pay</b></td><td class="small">A program owner sets amounts and eligibility; a merchant partner pilot; settlement through existing government payment rails.</td></tr>
-        </table>
-        <div class="card info" style="margin-top:22px"><p class="small" style="margin:0"><b>Ask:</b> 30 minutes with the people who run reception centres and evacuee supports to test "help that finds you" against a real intake form, and a sandbox conversation about Alberta.ca Account.</p></div>
-      </div>
-      <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
-        <div class="qr" role="img" aria-label="QR code linking to the Lantern live demo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 41 41" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h41v41H0z"/><path stroke="#333333" d="M2 2.5h7m3 0h2m2 0h2m1 0h2m3 0h2m1 0h1m2 0h1m1 0h7M2 3.5h1m5 0h1m2 0h2m2 0h4m1 0h1m1 0h2m4 0h2m2 0h1m5 0h1M2 4.5h1m1 0h3m1 0h1m1 0h2m1 0h2m1 0h1m3 0h5m3 0h1m3 0h1m1 0h3m1 0h1M2 5.5h1m1 0h3m1 0h1m1 0h4m1 0h1m2 0h2m1 0h2m1 0h1m2 0h3m2 0h1m1 0h3m1 0h1M2 6.5h1m1 0h3m1 0h1m1 0h1m3 0h1m3 0h4m1 0h3m6 0h1m1 0h3m1 0h1M2 7.5h1m5 0h1m1 0h2m1 0h1m4 0h2m6 0h1m1 0h2m2 0h1m5 0h1M2 8.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M10 9.5h2m1 0h1m4 0h4m1 0h1m4 0h1m1 0h1M2 10.5h1m1 0h5m2 0h1m3 0h4m5 0h1m1 0h3m1 0h1m1 0h5M3 11.5h1m1 0h2m2 0h1m1 0h4m1 0h2m2 0h2m1 0h1m1 0h1m4 0h1m2 0h1m3 0h1M2 12.5h5m1 0h2m3 0h1m3 0h3m2 0h1m1 0h1m1 0h1m2 0h3m2 0h2m1 0h2M2 13.5h1m6 0h3m2 0h1m1 0h2m2 0h6m2 0h3m1 0h1m5 0h1M2 14.5h3m1 0h4m1 0h2m2 0h1m1 0h1m1 0h1m1 0h2m1 0h2m1 0h3m1 0h2m1 0h5M2 15.5h2m1 0h1m1 0h1m2 0h1m5 0h1m1 0h1m1 0h2m1 0h1m1 0h1m2 0h1m1 0h1m2 0h1M3 16.5h1m4 0h2m4 0h1m1 0h3m1 0h1m1 0h2m2 0h2m1 0h1m2 0h4m1 0h2M2 17.5h1m1 0h1m1 0h2m1 0h1m2 0h1m1 0h1m8 0h2m3 0h1m2 0h4m2 0h2M2 18.5h2m1 0h6m2 0h2m1 0h2m2 0h2m2 0h1m1 0h9m1 0h1m1 0h1M2 19.5h2m5 0h1m2 0h3m2 0h2m2 0h5m4 0h1m2 0h1m1 0h1m1 0h1M2 20.5h2m1 0h1m2 0h1m3 0h1m3 0h1m5 0h2m5 0h1m2 0h1m4 0h2M2 21.5h1m2 0h1m1 0h1m4 0h2m4 0h1m4 0h2m1 0h1m4 0h3m4 0h1M2 22.5h4m2 0h2m6 0h1m2 0h4m1 0h2m1 0h2m1 0h3m1 0h3M4 23.5h1m6 0h1m1 0h1m2 0h1m1 0h2m1 0h1m1 0h3m1 0h2m1 0h1m4 0h1M5 24.5h2m1 0h2m3 0h1m1 0h3m1 0h1m2 0h2m3 0h5m1 0h3m1 0h2M5 25.5h2m2 0h3m2 0h1m3 0h3m1 0h2m2 0h1m1 0h3m1 0h3M2 26.5h4m2 0h2m2 0h3m3 0h1m2 0h1m2 0h7m1 0h3m1 0h2M2 27.5h1m1 0h2m1 0h1m2 0h1m2 0h1m3 0h1m2 0h6m4 0h1m2 0h1m1 0h1M2 28.5h1m1 0h1m1 0h1m1 0h2m3 0h2m1 0h4m3 0h2m4 0h3m2 0h1m1 0h3M2 29.5h1m2 0h2m2 0h1m1 0h2m1 0h2m1 0h1m3 0h3m2 0h1m2 0h1m3 0h2m3 0h1M2 30.5h1m1 0h1m2 0h3m4 0h1m1 0h2m1 0h1m1 0h1m2 0h1m1 0h2m1 0h9M10 31.5h3m7 0h2m1 0h1m1 0h1m1 0h1m1 0h2m3 0h2M2 32.5h7m3 0h3m1 0h2m2 0h1m2 0h1m3 0h2m1 0h1m1 0h1m1 0h1m1 0h3M2 33.5h1m5 0h1m1 0h1m1 0h1m1 0h1m1 0h2m3 0h1m1 0h1m1 0h1m4 0h1m3 0h2m1 0h2M2 34.5h1m1 0h3m1 0h1m1 0h3m2 0h3m2 0h1m3 0h1m1 0h9m1 0h1m1 0h1M2 35.5h1m1 0h3m1 0h1m1 0h1m4 0h4m2 0h1m1 0h3m1 0h3m1 0h2m1 0h1m3 0h1M2 36.5h1m1 0h3m1 0h1m1 0h5m1 0h1m2 0h1m2 0h3m1 0h3m2 0h1m5 0h2M2 37.5h1m5 0h1m2 0h1m3 0h2m1 0h1m1 0h2m1 0h2m4 0h3m2 0h1m3 0h1M2 38.5h7m1 0h2m2 0h1m1 0h1m1 0h3m1 0h1m1 0h1m2 0h2m5 0h5"/></svg></div>
-        <div class="small"><b>Try it now</b></div>
-        <div class="url" style="max-width:320px;text-align:center">lantern-app.wittywater-928fe7f0.canadacentral.azurecontainerapps.io</div>
-      </div>
+    <div class="title-art" aria-hidden="true">
+      <svg viewBox="0 0 720 810" class="dia">
+        <defs><pattern id="ttl-grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" style="stroke:var(--az);stroke-opacity:.09"/></pattern></defs>
+        <rect width="720" height="810" fill="url(#ttl-grid)"/>
+        <path class="flow" d="M200 166V200H460V234M460 306V350H220V384M220 456V490H460V524M460 596V640H220V664"/>
+        <circle cx="200" cy="130" r="36" class="box hl"/><use href="#f-building" x="180" y="110" width="40" height="40" class="ico"/>
+        <text x="256" y="126" class="t2">ACTIVATE</text><text x="256" y="148" class="lbl">government selects the area</text>
+        <circle cx="460" cy="270" r="36" class="box az"/><use href="#f-people" x="440" y="250" width="40" height="40" class="ico"/>
+        <text x="404" y="266" class="t2 r">TAILOR</text><text x="404" y="288" class="lbl r">support for each household</text>
+        <circle cx="220" cy="420" r="36" class="box hl"/><use href="#f-wallet" x="200" y="400" width="40" height="40" class="ico"/>
+        <text x="276" y="416" class="t2">DISPATCH</text><text x="276" y="438" class="lbl">one pass carries the support</text>
+        <circle cx="460" cy="560" r="36" class="box az"/><use href="#f-store" x="440" y="540" width="40" height="40" class="ico"/>
+        <text x="404" y="556" class="t2 r">DELIVER</text><text x="404" y="578" class="lbl r">providers record services</text>
+        <circle cx="220" cy="700" r="66" class="ring pulse"/>
+        <circle cx="220" cy="700" r="36" class="box hl"/><use href="#f-chart" x="200" y="680" width="40" height="40" class="ico"/>
+        <text x="276" y="696" class="t2">SEE</text><text x="276" y="718" class="lbl">service use returns to the program</text>
+      </svg>
     </div>
   </div>
-  <aside class="notes">
-    <h4>4:40 to 5:15 · Path and ask (35 s)</h4>
-    <p>"Step one needs no government at all: a reception centre or mutual-aid group could pilot the board on synthetic, then consented, data. Steps two and three need the right owners: a privacy impact assessment, an identity agreement, and a program that decides the amounts."</p>
-    <p>Close: "Help found Marguerite: one link, one pass, and every desk after that just scanned. Scan the code and try it yourself." Hold on this slide for Q&amp;A.</p>
-  </aside>
 </section>
 
-<!-- 12 RUBRIC -->
-<section class="slide" data-time="Q&amp;A" data-sec="Rubric map">
-  <div class="body">
-    <h2>How Lantern maps to the rubric</h2>
-    <table>
-      <tr><th style="width:300px">Criterion (5 pts each)</th><th>Where we show it</th></tr>
-      <tr><td><b>Creativity</b></td><td class="small">One record carried from a messy post to a pass to a till: AI intake + role-scoped Wallet-style pass + closed-loop relief spending with live government visibility.</td></tr>
-      <tr><td><b>Feasibility</b></td><td class="small">Three live services on Azure (Canada Central), Alberta design system, measured counters and a balanced ledger; each piece has precedent (BC ERA, ADAC Wallet pass, D-SNAP, Alberta's 2016 debit cards).</td></tr>
-      <tr><td><b>Problem-solving &amp; relevance</b></td><td class="small">Built on the organisers' own dataset: 41% information navigation, helpers asking where, chronic medication second only to information in household records, one accessible-transport record in 208.</td></tr>
-      <tr><td><b>Health equity impact</b></td><td class="small">Accessibility and oxygen as hard constraints, health and child cases to a human, posts in six languages understood with English and French screens, no-phone paths, a visible gap list.</td></tr>
-      <tr><td><b>Pitch presentation</b></td><td class="small">One human story, three live demo beats, verified vs not-verified on one slide, and a QR to try it.</td></tr>
-    </table>
-    <p class="xs muted" style="margin-top:auto">Built in one day with GitHub Copilot agents. Repo: <a href="https://github.com/JCrossman/lantern-wildfire-aid" target="_blank" rel="noopener">github.com/JCrossman/lantern-wildfire-aid</a> · <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener">story/evidence.md</a> · <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/qa.md" target="_blank" rel="noopener">story/qa.md</a> · sources on slide 13</p>
-  </div>
-  <aside class="notes">
-    <h4>Backup · Rubric</h4>
-    <p>Use only if asked how it maps to judging, or leave up during Q&amp;A after the QR slide.</p>
-  </aside>
+<section class="slide" id="response-flow" data-chapter="Walkthrough" data-title="One response, five connected moments" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">The connected response</div><h2 class="rv" style="--i:1">One response. <b>Five connected moments.</b></h2><p class="lede rv" style="--i:2">Start with government action, then follow the support all the way to a service event.</p></div>
+  <div class="fill rv" style="--i:3"><div class="track lg" style="--cols:5">
+    <div class="card stop"><span class="pin">1</span><svg class="ic" aria-hidden="true"><use href="#f-globe"/></svg><span class="when">Government</span><h4>Draw the area</h4><p>A boundary selects the households whose synthetic coordinates fall inside it.</p></div>
+    <div class="card stop"><span class="pin">2</span><svg class="ic" aria-hidden="true"><use href="#f-people"/></svg><span class="when">Household support</span><h4>Tailor the package</h4><p>Review needs, choose services and see the combined budget.</p></div>
+    <div class="card stop"><span class="pin">3</span><svg class="ic" aria-hidden="true"><use href="#f-wallet"/></svg><span class="when">Resident</span><h4>Receive one pass</h4><p>The reviewed support becomes one household pass, ready to show.</p></div>
+    <div class="card stop"><span class="pin">4</span><svg class="ic" aria-hidden="true"><use href="#f-store"/></svg><span class="when">Provider</span><h4>Deliver a service</h4><p>A scan simulation shows the relevant allowance and records its use.</p></div>
+    <div class="card stop"><span class="pin">5</span><svg class="ic" aria-hidden="true"><use href="#f-chart"/></svg><span class="when">Program</span><h4>See the outcome</h4><p>Allocation, remaining support and the provider payable stay connected.</p></div>
+  </div></div>
+  <div class="callout rv" style="--i:4">The local loop is interactive. Proactive notifications and provider settlement are envisioned connections.</div>
+  <div class="src"><b>Demo basis</b>Local dispatch model and four role previews · fictional scenario</div>
 </section>
 
-<!-- 13 SOURCES -->
-<section class="slide" data-time="Appendix" data-sec="Sources">
-  <div class="body">
-    <h2>Sources</h2>
-    <div class="row" style="gap:48px">
-      <div class="col"><ol class="srcs">
-        <li><a href="https://www.publicsafety.gc.ca/cnt/trnsprnc/brfng-mtrls/prlmntry-bndrs/20250130/11-en.aspx" target="_blank" rel="noopener">Public Safety Canada</a>: 25,000 ordered to evacuate Jasper, July 2024 (V1)</li>
-        <li><a href="https://www.redcross.ca/in-your-community/alberta/major-responses/past-emergencies/alberta-fires-response-2016" target="_blank" rel="noopener">Canadian Red Cross</a>: 80,000+ evacuated, Fort McMurray 2016 (V2)</li>
-        <li><a href="https://www.cbc.ca/news/canada/edmonton/fort-mcmurray-wildfire-red-cross-donations-1.3576995" target="_blank" rel="noopener">CBC</a>: Alberta's 2016 preloaded debit cards; Red Cross $600 and $300 (V3, V5)</li>
-        <li><a href="https://www.cbc.ca/news/canada/calgary/debit-cards-calgary-fort-mcmurray-evacuees-first-day-1.3577842" target="_blank" rel="noopener">CBC</a>: 1,100 evacuees at two Calgary sites on day one (V4)</li>
-        <li><a href="https://www.redcross.ca/how-we-help/current-emergency-responses/alberta-wildfires-2024/faqs" target="_blank" rel="noopener">Canadian Red Cross FAQ</a>: Jasper 2024 household support (V6)</li>
-        <li><a href="https://ess.gov.bc.ca/" target="_blank" rel="noopener">BC ESS</a> and <a href="https://www2.gov.bc.ca/gov/content/safety/emergency-management/preparedbc/evacuation-recovery/ess-how" target="_blank" rel="noopener">how ESS works</a>: register once with ERA (V7)</li>
-        <li><a href="https://ess.gov.bc.ca/app/uploads/sites/931/2026/05/ESS-Supplier-Quick-Reference-05-2026.pdf" target="_blank" rel="noopener">ESS supplier quick reference</a>: suppliers invoice the province (V8)</li>
-        <li><a href="https://www.passcreator.com/en/case-studies/membership-card-and-emergency-pass-for-adac" target="_blank" rel="noopener">Passcreator case study</a>: ADAC wallet emergency pass; vendor source (V9)</li>
-      </ol></div>
-      <div class="col"><ol class="srcs" start="9">
-        <li><a href="https://www.fns.usda.gov/disaster/factsheet" target="_blank" rel="noopener">USDA FNS</a>: D-SNAP benefits at authorized retailers (V10)</li>
-        <li><a href="https://abpharmacy.ca/news/providing-services-to-albertans-displaced-by-wildfires/" target="_blank" rel="noopener">Alberta College of Pharmacy</a>: adapting or renewing prescriptions (V11)</li>
-        <li><a href="https://www.canada.ca/en/health-canada/services/health-concerns/controlled-substances-precursor-chemicals/policy-regulations/policy-documents/subsection-56-1-class-exemption-community-pharmacists-impacted-emergency-evacuation-canada.html" target="_blank" rel="noopener">Health Canada</a>: 56(1) exemption for controlled-substance renewals (V12)</li>
-        <li><a href="https://www.ab.bluecross.ca/pdfs/pharmacy-benefacts/pharmacy-benefact-1195.pdf" target="_blank" rel="noopener">Alberta Blue Cross Benefact 1195</a>: early refills for evacuees (V13)</li>
-        <li><a href="https://www.ualberta.ca/en/events/public-health/eventclimate-health-hackathon-mutual-aid-for-wildfire-evacuation.html" target="_blank" rel="noopener">Hackathon brief</a>: scattered feeds, missed offers, duplicated resources (V14)</li>
-        <li><a href="https://iaem.cloud/global/Fort-MacMurray-Wildfire-KPMG-Report-June2017.pdf" target="_blank" rel="noopener">KPMG 2016 review (mirror)</a>: extra effort collecting new or the same information (P1, partly verified)</li>
-        <li><a href="https://www2.gov.bc.ca/assets/gov/public-safety-and-emergency-services/emergency-preparedness-response-recovery/embc/bc-flood-and-wildfire-review-addressing-the-new-normal-21st-century-disaster-management-in-bc-web.pdf?cmp=1" target="_blank" rel="noopener">BC 2018 flood and wildfire review</a>: inconsistent information heightened stress; paper registration a weakness (P2, partly verified)</li>
-      </ol></div>
+<section class="slide chapter" id="ch-activate" data-chapter="Government activates" data-title="Start with the affected area" data-nosource>
+  <div class="big" aria-hidden="true">01</div><div class="eyebrow rv" style="--i:0">Government activates</div>
+  <h2 class="rv" style="--i:1">Start with <b>the affected area</b></h2>
+  <p class="lede rv" style="--i:2">Draw the border. Review the households. Decide what support should reach them.</p>
+  <div class="agenda rv" style="--i:3"><span class="chip az"><svg aria-hidden="true"><use href="#f-globe"/></svg>Editable boundary</span><span class="chip az"><svg aria-hidden="true"><use href="#f-people"/></svg>Household needs</span><span class="chip az"><svg aria-hidden="true"><use href="#f-money"/></svg>Response budget</span></div>
+  <svg class="chapter-art dia rv" style="--i:4" viewBox="0 0 440 300" aria-hidden="true"><path d="M25 40 170 25 193 175 62 226 18 143Z" class="box hl"/><circle cx="63" cy="83" r="6" class="dot"/><circle cx="139" cy="105" r="6" class="dot"/><circle cx="87" cy="173" r="6" class="dot"/><path d="M193 125H282" class="flow"/><circle cx="330" cy="125" r="42" class="box az"/><use href="#f-people" x="306" y="101" width="48" height="48" class="ico"/></svg>
+</section>
+
+<section class="slide" id="affected-area" data-chapter="Government activates" data-title="Draw the border, shape the response" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Demo · affected-area selection</div><h2 class="rv" style="--i:1">Draw the border. <b>Shape the response.</b></h2><p class="lede rv" style="--i:2">Fixed synthetic coordinates determine who is inside. Moving a corner changes the roster and budget.</p></div>
+  <div class="split wide rv" style="--i:3">
+    <div class="stack"><svg class="dia w" viewBox="0 0 620 440" role="img" aria-label="Fictional Pine Valley: a drawn border includes six Pine Crossing households. Five Riverbank and four West Ridge markers remain outside.">
+      <rect x="1" y="1" width="618" height="438" rx="14" class="box az"/>
+      <path d="M15 18Q35 8 55 28M12 38Q32 25 51 46M550 310Q530 360 595 415M565 290Q540 350 610 400" class="ln thin grey"/>
+      <path d="M310 0C346 67 310 106 329 171S315 265 347 314 328 408 373 440" fill="none" style="stroke:var(--azure-200);stroke-width:22"/>
+      <path d="M0 263Q142 244 284 275T620 254M100 380 124 250 138 55M190 0 199 79 213 149 209 254M482 0 474 149 484 272 465 440" fill="none" style="stroke:var(--surface);stroke-width:7"/>
+      <path d="M70 50H285V240H70Z" class="box hl"/>
+      <g class="dot"><circle cx="112" cy="92" r="6"/><circle cx="209" cy="82" r="6"/><circle cx="258" cy="145" r="6"/><circle cx="180" cy="170" r="6"/><circle cx="99" cy="206" r="6"/><circle cx="230" cy="228" r="6"/></g>
+      <g style="fill:var(--ink-3)"><circle cx="385" cy="90" r="4"/><circle cx="495" cy="117" r="4"/><circle cx="421" cy="164" r="4"/><circle cx="515" cy="206" r="4"/><circle cx="382" cy="230" r="4"/><circle cx="144" cy="325" r="4"/><circle cx="255" cy="354" r="4"/><circle cx="366" cy="328" r="4"/><circle cx="459" cy="359" r="4"/></g>
+      <g class="box hl"><circle cx="70" cy="50" r="7"/><circle cx="285" cy="50" r="7"/><circle cx="285" cy="240" r="7"/><circle cx="70" cy="240" r="7"/></g>
+      <text x="175" y="29" class="t2 c">PINE CROSSING</text><text x="446" y="42" class="t2 c">RIVERBANK</text><text x="292" y="414" class="t2 c">WEST RIDGE</text>
+    </svg><p class="small muted">Illustrative map · not real geography or an evacuation boundary.</p></div>
+    <div class="stack">
+      <div class="card tint"><div class="kpi">6<small>households</small></div><p style="margin-top:12px">17 residents in this drawn area.</p></div>
+      <ul class="ticks"><li>Click or tap to place corners; finish the border.</li><li>Drag corners or use arrow keys to edit.</li><li>Presets select the same coordinates without drawing.</li></ul>
+      <div class="callout">Empty and crossing borders stop the plan until the area is corrected.</div>
     </div>
-    <p class="xs muted" style="margin-top:auto">Dataset: Wildfire Collective Hackathon mutual-aid dataset, release of Nov 24 2026 (organisers' copy; model-coded fields not validated). Exact wording, caveats and what we never claim: <a href="https://github.com/JCrossman/lantern-wildfire-aid/blob/main/story/evidence.md" target="_blank" rel="noopener">story/evidence.md</a>. Prototype numbers are ours, not facts about any program. Links open in a new tab.</p>
   </div>
-  <aside class="notes">
-    <h4>Appendix · Sources</h4>
-    <p>Leave up if a judge asks for a source. Each link opens in a new tab; the deck stays where it is.</p>
-  </aside>
+  <div class="src"><b>Demo basis</b>AffectedAreaMap.tsx · dispatch-model.ts · 15 fixed fictional locations</div>
 </section>
 
-</main>
+<section class="slide brief" id="household-support" data-chapter="Government activates" data-title="Support is personal" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Demo · tailor the support</div><h2 class="rv" style="--i:1">An area is selected. <b>Support is personal.</b></h2><p class="lede rv" style="--i:2">Three of the six selected households show why one package should not mean one-size-fits-all.</p></div>
+  <div class="fill rv" style="--i:3">
+    <table class="t roomy"><thead><tr><th>Household</th><th>Reported needs</th><th>Support to review</th></tr></thead><tbody>
+      <tr><td data-label="Household">Maya · 2 people, 1 pet</td><td data-label="Reported needs">Oxygen equipment, powered device, evacuation assistance</td><td data-label="Support to review">Lodging, food, transport, health reserve and pet care</td></tr>
+      <tr><td data-label="Household">Samir · 4 people</td><td data-label="Reported needs">Medication refrigeration</td><td data-label="Support to review">Food, lodging, transport and a health reserve</td></tr>
+      <tr><td data-label="Household">Elise · 1 person</td><td data-label="Reported needs">Mobility and evacuation assistance</td><td data-label="Support to review">Accessible transport, lodging and food</td></tr>
+    </tbody></table>
+    <div class="iconrow"><span class="chip"><svg aria-hidden="true"><use href="#f-bed"/></svg>Lodging</span><span class="chip"><svg aria-hidden="true"><use href="#f-cart"/></svg>Food &amp; essentials</span><span class="chip"><svg aria-hidden="true"><use href="#f-car"/></svg>Transport</span><span class="chip"><svg aria-hidden="true"><use href="#f-heart"/></svg>Health support</span><span class="chip"><svg aria-hidden="true"><use href="#f-dog"/></svg>Pets</span></div>
+  </div>
+  <div class="callout rv" style="--i:4">Select a household to tailor its services. Lodging is one part of the support, not the whole story.</div>
+  <div class="src"><b>Demo basis</b>Synthetic profiles and service choices in dispatch-model.ts · reports are unverified</div>
+</section>
+
+<section class="slide" id="response-budget" data-chapter="Government activates" data-title="See the response budget" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Demo · response budget</div><h2 class="rv" style="--i:1">See the whole response <b>before dispatch.</b></h2><p class="lede rv" style="--i:2">Six Pine Crossing households, seventeen residents, three days and nights.</p></div>
+  <div class="split rv" style="--i:3">
+    <div class="stack"><div class="kpi">$6,245<small>CAD</small></div><p class="lede">Planned support across the selected households.</p><div class="callout">Changing the border, household selection, services or support period changes the rollup.</div><p class="small muted">Illustrative rates, not policy or quotes. Allocations are reserves, not bookings or spending.</p></div>
+    <div class="stack"><table class="t roomy"><thead><tr><th>Service</th><th>Basis</th><th>Planned</th></tr></thead><tbody>
+      <tr><td data-label="Service">Lodging</td><td data-label="Basis">6 × 3 nights × $180</td><td data-label="Planned">$3,240</td></tr>
+      <tr><td data-label="Service">Food &amp; essentials</td><td data-label="Basis">17 × 3 days × $35</td><td data-label="Planned">$1,785</td></tr>
+      <tr><td data-label="Service">Transport</td><td data-label="Basis">5 × $80 + 1 × $160</td><td data-label="Planned">$560</td></tr>
+      <tr><td data-label="Service">Health reserve</td><td data-label="Basis">3 × $120, one time</td><td data-label="Planned">$360</td></tr>
+      <tr><td data-label="Service">Pet support</td><td data-label="Basis">4 × 3 days × $25</td><td data-label="Planned">$300</td></tr>
+    </tbody></table></div>
+  </div>
+  <div class="src"><b>Demo basis</b>Default recommended services, 3-day planning period · dispatch-model.ts</div>
+</section>
+
+<section class="slide" id="ems-handoff" data-chapter="Government activates" data-title="Bring the right questions to EMS" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Demo · EMS perspective</div><h2 class="rv" style="--i:1">Bring the right questions <b>to the EMS handoff.</b></h2><p class="lede rv" style="--i:2">Equipment and assistance needs are coordination prompts, separate from funding decisions.</p></div>
+  <div class="fill rv" style="--i:3">
+    <table class="t roomy"><thead><tr><th>Reported flag</th><th>Useful handoff prompt</th><th>Human verification</th></tr></thead><tbody>
+      <tr><td data-label="Reported flag"><svg aria-hidden="true"><use href="#f-heart"/></svg>Oxygen / powered equipment</td><td data-label="Useful handoff prompt">Equipment reported; backup supply and power unverified</td><td data-label="Human verification">Clinical team confirms equipment and transport needs</td></tr>
+      <tr><td data-label="Reported flag"><svg aria-hidden="true"><use href="#f-pill"/></svg>Medication refrigeration</td><td data-label="Useful handoff prompt">Cold storage access needs confirmation</td><td data-label="Human verification">Pharmacist confirms handling requirements</td></tr>
+      <tr><td data-label="Reported flag"><svg aria-hidden="true"><use href="#f-access"/></svg>Mobility / evacuation help</td><td data-label="Useful handoff prompt">Step-free vehicle or household pickup requested</td><td data-label="Human verification">Trained staff confirm transfer and pickup arrangements</td></tr>
+    </tbody></table>
+    <div class="callout">The demo adds fictional pickup and communication details. It does not assign clinical acuity, confirm routes or contact EMS.</div>
+  </div>
+  <div class="src"><b>Demo basis</b>Synthetic handoff prompts in dispatch-model.ts; not clinical guidance</div>
+</section>
+
+<section class="slide chapter" id="ch-pass" data-chapter="One household pass" data-title="Send support before another form" data-nosource>
+  <div class="big" aria-hidden="true">02</div><div class="eyebrow rv" style="--i:0">One household pass</div>
+  <h2 class="rv" style="--i:1">Send support <b>before another form.</b></h2>
+  <p class="lede rv" style="--i:2">Government reviews the package, then creates the pass. The product direction is proactive delivery to the household.</p>
+  <div class="agenda rv" style="--i:3"><span class="chip az"><svg aria-hidden="true"><use href="#f-check"/></svg>Review and confirm</span><span class="chip az"><svg aria-hidden="true"><use href="#f-wallet"/></svg>Local pass ready</span><span class="chip"><svg aria-hidden="true"><use href="#f-mail"/></svg>Outreach envisioned</span></div>
+  <svg class="chapter-art dia rv" style="--i:4" viewBox="0 0 440 300" aria-hidden="true"><circle cx="70" cy="150" r="34" class="box az"/><use href="#f-building" x="50" y="130" width="40" height="40" class="ico"/><path d="M104 150H274" class="flow"/><rect x="280" y="65" width="124" height="170" rx="18" class="box hl"/><use href="#f-wallet" x="312" y="102" width="60" height="60" class="ico"/><path d="M304 184H380M304 202H364" class="ln"/></svg>
+</section>
+
+<section class="slide" id="the-pass" data-chapter="One household pass" data-title="Maya's household pass" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Demo · resident perspective</div><h2 class="rv" style="--i:1">One household. <b>One support package.</b></h2><p class="lede rv" style="--i:2">Maya opens the pass created from the reviewed plan, then shows the same code at each provider.</p></div>
+  <div class="split even rv" style="--i:3">
+    <div class="stack"><svg class="dia w" viewBox="0 0 540 470" role="img" aria-label="Illustrative local pass for Maya, DEMO-PINE-01: lodging 540 dollars, food 210 dollars, transport 80 dollars, health reserve 120 dollars and pets 75 dollars.">
+      <rect x="80" y="1" width="380" height="468" rx="26" class="box hl"/>
+      <text x="108" y="38" class="t2">LANTERN PASS · LOCAL DEMO</text><use href="#f-lightbulb" x="402" y="20" width="30" height="30" class="ico"/>
+      <text x="108" y="88" class="t1" style="font-size:26px">Maya's household</text>
+      <rect x="108" y="110" width="324" height="60" rx="10" class="box az"/><text x="270" y="146" class="b c mono" style="font-size:20px">DEMO-PINE-01</text>
+      <text x="108" y="211" class="b">Lodging</text><text x="432" y="211" class="b r">$540.00</text>
+      <text x="108" y="251" class="b">Food &amp; essentials</text><text x="432" y="251" class="b r">$210.00</text>
+      <text x="108" y="291" class="b">Transport</text><text x="432" y="291" class="b r">$80.00</text>
+      <text x="108" y="331" class="b">Health reserve</text><text x="432" y="331" class="b r">$120.00</text>
+      <text x="108" y="371" class="b">Pet support</text><text x="432" y="371" class="b r">$75.00</text>
+      <path d="M108 395H432" class="ln thin"/><text x="270" y="429" class="lbl c">One household reference across services</text>
+    </svg></div>
+    <div class="stack"><div class="persona"><div class="av"><svg aria-hidden="true"><use href="#f-people"/></svg></div><div><b>2 people · 1 pet</b><span>Fictional household · three-day example</span></div></div>
+      <p class="lede">The allowance is already selected. The resident does not start again at every service desk.</p>
+      <ul class="ticks"><li>Lodging $540; food $210; transport $80; health reserve $120; pet support $75.</li><li>Continue directly to the provider simulation.</li><li>Use an assisted or printed handoff when needed.</li></ul>
+      <p class="small muted">The local code stays in this demonstration; it is not a live Wallet or companion-app credential.</p>
+    </div>
+  </div>
+  <div class="src"><b>Demo basis</b>Resident pass preview · Dispatch.tsx · illustrative $1,025 household allocation</div>
+</section>
+
+<section class="slide" id="assisted-access" data-chapter="One household pass" data-title="With or without a phone">
+  <div class="head"><div class="eyebrow rv" style="--i:0">Access that fits the household</div><h2 class="rv" style="--i:1">The same support, <b>with or without a phone.</b></h2><p class="lede rv" style="--i:2">A delivery channel should not decide whether someone can get help.</p></div>
+  <div class="fill rv" style="--i:3">
+    <div class="split even" style="flex:none">
+      <div class="card tint"><div class="ichead"><svg aria-hidden="true"><use href="#f-phone"/></svg><h3>Digital handoff</h3></div><p class="lede">Open the local household pass and check its service balances.</p><div class="callout" style="margin-top:24px"><b>Product direction:</b> a consented message brings the pass to the resident; Wallet delivery carries it on their phone.</div><p class="small muted" style="margin-top:20px">Notifications and Wallet delivery are envisioned for this dispatch flow.</p></div>
+      <div class="card"><div class="ichead"><svg aria-hidden="true"><use href="#f-building"/></svg><h3>Assisted handoff</h3></div><p class="lede">Choose assisted delivery, then print the local pass at reception.</p><div style="border:1px dashed var(--line-2);padding:24px;margin-top:24px"><div class="label">Printed demo pass</div><p class="mono" style="font-size:24px;margin:12px 0">DEMO-PINE-01</p><p>Maya's household · same support package</p></div></div>
+    </div>
+    <div class="callout">Help remains available without a pass. Reception can support people who cannot use the digital path.</div>
+  </div>
+  <div class="src"><b>Context</b><a href="https://www2.gov.bc.ca/gov/content/safety/emergency-management/preparedbc/evacuation-recovery/ess-how">BC ESS: online and paper registration</a> · <a href="https://developer.apple.com/wallet/">Apple Wallet</a> · <a href="https://developers.google.com/wallet">Google Wallet</a></div>
+</section>
+
+<section class="slide chapter" id="ch-provider" data-chapter="Providers deliver" data-title="The provider sees its part" data-nosource>
+  <div class="big" aria-hidden="true">03</div><div class="eyebrow rv" style="--i:0">Providers deliver</div>
+  <h2 class="rv" style="--i:1">The provider <b>sees its part.</b></h2>
+  <p class="lede rv" style="--i:2">One pass can support lodging, food, transport and more. Each provider works with the allowance for its service.</p>
+  <div class="agenda rv" style="--i:3"><span class="chip az"><svg aria-hidden="true"><use href="#f-qr"/></svg>Scan simulation</span><span class="chip az"><svg aria-hidden="true"><use href="#f-person"/></svg>Holder confirms</span><span class="chip az"><svg aria-hidden="true"><use href="#f-money"/></svg>Service recorded</span></div>
+  <svg class="chapter-art dia rv" style="--i:4" viewBox="0 0 440 300" aria-hidden="true"><circle cx="100" cy="150" r="38" class="box hl"/><use href="#f-wallet" x="78" y="128" width="44" height="44" class="ico"/><path d="M138 150H240V55H342M240 150H342M240 150V245H342" class="flow"/><circle cx="374" cy="55" r="28" class="box az"/><use href="#f-bed" x="358" y="39" width="32" height="32" class="ico"/><circle cx="374" cy="150" r="28" class="box az"/><use href="#f-cart" x="358" y="134" width="32" height="32" class="ico"/><circle cx="374" cy="245" r="28" class="box az"/><use href="#f-car" x="358" y="229" width="32" height="32" class="ico"/></svg>
+</section>
+
+<section class="slide" id="provider-service" data-chapter="Providers deliver" data-title="One service updates both sides" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Demo · provider service</div><h2 class="rv" style="--i:1">One service <b>updates both sides.</b></h2><p class="lede rv" style="--i:2">Maya uses $43.18 of her food allowance at the fictional Northfield Market.</p></div>
+  <div class="fill rv" style="--i:3"><div class="player" data-player data-interval="1800" data-done="The service reduces the available allowance and adds a matching provider payable in the same local ledger.">
+    <div class="player-bar"><button type="button" class="iconbtn" data-act="toggle" aria-pressed="false"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3v10l8.5-5z"/></svg><span>Play</span></button><button type="button" class="iconbtn" data-act="replay"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.8v2.8H6"/></svg><span>Replay</span></button><div class="player-dots" aria-hidden="true"></div><p class="player-cap" aria-live="polite"></p></div>
+    <div class="dia-wrap"><svg class="dia" viewBox="0 0 1210 340" role="img" aria-label="Local service simulation: scan DEMO-PINE-01 for a 210 dollar food balance, confirm 43 dollars 18, record the service, and show 166 dollars 82 remaining plus a matching simulated provider payable.">
+      <defs><marker id="svc-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" class="arrowhead strong"/></marker></defs>
+      <rect x="1" y="1" width="438" height="338" rx="20" class="box"/><text x="24" y="34" class="t2">PROVIDER · NORTHFIELD MARKET</text>
+      <rect x="660" y="1" width="549" height="338" rx="20" class="box zone2"/><text x="684" y="34" class="t2">LOCAL SERVICE LEDGER</text>
+      <g data-step="1" data-cap="Scan the local code. The provider sees only its food-and-essentials allowance: $210.00."><rect x="24" y="64" width="392" height="76" rx="12" class="box az"/><use href="#f-qr" x="42" y="84" width="36" height="36" class="ico"/><text x="96" y="96" class="t1">Food &amp; essentials · $210.00</text><text x="96" y="120" class="lbl">DEMO-PINE-01 · code-scan simulation</text></g>
+      <g data-step="2" data-cap="The holder confirms this $43.18 service in the simulation."><rect x="24" y="170" width="392" height="76" rx="12" class="box"/><use href="#f-person" x="42" y="190" width="36" height="36" class="ico"/><text x="96" y="202" class="t1">Confirm $43.18</text><text x="96" y="226" class="lbl">Holder confirmation is required per service</text></g>
+      <g data-step="3" data-cap="Record the service and its provider. No money is transferred."><path d="M440 208H550V102H657" class="flow" marker-end="url(#svc-arr)"/><rect x="684" y="64" width="502" height="76" rx="12" class="box"/><use href="#f-check" x="702" y="84" width="36" height="36" class="ico"/><text x="754" y="96" class="t1">Service recorded · $43.18</text><text x="754" y="120" class="lbl">Northfield Market · food &amp; essentials</text></g>
+      <g data-step="4" data-cap="The pass has $166.82 left for food. The event also creates a simulated $43.18 provider payable."><rect x="684" y="170" width="502" height="136" rx="12" class="box hl"/><text x="708" y="204" class="t1">Food available</text><text x="1162" y="204" class="t1 r">$166.82</text><path d="M708 226H1162" class="ln thin"/><text x="708" y="258" class="b">Provider payable</text><text x="1162" y="258" class="b r">$43.18</text><text x="708" y="286" class="lbl">Simulated; settlement is envisioned</text></g>
+    </svg></div>
+  </div><div class="legend" style="--cols:4"><div><b>1</b>Scan the code: $210.00 for food.</div><div><b>2</b>Confirm $43.18 with the holder.</div><div><b>3</b>Record the Northfield Market event.</div><div><b>4</b>Food $166.82; provider payable $43.18.</div></div></div>
+  <div class="callout rv" style="--i:4">An amount above the available allowance is rejected without changing the balance.</div>
+  <div class="src"><b>Demo basis</b>Local redemption and balance invariants · dispatch-model.ts · dispatch.test.ts</div>
+</section>
+
+<section class="slide" id="program-visibility" data-chapter="Program visibility" data-title="Follow support from allocation to use" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Demo · program visibility</div><h2 class="rv" style="--i:1">Follow support <b>from allocation to use.</b></h2><p class="lede rv" style="--i:2">Return to Government after the first service. The six-household response is now visible in one ledger.</p></div>
+  <div class="fill rv" style="--i:3">
+    <div class="grid g3"><div class="card"><span class="num">Allocated to six passes</span><div class="kpi" style="font-size:46px">$6,245.00</div><p style="margin-top:14px">Reviewed household support</p></div><div class="card tint"><span class="num">Recorded service use</span><div class="kpi" style="font-size:46px">$43.18</div><p style="margin-top:14px">Also the simulated provider payable</p></div><div class="card"><span class="num">Available support</span><div class="kpi" style="font-size:46px">$6,201.82</div><p style="margin-top:14px">Allocated minus recorded use</p></div></div>
+    <table class="t roomy"><thead><tr><th>Pass reference</th><th>Service event</th><th>Provider</th><th>Payable</th></tr></thead><tbody><tr><td data-label="Pass reference">DEMO-PINE-01</td><td data-label="Service event">Food &amp; essentials</td><td data-label="Provider">Northfield Market</td><td data-label="Payable">$43.18</td></tr></tbody></table>
+    <div class="callout">A service event identifies where support was used. It does not establish where the resident is now.</div>
+  </div>
+  <div class="src"><b>Demo basis</b>Six default Pine Crossing allocations and one $43.18 event · illustrative CAD</div>
+</section>
+
+<section class="slide" id="purposeful-views" data-chapter="Program visibility" data-title="Useful visibility, not continuous tracking" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">Information follows the task</div><h2 class="rv" style="--i:1">Useful visibility. <b>Not continuous tracking.</b></h2><p class="lede rv" style="--i:2">Each perspective has a different job. The provider does not need the household's medical story.</p></div>
+  <div class="fill rv" style="--i:3"><table class="t roomy"><thead><tr><th>Perspective</th><th>Useful information</th><th>Purpose</th></tr></thead><tbody>
+    <tr><td data-label="Perspective"><svg aria-hidden="true"><use href="#f-building"/></svg>Government</td><td data-label="Useful information">Selected households, support flags, allocations and service events</td><td data-label="Purpose">Plan and account for the response</td></tr>
+    <tr><td data-label="Perspective"><svg aria-hidden="true"><use href="#f-heart"/></svg>EMS</td><td data-label="Useful information">Reported equipment, pickup and communication prompts</td><td data-label="Purpose">Prepare a verified human handoff</td></tr>
+    <tr><td data-label="Perspective"><svg aria-hidden="true"><use href="#f-wallet"/></svg>Resident</td><td data-label="Useful information">Household pass, support balances and recorded services</td><td data-label="Purpose">Use the support already selected</td></tr>
+    <tr><td data-label="Perspective"><svg aria-hidden="true"><use href="#f-store"/></svg>Provider</td><td data-label="Useful information">Pass reference and allowance for that service</td><td data-label="Purpose">Deliver and record the service</td></tr>
+  </tbody></table><p class="small muted">These are local role previews, not authorization. All data is fictional; no GPS or continuous location collection.</p></div>
+  <div class="src"><b>Demo basis</b>Government, EMS, Resident and Provider render paths · Dispatch.tsx</div>
+</section>
+
+<section class="slide" id="connected-response" data-chapter="Program visibility" data-title="Support that stays connected" data-nosource>
+  <div class="head"><div class="eyebrow rv" style="--i:0">The innovation</div><h2 class="rv" style="--i:1">One activation. <b>Support that stays connected.</b></h2><p class="lede rv" style="--i:2">The household carries the support, not the coordination burden.</p></div>
+  <div class="fill rv" style="--i:3">
+    <svg class="dia w" viewBox="0 0 1210 320" role="img" aria-label="Government selects tailored support, a household carries one pass, and providers record services. Service events return to the program, connecting planning and use.">
+      <defs><marker id="close-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" class="arrowhead strong"/></marker></defs>
+      <rect x="1" y="36" width="300" height="170" rx="18" class="box"/><use href="#f-building" x="26" y="64" width="42" height="42" class="ico"/><text x="86" y="90" class="t1">Government activates</text><text x="26" y="136" class="b">An area becomes a support plan</text><text x="26" y="166" class="lbl">Reviewed needs and allowances</text>
+      <path d="M302 120H452" class="flow" marker-end="url(#close-arr)"/>
+      <rect x="456" y="36" width="300" height="170" rx="18" class="box hl"/><use href="#f-wallet" x="482" y="64" width="42" height="42" class="ico"/><text x="542" y="90" class="t1">A household carries it</text><text x="482" y="136" class="b">One pass across services</text><text x="482" y="166" class="lbl">Digital or assisted handoff</text>
+      <path d="M757 120H906" class="flow" marker-end="url(#close-arr)"/>
+      <rect x="910" y="36" width="299" height="170" rx="18" class="box"/><use href="#f-store" x="936" y="64" width="42" height="42" class="ico"/><text x="996" y="90" class="t1">Providers deliver</text><text x="936" y="136" class="b">One service, one recorded event</text><text x="936" y="166" class="lbl">The relevant allowance only</text>
+      <path d="M1060 208V278H150V210" class="flow" marker-end="url(#close-arr)"/>
+      <g class="pill"><rect x="408" y="261" width="396" height="34" rx="17"/><text x="606" y="282">SERVICE USE RETURNS TO THE PROGRAM</text></g>
+    </svg>
+    <div class="legend" style="--cols:3"><div><b>1</b>Plan for people in the area, not just a generic grant.</div><div><b>2</b>Carry the selected help in one household pass.</div><div><b>3</b>Connect provider service to program accountability.</div></div>
+    <div class="callout"><b>Lantern:</b> government-to-household-to-provider support, with a visible return path.</div>
+  </div>
+  <div class="src"><b>Walkthrough</b>Interactive local dispatch demo · proactive outreach and settlement are product direction</div>
+</section>
+
+<section class="slide" id="references" data-chapter="Sources" data-title="The walkthrough and its foundations">
+  <div class="head"><div class="eyebrow rv" style="--i:0">Sources</div><h2 class="rv" style="--i:1">The walkthrough <b>and its foundations.</b></h2><div class="rv" style="--i:2;margin-top:16px"><span class="stamp"><svg aria-hidden="true"><use href="#f-check"/></svg>Official context checked · 2 December 2026</span></div></div>
+  <div class="fill rv" style="--i:3"><div class="refs">
+    <div class="group"><h4><svg aria-hidden="true"><use href="#f-lightbulb"/></svg>Local demonstration</h4><ul>
+      <li><a href="../../app/client/dispatch-model.ts">Households, coordinates, rates and ledger</a><span style="display:block;margin-left:0">Implementation in this checkout</span></li>
+      <li><a href="../../app/client/AffectedAreaMap.tsx">Drawable and editable boundaries</a><span style="display:block;margin-left:0">Point-in-polygon selection</span></li>
+      <li><a href="../../app/client/Dispatch.tsx">Planning, pass and provider perspectives</a><span style="display:block;margin-left:0">Local browser state</span></li>
+      <li><a href="../../e2e/tests/dispatch.spec.mjs">End-to-end demonstration checks</a><span style="display:block;margin-left:0">Boundary and service journey</span></li>
+    </ul></div>
+    <div class="group"><h4><svg aria-hidden="true"><use href="#f-globe"/></svg>Official context</h4><ul>
+      <li><a href="https://www2.gov.bc.ca/gov/content/safety/emergency-management/preparedbc/evacuation-recovery/ess-how">BC Emergency Support Services</a><span style="display:block;margin-left:0">Case-by-case services, suppliers and paper access</span></li>
+      <li><a href="https://developer.apple.com/wallet/">Apple Wallet developer documentation</a><span style="display:block;margin-left:0">Digital pass platform</span></li>
+      <li><a href="https://developers.google.com/wallet">Google Wallet developer documentation</a><span style="display:block;margin-left:0">Digital pass platform</span></li>
+    </ul></div>
+  </div><p class="small muted">Official references provide context, not evidence of a connected government or Wallet service. The walkthrough's profiles, geography, rates and transactions are fictional. No live messages, EMS dispatch or funds move.</p></div>
+  <div class="src"><b>Provenance</b>Local implementation and official links above · this is not a government service or endorsement</div>
+</section>
+
+<!-- SLIDES:END -->
+    </div>
+  </main>
+
+  <footer class="bottombar">
+    <div class="counter" id="counter" aria-hidden="true"></div>
+    <nav class="progress" id="progress" aria-label="Chapters"></nav>
+    <div class="navgroup">
+      <button class="navbtn" id="prev" type="button" aria-label="Previous slide"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>Previous</button>
+      <button class="navbtn primary" id="next" type="button" aria-label="Next slide">Next<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+    </div>
+  </footer>
+
+  <div class="menu" id="menu" role="dialog" aria-label="All slides" aria-modal="false"><div class="menu-grid" id="menuGrid"></div></div>
+  <div class="sr-only" id="live" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
-<nav id="nav" aria-label="Slide navigation">
-  <button id="prev" type="button" aria-label="Previous slide">◀ Previous</button>
-  <button id="notesBtn" type="button" aria-pressed="false">Notes</button>
-  <button id="next" type="button" aria-label="Next slide">Next ▶</button>
-</nav>
-<div id="notesPanel" aria-live="polite"></div>
-<p class="notes" id="keys">Keys: ← → Space PageUp/PageDown, Home/End, N notes, F full screen. Click the right side to advance, left side to go back. #n in the URL opens slide n.</p>
+<!-- ICON-SPRITE:START -->
+<svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden"><defs>
+<symbol id="az-aca" viewBox="0 0 18 18" data-src="azure:other/02989-icon-service-Container-Apps-Environments.svg"><defs><linearGradient id="az-aca-a3a44093-b157-426e-a8fe-cec9f9c23978" x1="11.729" y1="4.88" x2="11.729" y2="13.099" gradientUnits="userSpaceOnUse"><stop offset="0.001" stop-color="#773adc"/><stop offset="0.528" stop-color="#6635bb"/><stop offset="1" stop-color="#552f99"/></linearGradient><linearGradient id="az-aca-ad838859-03f4-472f-81bc-ebc921d71335" x1="6.35" y1="13.914" x2="6.35" y2="4.198" gradientUnits="userSpaceOnUse"><stop offset="0.001" stop-color="#773adc"/><stop offset="0.307" stop-color="#793ddd"/><stop offset="0.532" stop-color="#8046e1"/><stop offset="0.731" stop-color="#8c56e7"/><stop offset="0.915" stop-color="#9c6def"/><stop offset="1" stop-color="#a67af4"/></linearGradient></defs><g id="az-aca-ae82470d-7a6c-4dfe-8533-59d8ff948629"><g><path d="M8.617,8.644H.639V1.784A1.16,1.16,0,0,1,1.788.624H8.617ZM1.63,7.653h6V1.594H1.788a.158.158,0,0,0-.158.158h0Z" fill="#949494"/><path d="M17.5,8.644H9.523V.624h6.828A1.16,1.16,0,0,1,17.5,1.784Zm-6.987-.991h6V1.784a.157.157,0,0,0-.123-.187.2.2,0,0,0-.035,0H10.513Z" fill="#949494"/><path d="M8.617,17.485H1.788A1.149,1.149,0,0,1,.639,16.347V9.476H8.617ZM1.63,10.467v5.88a.158.158,0,0,0,.158.158H7.626V10.467Z" fill="#949494"/><path d="M16.351,17.485H9.523V9.476H17.5v6.871A1.149,1.149,0,0,1,16.351,17.485Zm-5.838-.991h5.838a.157.157,0,0,0,.158-.158V10.467h-6Z" fill="#949494"/><path d="M14.6,6.294a.294.294,0,0,0-.2-.278L9.044,4.205A.128.128,0,0,0,9,4.2H9a.132.132,0,0,0-.133.133v9.445A.133.133,0,0,0,9,13.911H9a.138.138,0,0,0,.049-.01l5.365-2.145a.292.292,0,0,0,.184-.272Z" fill="url(#az-aca-a3a44093-b157-426e-a8fe-cec9f9c23978)"/><path d="M8.966,4.2l-5.293.966a.161.161,0,0,0-.13.158V12.63a.16.16,0,0,0,.126.157L8.962,13.91a.161.161,0,0,0,.191-.121.22.22,0,0,0,0-.036V4.358A.16.16,0,0,0,9,4.2.163.163,0,0,0,8.966,4.2Z" fill="url(#az-aca-ad838859-03f4-472f-81bc-ebc921d71335)"/><path d="M6.52,5.656v6.8l1.842.3V5.335Zm-2.262.367v5.955l1.6.326V5.754Z" fill="#b796f9" opacity="0.5"/></g></g></symbol>
+<symbol id="az-acr" viewBox="0 0 18 18" data-src="azure:containers/10105-icon-service-Container-Registries.svg"><defs><linearGradient id="az-acr-bdf27dc6-025c-4805-8bfd-3a05defd3fbd" x1="8.637" y1="-1.991" x2="8.637" y2="16.739" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5ea0ef"/><stop offset="1" stop-color="#0078d4"/></linearGradient><linearGradient id="az-acr-fcd6c6c7-e2eb-4a32-b914-3a8485585a1b" x1="12.96" y1="8.561" x2="12.96" y2="6.141" gradientTransform="matrix(1, 0, 0, -1, 0, 20)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#333132"/><stop offset="1" stop-color="#5b5a5c"/></linearGradient></defs><path d="M7.43,8.178l2.589-1.573,7.255,2.731A3.664,3.664,0,0,0,16.23,7.49l-.01-.05A4.194,4.194,0,0,0,14,6.32a4.91,4.91,0,0,0-5.1-4.7A5.071,5.071,0,0,0,4.06,4.91,4.621,4.621,0,0,0,0,9.39a4.73,4.73,0,0,0,4.89,4.54H7.43Z" fill="url(#az-acr-bdf27dc6-025c-4805-8bfd-3a05defd3fbd)"/><polygon points="10.07 7.159 10.08 11.439 17.99 13.119 17.99 10.139 10.07 7.159" fill="#767676"/><polyline points="10.07 7.159 7.93 8.459 7.93 12.439 10.08 11.439" fill="#999"/><polygon points="13.68 11.499 14.4 11.699 14.4 9.369 13.68 9.119 13.68 11.499" fill="#a3a3a3"/><polygon points="12.96 8.889 12.24 8.629 12.24 11.119 12.96 11.319 12.96 8.889" fill="#a3a3a3"/><polygon points="15.12 11.889 15.82 12.079 15.84 9.859 15.12 9.619 15.12 11.889" fill="#a3a3a3"/><polygon points="10.81 10.749 11.53 10.929 11.53 8.399 10.81 8.159 10.81 10.749" fill="#a3a3a3"/><polygon points="17.27 10.349 16.55 10.099 16.55 12.269 17.27 12.469 17.27 10.349" fill="#a3a3a3"/><path id="az-acr-ef0d1b54-a1e7-4cb9-a4e5-8a8518e7c127" d="M8.66,11.369l-.36.21V8.749l.36-.19Zm.71-3.22L9,8.389v2.75l.37-.2Z" fill="#b3b3b3"/><polygon points="17.99 13.119 15.83 13.859 7.93 12.439 10.08 11.439 17.99 13.119" fill="url(#az-acr-fcd6c6c7-e2eb-4a32-b914-3a8485585a1b)"/><polygon points="17.99 16.169 10.04 17.679 10.08 12.089 17.99 13.559 17.99 16.169" fill="#767676"/><polygon points="10.81 16.759 10.81 13.209 11.53 13.299 11.53 16.639 10.81 16.759" fill="#a3a3a3"/><polygon points="12.96 16.399 12.24 16.529 12.24 13.389 12.96 13.499 12.96 16.399 12.96 16.399" fill="#a3a3a3"/><polygon points="13.68 16.289 13.68 13.569 14.4 13.659 14.4 16.159 13.68 16.289" fill="#a3a3a3"/><polygon points="15.83 15.909 15.12 16.039 15.12 13.749 15.83 13.859 15.83 15.909" fill="#a3a3a3"/><polygon points="17.29 15.679 16.55 15.809 16.55 13.929 17.24 14.019 17.29 15.679" fill="#a3a3a3"/><path id="az-acr-b9f25eb4-4c88-45c2-bc4d-f992757d7e0e" d="M7.93,16.4v-3.26l2.16-1v5.6Z" fill="#999"/><path id="az-acr-eb9200a7-4693-4427-bdae-b33ce90ff7f2" d="M8.61,16.389l-.32-.16v-2.76l.32-.15Zm.77-3.45-.38.19v3.48l.37.19v-3.86Z" fill="#b3b3b3"/></symbol>
+<symbol id="az-kv" viewBox="0 0 18 18" data-src="azure:security/10245-icon-service-Key-Vaults.svg"><defs><radialGradient id="az-kv-fb114c93-7c16-4540-899a-0796041629e6" cx="9" cy="9" r="8.5" gradientUnits="userSpaceOnUse"><stop offset="0.18" stop-color="#5ea0ef"/><stop offset="0.56" stop-color="#5c9fee"/><stop offset="0.69" stop-color="#559ced"/><stop offset="0.78" stop-color="#4a97e9"/><stop offset="0.86" stop-color="#3990e4"/><stop offset="0.93" stop-color="#2387de"/><stop offset="0.99" stop-color="#087bd6"/><stop offset="1" stop-color="#0078d4"/></radialGradient><radialGradient id="az-kv-ec478bd3-5b38-4e7f-b661-11f355578bff" cx="38.95" cy="182.07" r="9.88" gradientTransform="translate(-28.71 -163.24) scale(0.94 0.94)" gradientUnits="userSpaceOnUse"><stop offset="0.27" stop-color="#ffd70f"/><stop offset="0.49" stop-color="#ffcb12"/><stop offset="0.88" stop-color="#feac19"/><stop offset="1" stop-color="#fea11b"/></radialGradient></defs><path id="az-kv-aacf8311-a317-400f-b613-74bd00da5ce3" d="M9,.5A8.5,8.5,0,1,0,17.5,9,8.51,8.51,0,0,0,9,.5ZM9,16.34A7.34,7.34,0,1,1,16.34,9,7.34,7.34,0,0,1,9,16.34Z" fill="url(#az-kv-fb114c93-7c16-4540-899a-0796041629e6)"/><circle cx="9" cy="9" r="7.34" fill="#fff"/><g><path id="az-kv-bd983c41-db73-40ec-a4f4-da1213fc9924" d="M13.44,7.33a1.84,1.84,0,0,0,0-2.59h0L10.29,1.58a1.83,1.83,0,0,0-2.58,0h0L4.56,4.74a1.84,1.84,0,0,0,0,2.59L7.18,10a.51.51,0,0,1,.15.36v4.88a.63.63,0,0,0,.18.44l1.2,1.2a.41.41,0,0,0,.58,0l1.16-1.16h0l.68-.68a.25.25,0,0,0,0-.34l-.49-.49a.27.27,0,0,1,0-.37l.49-.49a.25.25,0,0,0,0-.34l-.49-.49a.27.27,0,0,1,0-.37l.49-.49a.25.25,0,0,0,0-.34l-.68-.69v-.25ZM9,2.35A1,1,0,0,1,9,4.42,1,1,0,1,1,9,2.35Z" fill="url(#az-kv-ec478bd3-5b38-4e7f-b661-11f355578bff)"/><path id="az-kv-ad2e7e44-9bfd-4775-8bf4-8ef26a544921" d="M8.18,15.3h0a.23.23,0,0,0,.38-.17v-4a.24.24,0,0,0-.11-.2h0a.22.22,0,0,0-.34.2v4A.28.28,0,0,0,8.18,15.3Z" fill="#ff9300" opacity="0.75"/><rect id="az-kv-a996fbff-3936-4b24-b407-369336c143ba" x="6.48" y="5.79" width="5.17" height="0.61" rx="0.28" fill="#ff9300" opacity="0.75"/><rect id="az-kv-bb12d31c-3352-4a18-87dd-a169a4a8721d" x="6.48" y="6.78" width="5.17" height="0.61" rx="0.28" fill="#ff9300" opacity="0.75"/></g></symbol>
+<symbol id="az-mi" viewBox="0 0 18 18" data-src="azure:identity/10227-icon-service-Managed-Identities.svg"><defs><linearGradient id="az-mi-bb67b154-af8f-4a53-a9ce-aa046b9398e9" x1="13.18" y1="13.01" x2="8.63" y2="4.38" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1988d9"/><stop offset="0.9" stop-color="#54aef0"/></linearGradient><linearGradient id="az-mi-a47d7138-084a-471d-8d63-744e75b9e8a3" x1="11.22" y1="10.5" x2="14.37" y2="15.93" gradientUnits="userSpaceOnUse"><stop offset="0.1" stop-color="#54aef0"/><stop offset="0.29" stop-color="#4fabee"/><stop offset="0.51" stop-color="#41a2e9"/><stop offset="0.74" stop-color="#2a93e0"/><stop offset="0.88" stop-color="#1988d9"/></linearGradient></defs><g><polygon points="1.15 10.22 8.93 15.27 16.85 10.21 17.85 11.36 8.93 17.11 0.15 11.37 1.15 10.22" fill="#50e6ff"/><polygon points="1.73 9.58 8.93 1 16.28 9.59 8.93 14.23 1.73 9.58" fill="#fff"/><polygon points="8.93 1 8.93 14.23 1.73 9.58 8.93 1" fill="#50e6ff"/><polygon points="8.93 1 8.93 14.23 16.28 9.59 8.93 1" fill="url(#az-mi-bb67b154-af8f-4a53-a9ce-aa046b9398e9)"/><polygon points="8.93 7.83 16.28 9.59 8.93 14.23 8.93 7.83" fill="#53b1e0"/><polygon points="8.93 14.23 1.73 9.58 8.93 7.83 8.93 14.23" fill="#9cebff"/><polygon points="8.93 17.11 17.85 11.36 16.85 10.21 8.93 15.27 8.93 17.11" fill="url(#az-mi-a47d7138-084a-471d-8d63-744e75b9e8a3)"/><g><path id="az-mi-e189a61f-631a-4122-bb2b-079e86004d96" d="M16.32,11.88a1.16,1.16,0,0,0,0-1.65h0l-2-2a1.16,1.16,0,0,0-1.64,0h0l-2,2a1.18,1.18,0,0,0,0,1.65l1.67,1.67a.32.32,0,0,1,.09.23v3.1a.36.36,0,0,0,.12.28l.76.76a.25.25,0,0,0,.37,0l.73-.73h0l.44-.44a.15.15,0,0,0,0-.21l-.31-.31a.16.16,0,0,1,0-.24l.31-.31a.16.16,0,0,0,0-.22l-.31-.31a.15.15,0,0,1,0-.23l.31-.32a.15.15,0,0,0,0-.21l-.44-.44v-.16ZM13.5,8.71a.66.66,0,1,1-.66.66.66.66,0,0,1,.66-.66Z" fill="#ffca00"/><path id="az-mi-fb7033ee-4650-4886-80c7-eddf62560f85" d="M13,17h0a.14.14,0,0,0,.24-.11V14.33a.16.16,0,0,0-.06-.13h0a.14.14,0,0,0-.22.13v2.51A.15.15,0,0,0,13,17Z" fill="#ff9300" opacity="0.75"/><rect id="az-mi-b166b8c2-b9ee-4c3d-bf7a-77bd5ce0570b" x="11.9" y="10.9" width="3.29" height="0.39" rx="0.18" fill="#ff9300" opacity="0.75"/><rect id="az-mi-baf437fe-3483-4a25-94ba-1e84a64cd2eb" x="11.9" y="11.53" width="3.29" height="0.39" rx="0.18" fill="#ff9300" opacity="0.75"/></g></g></symbol>
+<symbol id="az-openai" viewBox="0 0 18 18" data-src="azure:ai + machine learning/03438-icon-service-Azure-OpenAI.svg"><defs><radialGradient id="az-openai-uuid-2a7407aa-b787-48dd-a96a-0d81ab6e93bb" cx="-67.981" cy="793.199" r=".45" gradientTransform="translate(-17939.03 20368.029) rotate(45) scale(25.091 -34.149)" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#83b9f9"/><stop offset="1" stop-color="#0078d4"/></radialGradient></defs><path d="m0,2.7v12.6c0,1.491,1.209,2.7,2.7,2.7h12.6c1.491,0,2.7-1.209,2.7-2.7V2.7c0-1.491-1.209-2.7-2.7-2.7H2.7C1.209,0,0,1.209,0,2.7ZM10.8,0v3.6c0,3.976,3.224,7.2,7.2,7.2h-3.6c-3.976,0-7.199,3.222-7.2,7.198v-3.598c0-3.976-3.224-7.2-7.2-7.2h3.6c3.976,0,7.2-3.224,7.2-7.2Z" fill="url(#az-openai-uuid-2a7407aa-b787-48dd-a96a-0d81ab6e93bb)" stroke-width="0"/></symbol>
+<symbol id="az-rg" viewBox="0 0 18 18" data-src="azure:general/10007-icon-service-Resource-Groups.svg"><g><g><path d="M.5,15.08a.16.16,0,0,0,.08.14l1.16.65L3.7,17a.17.17,0,0,0,.23-.06l.66-1.12a.16.16,0,0,0-.06-.21l-2.3-1.3a.17.17,0,0,1-.08-.14V3.85a.16.16,0,0,1,.08-.14l2.3-1.3a.16.16,0,0,0,.06-.21L3.93,1.08A.17.17,0,0,0,3.7,1L1.78,2.11l-1.2.67a.16.16,0,0,0-.08.14V15.08Z" fill="#949494"/><path d="M2.14,3.77l.06-.06,2.3-1.3a.14.14,0,0,0,.06-.21L3.9,1.08A.15.15,0,0,0,3.68,1L1.75,2.11.56,2.78s-.05,0-.06.06l.9.51Z" fill="#a3a3a3"/><path d="M4.5,15.59l-2.3-1.3a.22.22,0,0,1-.07-.09l-1.62,1,.05,0,1.15.65,2,1.11a.15.15,0,0,0,.22-.06l.66-1.12A.14.14,0,0,0,4.5,15.59Z" fill="#a3a3a3"/></g><path d="M17.5,15.08a.16.16,0,0,1-.08.14l-1.16.65L14.3,17a.17.17,0,0,1-.23-.06l-.66-1.12a.16.16,0,0,1,.06-.21l2.3-1.3a.17.17,0,0,0,.08-.14V3.85a.16.16,0,0,0-.08-.14l-2.3-1.3a.16.16,0,0,1-.06-.21l.66-1.12A.17.17,0,0,1,14.3,1l1.92,1.09,1.2.67a.16.16,0,0,1,.08.14V15.08Z" fill="#949494"/><path d="M15.86,3.77l-.06-.06-2.3-1.3a.14.14,0,0,1-.06-.21l.66-1.12A.15.15,0,0,1,14.32,1l1.93,1.09,1.19.67s0,0,.06.06l-.9.51Z" fill="#a3a3a3"/><path d="M13.5,15.59l2.3-1.3a.22.22,0,0,0,.07-.09l1.62,1,0,0-1.15.65-2,1.11a.15.15,0,0,1-.22-.06l-.66-1.12A.14.14,0,0,1,13.5,15.59Z" fill="#a3a3a3"/><polygon points="14.31 5.93 14.31 12.07 8.99 15.16 8.99 9.01 14.31 5.93" fill="#32bedd"/><polygon points="14.31 5.93 9 9.02 3.68 5.93 9 2.84 14.31 5.93" fill="#9cebff"/><polygon points="8.99 9.02 8.99 15.16 3.68 12.07 3.68 5.93 8.99 9.02" fill="#50e6ff"/><polygon points="3.68 12.07 8.99 9.01 8.99 15.16 3.68 12.07" fill="#9cebff"/><polygon points="14.31 12.07 8.99 9.01 8.99 15.16 14.31 12.07" fill="#50e6ff"/></g></symbol>
+<symbol id="f-access" viewBox="0 0 24 24" data-src="fluent:accessibility:24:regular"><g fill="none"><path d="M10.5 5C10.5 5.64117 10.9022 6.18838 11.4682 6.403C11.8174 6.48797 12.1822 6.48801 12.5315 6.4031C13.0975 6.18855 13.5 5.64127 13.5 5C13.5 4.17157 12.8284 3.5 12 3.5C11.1715 3.5 10.5 4.17157 10.5 5ZM9.02622 5.39876C9.0089 5.2683 8.99995 5.1352 8.99995 5C8.99995 3.34315 10.3431 2 12 2C13.6568 2 15 3.34315 15 5C15 5.13522 14.991 5.26835 14.9737 5.39883L17.8502 4.17784C18.9933 3.6926 20.318 4.2222 20.8116 5.36177C21.3069 6.50526 20.7776 7.82908 19.6306 8.31599L16.0025 9.85602V13.5732L17.8768 19.0167C18.2814 20.1916 17.6569 21.4721 16.4819 21.8766C15.307 22.2812 14.0266 21.6567 13.622 20.4818L12.0001 15.7715L10.3783 20.4815C9.97376 21.6565 8.69332 22.281 7.51838 21.8764C6.34344 21.4719 5.71892 20.1914 6.12349 19.0165L8.00247 13.5595V9.85809L4.3695 8.31599C3.22242 7.82908 2.69318 6.50526 3.18846 5.36177C3.68204 4.2222 5.00676 3.6926 6.1499 4.17784L9.02622 5.39876ZM11.022 7.83699C10.8569 7.79238 10.6941 7.73627 10.5348 7.66865L5.56381 5.55859C5.1793 5.39538 4.73092 5.57464 4.5649 5.95794C4.40058 6.33732 4.57503 6.77369 4.9556 6.93523L8.74088 8.54199C9.20262 8.73798 9.50247 9.19101 9.50247 9.69262V13.6014C9.50247 13.7399 9.47946 13.8774 9.43437 14.0083L7.54177 19.5048C7.40691 19.8965 7.61508 20.3233 8.00673 20.4581C8.39838 20.593 8.82519 20.3848 8.96004 19.9932L11.0684 13.8702C11.3739 12.9821 12.6275 12.9856 12.9318 13.8699L15.0403 19.9934C15.1751 20.3851 15.6019 20.5932 15.9936 20.4584C16.3852 20.3235 16.5934 19.8967 16.4585 19.5051L14.5706 14.022C14.5255 13.891 14.5025 13.7535 14.5025 13.615V9.69055C14.5025 9.18894 14.8023 8.73591 15.2641 8.53992L19.0445 6.93523C19.425 6.77369 19.5995 6.33732 19.4352 5.95794C19.2691 5.57464 18.8208 5.39538 18.4362 5.55859L13.4653 7.66865C13.3057 7.73636 13.1427 7.79254 12.9773 7.83718C12.671 7.9427 12.3422 8 12 8C11.6575 8 11.3285 7.94264 11.022 7.83699Z" fill="currentColor"/></g></symbol>
+<symbol id="f-bed" viewBox="0 0 24 24" data-src="fluent:bed:24:regular"><g fill="none"><path d="M6.75 4H17.25C18.7125 4 19.9084 5.1417 19.995 6.58248L20 6.75L20.0006 10.1037C21.0968 10.414 21.9147 11.3872 21.9937 12.5628L22 12.75V20.25C22 20.6642 21.6642 21 21.25 21C20.8703 21 20.5565 20.7178 20.5068 20.3518L20.5 20.25V18H3.5V20.25C3.5 20.6297 3.21785 20.9435 2.85177 20.9932L2.75 21C2.3703 21 2.05651 20.7178 2.00685 20.3518L2 20.25V12.75C2 11.4911 2.84596 10.4297 4.00044 10.1034L4 6.75C4 5.28747 5.1417 4.0916 6.58248 4.00502L6.75 4ZM19.25 11.5H4.75C4.10279 11.5 3.57047 11.9919 3.50645 12.6222L3.5 12.75V16.5H20.5V12.75C20.5 12.1028 20.0081 11.5705 19.3778 11.5065L19.25 11.5ZM17.25 5.5H6.75C6.10279 5.5 5.57047 5.99187 5.50645 6.62219L5.5 6.75V10H7C7 9.44772 7.44772 9 8 9H10C10.5128 9 10.9355 9.38604 10.9933 9.88338L11 10H13C13 9.44772 13.4477 9 14 9H16C16.5128 9 16.9355 9.38604 16.9933 9.88338L17 10H18.5V6.75C18.5 6.10279 18.0081 5.57047 17.3778 5.50645L17.25 5.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-building" viewBox="0 0 24 24" data-src="fluent:building:24:regular"><g fill="none"><path d="M6.25 3.5C5.83579 3.5 5.5 3.83579 5.5 4.25V20.5H7.5V17.75C7.5 17.0596 8.05964 16.5 8.75 16.5H15.25C15.9404 16.5 16.5 17.0596 16.5 17.75V20.5H18.5V11.75C18.5 11.3358 18.1642 11 17.75 11H15.75C15.3358 11 15 10.6642 15 10.25V4.25C15 3.83579 14.6642 3.5 14.25 3.5H6.25ZM9 18V20.5H11.25V18H9ZM12.75 18V20.5H15V18H12.75ZM19.25 22H4.75C4.33579 22 4 21.6642 4 21.25V4.25C4 3.00736 5.00736 2 6.25 2H14.25C15.4926 2 16.5 3.00736 16.5 4.25V9.5H17.75C18.9926 9.5 20 10.5074 20 11.75V21.25C20 21.6642 19.6642 22 19.25 22ZM7.5 6.5C7.5 5.94772 7.94772 5.5 8.5 5.5C9.05229 5.5 9.5 5.94772 9.5 6.5C9.5 7.05228 9.05229 7.5 8.5 7.5C7.94772 7.5 7.5 7.05228 7.5 6.5ZM8.5 12.5C7.94772 12.5 7.5 12.9477 7.5 13.5C7.5 14.0523 7.94772 14.5 8.5 14.5C9.05229 14.5 9.5 14.0523 9.5 13.5C9.5 12.9477 9.05229 12.5 8.5 12.5ZM8.5 9C7.94772 9 7.5 9.44771 7.5 10C7.5 10.5523 7.94772 11 8.5 11C9.05229 11 9.5 10.5523 9.5 10C9.5 9.44771 9.05229 9 8.5 9ZM12 5.5C11.4477 5.5 11 5.94772 11 6.5C11 7.05228 11.4477 7.5 12 7.5C12.5523 7.5 13 7.05228 13 6.5C13 5.94772 12.5523 5.5 12 5.5ZM12 12.5C11.4477 12.5 11 12.9477 11 13.5C11 14.0523 11.4477 14.5 12 14.5C12.5523 14.5 13 14.0523 13 13.5C13 12.9477 12.5523 12.5 12 12.5ZM15.5 12.5C14.9477 12.5 14.5 12.9477 14.5 13.5C14.5 14.0523 14.9477 14.5 15.5 14.5C16.0523 14.5 16.5 14.0523 16.5 13.5C16.5 12.9477 16.0523 12.5 15.5 12.5ZM12 9C11.4477 9 11 9.44771 11 10C11 10.5523 11.4477 11 12 11C12.5523 11 13 10.5523 13 10C13 9.44771 12.5523 9 12 9Z" fill="currentColor"/></g></symbol>
+<symbol id="f-car" viewBox="0 0 24 24" data-src="fluent:vehicle_car:24:regular"><g fill="none"><path d="M15.7993 3C17.2899 3 18.5894 4.01393 18.9518 5.45974L19.337 7H20.25C20.6297 7 20.9435 7.28215 20.9932 7.64823L21 7.75C21 8.1297 20.7178 8.44349 20.3518 8.49315L20.25 8.5H19.714L19.922 9.3265C20.5708 9.72128 21.0041 10.435 21.0041 11.25V19.7468C21.0041 20.7133 20.2206 21.4968 19.2541 21.4968H17.75C16.7835 21.4968 16 20.7133 16 19.7468L15.999 18.5H8.004L8.00408 19.7468C8.00408 20.7133 7.22058 21.4968 6.25408 21.4968H4.75C3.7835 21.4968 3 20.7133 3 19.7468V11.25C3 10.4352 3.43316 9.72148 4.08177 9.32666L4.289 8.5H3.75C3.3703 8.5 3.05651 8.21785 3.00685 7.85177L3 7.75C3 7.3703 3.28215 7.05651 3.64823 7.00685L3.75 7H4.663L5.04898 5.46176C5.41068 4.01497 6.71062 3 8.20194 3H15.7993ZM6.504 18.5H4.499L4.5 19.7468C4.5 19.8848 4.61193 19.9968 4.75 19.9968H6.25408C6.39215 19.9968 6.50408 19.8848 6.50408 19.7468L6.504 18.5ZM19.504 18.5H17.499L17.5 19.7468C17.5 19.8848 17.6119 19.9968 17.75 19.9968H19.2541C19.3922 19.9968 19.5041 19.8848 19.5041 19.7468L19.504 18.5ZM18.7541 10.5H5.25C4.83579 10.5 4.5 10.8358 4.5 11.25V17H19.5041V11.25C19.5041 10.8358 19.1683 10.5 18.7541 10.5ZM10.249 14H13.7507C14.165 14 14.5007 14.3358 14.5007 14.75C14.5007 15.1297 14.2186 15.4435 13.8525 15.4932L13.7507 15.5H10.249C9.83478 15.5 9.49899 15.1642 9.49899 14.75C9.49899 14.3703 9.78115 14.0565 10.1472 14.0068L10.249 14H13.7507H10.249ZM17 12C17.5522 12 17.9999 12.4477 17.9999 13C17.9999 13.5522 17.5522 13.9999 17 13.9999C16.4477 13.9999 16 13.5522 16 13C16 12.4477 16.4477 12 17 12ZM6.99997 12C7.55225 12 7.99995 12.4477 7.99995 13C7.99995 13.5522 7.55225 13.9999 6.99997 13.9999C6.4477 13.9999 6 13.5522 6 13C6 12.4477 6.4477 12 6.99997 12ZM15.7993 4.5H8.20194C7.39892 4.5 6.69895 5.04652 6.50419 5.82556L5.71058 9H18.2929L17.4968 5.82448C17.3017 5.04596 16.6019 4.5 15.7993 4.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-cart" viewBox="0 0 24 24" data-src="fluent:cart:24:regular"><g fill="none"><path d="M2.5 4.25C2.5 3.83579 2.83579 3.5 3.25 3.5H3.80826C4.75873 3.5 5.32782 4.13899 5.65325 4.73299C5.87016 5.12894 6.02708 5.58818 6.14982 6.00395C6.18306 6.00134 6.21674 6 6.2508 6H18.7481C19.5783 6 20.1778 6.79442 19.9502 7.5928L18.1224 14.0019C17.7856 15.1832 16.7062 15.9978 15.4779 15.9978H9.52977C8.29128 15.9978 7.2056 15.1699 6.87783 13.9756L6.11734 11.2045L4.85874 6.95578L4.8567 6.94834C4.701 6.38051 4.55487 5.85005 4.33773 5.4537C4.12686 5.0688 3.95877 5 3.80826 5H3.25C2.83579 5 2.5 4.66421 2.5 4.25ZM7.57283 10.8403L8.32434 13.5786C8.47333 14.1215 8.96682 14.4978 9.52977 14.4978H15.4779C16.0362 14.4978 16.5268 14.1275 16.68 13.5906L18.4168 7.5H6.58549L7.55906 10.7868C7.56434 10.8046 7.56892 10.8224 7.57283 10.8403ZM11 19C11 20.1046 10.1046 21 9 21C7.89543 21 7 20.1046 7 19C7 17.8954 7.89543 17 9 17C10.1046 17 11 17.8954 11 19ZM9.5 19C9.5 18.7239 9.27614 18.5 9 18.5C8.72386 18.5 8.5 18.7239 8.5 19C8.5 19.2761 8.72386 19.5 9 19.5C9.27614 19.5 9.5 19.2761 9.5 19ZM18 19C18 20.1046 17.1046 21 16 21C14.8954 21 14 20.1046 14 19C14 17.8954 14.8954 17 16 17C17.1046 17 18 17.8954 18 19ZM16.5 19C16.5 18.7239 16.2761 18.5 16 18.5C15.7239 18.5 15.5 18.7239 15.5 19C15.5 19.2761 15.7239 19.5 16 19.5C16.2761 19.5 16.5 19.2761 16.5 19Z" fill="currentColor"/></g></symbol>
+<symbol id="f-chart" viewBox="0 0 24 24" data-src="fluent:data_trending:24:regular"><g fill="none"><path d="M4.5 3.75C4.5 3.33579 4.16421 3 3.75 3C3.33579 3 3 3.33579 3 3.75V17.75C3 19.5449 4.45507 21 6.25 21H20.25C20.6642 21 21 20.6642 21 20.25C21 19.8358 20.6642 19.5 20.25 19.5H6.25C5.2835 19.5 4.5 18.7165 4.5 17.75V3.75ZM14.75 6C14.3358 6 14 6.33579 14 6.75C14 7.16421 14.3358 7.5 14.75 7.5H17.9393L13.25 12.1893L11.2803 10.2197C10.9874 9.92678 10.5126 9.92678 10.2197 10.2197L6.46967 13.9697C6.17678 14.2626 6.17678 14.7374 6.46967 15.0303C6.76256 15.3232 7.23744 15.3232 7.53033 15.0303L10.75 11.8107L12.7197 13.7803C13.0126 14.0732 13.4874 14.0732 13.7803 13.7803L19.0015 8.55917L19.0015 11.755C19.0015 12.1692 19.3373 12.505 19.7515 12.505C20.1658 12.505 20.5015 12.1692 20.5015 11.755L20.5015 6.74999C20.5015 6.33578 20.1657 6 19.7515 6H14.75Z" fill="currentColor"/></g></symbol>
+<symbol id="f-chat" viewBox="0 0 24 24" data-src="fluent:chat:24:regular"><g fill="none"><path d="M12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C10.3817 22 8.81782 21.6146 7.41286 20.888L3.58704 21.9553C2.92212 22.141 2.23258 21.7525 2.04691 21.0876C1.98546 20.8676 1.98549 20.6349 2.04695 20.4151L3.11461 16.5922C2.38637 15.186 2 13.6203 2 12C2 6.47715 6.47715 2 12 2ZM12 3.5C7.30558 3.5 3.5 7.30558 3.5 12C3.5 13.4696 3.87277 14.8834 4.57303 16.1375L4.72368 16.4072L3.61096 20.3914L7.59755 19.2792L7.86709 19.4295C9.12006 20.1281 10.5322 20.5 12 20.5C16.6944 20.5 20.5 16.6944 20.5 12C20.5 7.30558 16.6944 3.5 12 3.5ZM8.75 13H13.2483C13.6625 13 13.9983 13.3358 13.9983 13.75C13.9983 14.1297 13.7161 14.4435 13.35 14.4932L13.2483 14.5H8.75C8.33579 14.5 8 14.1642 8 13.75C8 13.3703 8.28215 13.0565 8.64823 13.0068L8.75 13H13.2483H8.75ZM8.75 9.5H15.2545C15.6687 9.5 16.0045 9.83579 16.0045 10.25C16.0045 10.6297 15.7223 10.9435 15.3563 10.9932L15.2545 11H8.75C8.33579 11 8 10.6642 8 10.25C8 9.8703 8.28215 9.55651 8.64823 9.50685L8.75 9.5H15.2545H8.75Z" fill="currentColor"/></g></symbol>
+<symbol id="f-check" viewBox="0 0 24 24" data-src="fluent:checkmark_circle:24:regular"><g fill="none"><path d="M12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2ZM12 3.5C7.30558 3.5 3.5 7.30558 3.5 12C3.5 16.6944 7.30558 20.5 12 20.5C16.6944 20.5 20.5 16.6944 20.5 12C20.5 7.30558 16.6944 3.5 12 3.5ZM10.75 13.4393L15.2197 8.96967C15.5126 8.67678 15.9874 8.67678 16.2803 8.96967C16.5466 9.23594 16.5708 9.6526 16.3529 9.94621L16.2803 10.0303L11.2803 15.0303C11.0141 15.2966 10.5974 15.3208 10.3038 15.1029L10.2197 15.0303L7.71967 12.5303C7.42678 12.2374 7.42678 11.7626 7.71967 11.4697C7.98594 11.2034 8.4026 11.1792 8.69621 11.3971L8.78033 11.4697L10.75 13.4393L15.2197 8.96967L10.75 13.4393Z" fill="currentColor"/></g></symbol>
+<symbol id="f-dog" viewBox="0 0 24 24" data-src="fluent:animal_dog:24:regular"><g fill="none"><path d="M13.2491 2.00002L16.4346 2C16.9438 2 17.442 2.14135 17.8752 2.40794L20.6431 4.11125C20.8649 4.24775 21 4.48955 21 4.75V6.25C21 7.49264 19.9926 8.5 18.75 8.5H18.5V17.5469C19.497 17.6807 20.1945 18.1015 20.5946 18.8224C20.8179 19.2247 20.9126 19.6625 20.9569 20.0651C21.0001 20.4561 21 20.8643 21 21.2247V21.25C21 21.6642 20.6642 22 20.25 22H16.2508H5.83333C3.71624 22 2 20.2838 2 18.1667C2 16.7686 2.74891 15.5462 3.86385 14.8774C4.21907 14.6644 4.67975 14.7796 4.89281 15.1348C5.10587 15.49 4.99062 15.9507 4.63541 16.1638C3.95359 16.5727 3.5 17.3171 3.5 18.1667C3.5 19.4553 4.54467 20.5 5.83333 20.5C6.15188 20.5 6.34997 20.4168 6.48162 20.3242C6.62082 20.2262 6.72963 20.0859 6.81348 19.9168C6.89798 19.7464 6.94675 19.5671 6.97352 19.4243C6.98658 19.3546 6.99358 19.2981 6.9972 19.2617C6.99876 19.246 6.99967 19.2343 7.00015 19.2273L7.00059 19.1925C7.00115 19.1586 7.00224 19.1104 7.00436 19.0493C7.00859 18.9273 7.01695 18.7535 7.03348 18.5397C7.06646 18.1132 7.13235 17.5223 7.26464 16.8627C7.52372 15.5707 8.06051 13.8945 9.21612 12.7232C10.0641 11.8638 10.525 10.6045 10.7634 9.35923C10.9991 8.12815 11 7.00801 11 6.5V4.25002C11 3.00796 12.0059 2.00003 13.2491 2.00002ZM7.75 19.25C8.49958 19.275 8.49956 19.2757 8.49956 19.2757L8.49948 19.2781L8.49932 19.2819L8.49888 19.2919L8.49726 19.3205C8.4958 19.3433 8.49348 19.3735 8.48984 19.4101C8.48259 19.4831 8.46993 19.5829 8.44783 19.7007C8.40796 19.9134 8.33458 20.2001 8.19703 20.5H15.4473C15.3561 20.0064 15.1078 19.4939 14.4335 19.1799C14.4224 19.1748 14.4115 19.1694 14.4008 19.1637C14.3486 19.1363 14.1994 19.0871 13.9516 19.0479C13.7216 19.0116 13.4674 18.9931 13.25 18.9931C13.1964 18.9931 13.0783 18.9947 12.9672 18.9965L12.8256 18.9988L12.7665 18.9999L12.7655 18.9999C12.3513 19.0075 12.0095 18.6779 12.0019 18.2637C11.9943 17.8496 12.3239 17.5077 12.738 17.5001L12.7995 17.499L12.9435 17.4966C13.0511 17.4949 13.1822 17.4931 13.25 17.4931C13.4846 17.4931 13.7453 17.5086 14 17.5402V15.2528C14 14.8386 14.3358 14.5028 14.75 14.5028C15.1642 14.5028 15.5 14.8386 15.5 15.2528V18.0573C16.5648 18.7386 16.8739 19.7599 16.9635 20.5H19.4875C19.4825 20.407 19.4756 20.317 19.466 20.2294C19.4328 19.9286 19.3719 19.7103 19.2831 19.5504C19.153 19.3159 18.8498 19 17.75 19C17.3358 19 17 18.6642 17 18.25V7.75C17 7.33579 17.3358 7 17.75 7H18.75C19.1642 7 19.5 6.66421 19.5 6.25V5.16909L17.089 3.68543C16.8918 3.56405 16.6657 3.5 16.4346 3.5L13.2491 3.50002C12.8355 3.50002 12.5 3.83523 12.5 4.25002V6.48171C12.5128 6.71048 12.592 6.90709 12.7051 7.03567C12.8062 7.15046 12.9658 7.25 13.25 7.25C13.5368 7.25 13.7027 7.14866 13.8057 7.031C13.9206 6.89967 14 6.69587 14 6.45C14 6.03579 14.3358 5.7 14.75 5.7C15.1642 5.7 15.5 6.03579 15.5 6.45C15.5 7.00412 15.3227 7.57533 14.9343 8.01899C14.534 8.47634 13.9499 8.75 13.25 8.75C12.938 8.75 12.6513 8.69566 12.3945 8.59601C12.3568 8.92795 12.3058 9.27987 12.2366 9.64132C11.975 11.0074 11.4359 12.6092 10.2839 13.7768C9.43949 14.6326 8.97628 15.9563 8.73536 17.1576C8.61765 17.7446 8.55854 18.2736 8.52902 18.6554C8.5143 18.8458 8.50703 18.9982 8.50346 19.1013C8.50167 19.1529 8.5008 19.192 8.50039 19.2173L8.50004 19.2446L8.5 19.25C8.5 19.2582 8.49983 19.2675 8.49956 19.2757L7.75 19.25ZM16.2508 22L16.25 21.25Z" fill="currentColor"/></g></symbol>
+<symbol id="f-eye" viewBox="0 0 24 24" data-src="fluent:eye:24:regular"><g fill="none"><path d="M11.9999 9.00462C14.209 9.00462 15.9999 10.7955 15.9999 13.0046C15.9999 15.2138 14.209 17.0046 11.9999 17.0046C9.79073 17.0046 7.99987 15.2138 7.99987 13.0046C7.99987 10.7955 9.79073 9.00462 11.9999 9.00462ZM11.9999 10.5046C10.6192 10.5046 9.49987 11.6239 9.49987 13.0046C9.49987 14.3853 10.6192 15.5046 11.9999 15.5046C13.3806 15.5046 14.4999 14.3853 14.4999 13.0046C14.4999 11.6239 13.3806 10.5046 11.9999 10.5046ZM11.9999 5.5C16.6134 5.5 20.596 8.65001 21.701 13.0644C21.8016 13.4662 21.5574 13.8735 21.1556 13.9741C20.7537 14.0746 20.3465 13.8305 20.2459 13.4286C19.307 9.67796 15.9212 7 11.9999 7C8.07681 7 4.68997 9.68026 3.75273 13.4332C3.65237 13.835 3.24523 14.0794 2.84336 13.9791C2.44149 13.8787 2.19707 13.4716 2.29743 13.0697C3.40052 8.65272 7.38436 5.5 11.9999 5.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-eyeoff" viewBox="0 0 24 24" data-src="fluent:eye_off:24:regular"><g fill="none"><path d="M2.21967 2.21967C1.9534 2.48594 1.9292 2.9026 2.14705 3.19621L2.21967 3.28033L6.25424 7.3149C4.33225 8.66437 2.89577 10.6799 2.29888 13.0644C2.1983 13.4662 2.4425 13.8735 2.84431 13.9741C3.24613 14.0746 3.6534 13.8305 3.75399 13.4286C4.28346 11.3135 5.59112 9.53947 7.33416 8.39452L9.14379 10.2043C8.43628 10.9258 8 11.9143 8 13.0046C8 15.2138 9.79086 17.0046 12 17.0046C13.0904 17.0046 14.0788 16.5683 14.8004 15.8608L20.7197 21.7803C21.0126 22.0732 21.4874 22.0732 21.7803 21.7803C22.0466 21.5141 22.0708 21.0974 21.8529 20.8038L21.7803 20.7197L15.6668 14.6055L15.668 14.604L14.4679 13.4061L11.598 10.5368L11.6 10.536L8.71877 7.65782L8.72 7.656L7.58672 6.52549L3.28033 2.21967C2.98744 1.92678 2.51256 1.92678 2.21967 2.21967ZM10.2041 11.2655L13.7392 14.8006C13.2892 15.2364 12.6759 15.5046 12 15.5046C10.6193 15.5046 9.5 14.3853 9.5 13.0046C9.5 12.3287 9.76824 11.7154 10.2041 11.2655ZM12 5.5C10.9997 5.5 10.0291 5.64807 9.11109 5.925L10.3481 7.16119C10.8839 7.05532 11.4364 7 12 7C15.9231 7 19.3099 9.68026 20.2471 13.4332C20.3475 13.835 20.7546 14.0794 21.1565 13.9791C21.5584 13.8787 21.8028 13.4716 21.7024 13.0697C20.5994 8.65272 16.6155 5.5 12 5.5ZM12.1947 9.00928L15.996 12.81C15.8942 10.7531 14.2472 9.10764 12.1947 9.00928Z" fill="currentColor"/></g></symbol>
+<symbol id="f-fire" viewBox="0 0 24 24" data-src="fluent:fire:24:regular"><g fill="none"><path d="M12.5383 4.29449C12.8615 4.05075 13.182 3.86356 13.4688 3.73169C13.5555 5.85881 14.5955 7.45829 15.5965 8.87109C15.6881 9.00031 15.779 9.12767 15.8688 9.25354C16.9522 10.7721 17.8801 12.0725 17.9813 13.794C18.0979 15.7759 17.6036 17.4514 16.6453 18.6176C15.6986 19.7696 14.2385 20.5 12.25 20.5C10.1887 20.5 8.6396 19.9712 7.55849 19.0843C6.48244 18.2015 5.79472 16.9026 5.56502 15.2123C5.33902 13.5492 5.74149 12.3672 6.17625 11.6092C6.26176 11.4601 6.34906 11.3266 6.43394 11.2084L6.74894 11.8066C7.29998 12.8532 8.57839 13.2789 9.64684 12.7716C10.9525 12.1516 11.2311 10.5595 10.8165 9.4416C10.5264 8.65954 10.3721 7.70456 10.7077 6.74841C11.084 5.67629 11.7985 4.85253 12.5383 4.29449ZM6.15636 9.3231L6.15395 9.32491L6.15 9.3279L6.13963 9.33586C6.13164 9.34204 6.12151 9.34999 6.10942 9.35973C6.08524 9.37919 6.05314 9.40581 6.01442 9.43966C5.93703 9.50732 5.83284 9.6042 5.71236 9.73104C5.47171 9.98437 5.16368 10.3598 4.8751 10.8629C4.29291 11.8779 3.80368 13.3906 4.07868 15.4142C4.34997 17.4107 5.18833 19.0801 6.60711 20.244C8.02084 21.4038 9.93533 22 12.25 22C14.6375 22 16.5425 21.1054 17.8042 19.5699C19.0544 18.0486 19.6122 15.9741 19.4787 13.706C19.3508 11.5302 18.1656 9.87945 17.1188 8.42123C17.0177 8.28043 16.9179 8.14142 16.8205 8.00391C15.6785 6.39222 14.7768 4.90657 14.9959 2.82863C15.0182 2.61721 14.9497 2.40625 14.8075 2.24824C14.6652 2.09023 14.4626 2 14.25 2C13.868 2 13.4309 2.11822 13.0077 2.29599C12.5715 2.47923 12.0984 2.74751 11.6351 3.09694C10.7104 3.79438 9.78589 4.84563 9.29236 6.25159C8.80006 7.65408 9.04947 8.99089 9.41008 9.9632C9.64689 10.6017 9.39005 11.233 9.00347 11.4165C8.66159 11.5789 8.25252 11.4427 8.07619 11.1078L7.26887 9.57452C7.16673 9.38052 6.98481 9.24093 6.77099 9.19248C6.55717 9.14403 6.33215 9.19209 6.15636 9.3231Z" fill="currentColor"/></g></symbol>
+<symbol id="f-gas" viewBox="0 0 24 24" data-src="fluent:gas_pump:24:regular"><g fill="none"><path d="M7.75006 6C7.33585 6 7.00005 6.33579 7.00005 6.75V11.25C7.00005 11.6642 7.33585 12 7.75006 12H13.2501C13.6644 12 14.0001 11.6642 14.0001 11.25V6.75C14.0001 6.33579 13.6644 6 13.2501 6H7.75006ZM8.50007 10.5V7.5H12.5001V10.5H8.50007ZM6.75005 3C5.23125 3 4.00001 4.23122 4.00001 5.75V20.5H3.75001C3.33579 20.5 3 20.8358 3 21.25C3 21.6642 3.33579 22 3.75001 22H17.2502C17.6644 22 18.0002 21.6642 18.0002 21.25C18.0002 20.8358 17.6644 20.5 17.2502 20.5H17.0002V18.6971C17.3763 18.8907 17.8029 19 18.255 19C19.771 19 21 17.771 21 16.255V10.4167C21 9.82166 20.807 9.24269 20.45 8.76668L19.35 7.30001C19.1014 6.96864 18.6313 6.90149 18.3 7.15001C17.9686 7.39854 17.9014 7.86864 18.15 8.20001L19.25 9.66668C19.4123 9.88305 19.5 10.1462 19.5 10.4167V16.255C19.5 16.9426 18.9426 17.5 18.255 17.5C17.5674 17.5 17.01 16.9426 17.01 16.255V14.5C17.01 14.4587 17.0066 14.4182 17.0002 14.3787V5.75C17.0002 4.23122 15.769 3 14.2502 3H6.75005ZM15.5002 20.5H5.50003V5.75C5.50003 5.05964 6.05969 4.5 6.75005 4.5H14.2502C14.9405 4.5 15.5002 5.05964 15.5002 5.75V20.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-globe" viewBox="0 0 24 24" data-src="fluent:globe:24:regular"><g fill="none"><path d="M12.0001 1.99805C17.5238 1.99805 22.0016 6.47589 22.0016 11.9996C22.0016 17.5233 17.5238 22.0011 12.0001 22.0011C6.47638 22.0011 1.99854 17.5233 1.99854 11.9996C1.99854 6.47589 6.47638 1.99805 12.0001 1.99805ZM14.939 16.4993H9.06118C9.71322 18.9135 10.8466 20.5011 12.0001 20.5011C13.1536 20.5011 14.2869 18.9135 14.939 16.4993ZM7.5084 16.4999L4.78591 16.4998C5.74425 18.0328 7.1777 19.2384 8.88008 19.9104C8.3578 19.0906 7.92681 18.0643 7.60981 16.8949L7.5084 16.4999ZM19.2143 16.4998L16.4918 16.4999C16.168 17.8337 15.7004 18.9995 15.119 19.9104C16.716 19.2804 18.0757 18.1814 19.0291 16.7833L19.2143 16.4998ZM7.09351 9.99895H3.7359L3.73115 10.0162C3.57906 10.6525 3.49854 11.3166 3.49854 11.9996C3.49854 13.0558 3.69112 14.0669 4.0431 14.9999L7.21626 14.9995C7.07396 14.0504 6.99854 13.0422 6.99854 11.9996C6.99854 11.3156 7.031 10.6464 7.09351 9.99895ZM15.397 9.99901H8.60316C8.53514 10.6393 8.49853 11.309 8.49853 11.9996C8.49853 13.0591 8.58468 14.0694 8.73827 14.9997H15.2619C15.4155 14.0694 15.5016 13.0591 15.5016 11.9996C15.5016 11.309 15.465 10.6393 15.397 9.99901ZM20.2647 9.99811L16.9067 9.99897C16.9692 10.6464 17.0016 11.3156 17.0016 11.9996C17.0016 13.0422 16.9262 14.0504 16.7839 14.9995L19.9571 14.9999C20.309 14.0669 20.5016 13.0558 20.5016 11.9996C20.5016 11.3102 20.4196 10.64 20.2647 9.99811ZM8.88114 4.08875L8.85823 4.09747C6.81092 4.91218 5.1549 6.49949 4.25023 8.49935L7.29835 8.49972C7.61171 6.74693 8.15855 5.221 8.88114 4.08875ZM12.0001 3.49805L11.8844 3.50335C10.619 3.6191 9.39651 5.62107 8.8288 8.4993H15.1714C14.6052 5.62914 13.388 3.63033 12.1264 3.50436L12.0001 3.49805ZM15.1201 4.08881L15.2269 4.2629C15.8961 5.37537 16.4043 6.83525 16.7018 8.49972L19.7499 8.49935C18.8853 6.58795 17.3343 5.05341 15.4113 4.21008L15.1201 4.08881Z" fill="currentColor"/></g></symbol>
+<symbol id="f-heart" viewBox="0 0 24 24" data-src="fluent:heart:24:regular"><g fill="none"><path d="M12.8199 5.57912L11.9992 6.40163L11.1759 5.57838C9.07688 3.47931 5.67361 3.47931 3.57455 5.57838C1.47548 7.67744 1.47548 11.0807 3.57455 13.1798L11.4699 21.0751C11.7628 21.368 12.2377 21.368 12.5306 21.0751L20.432 13.1783C22.5264 11.0723 22.53 7.67857 20.4306 5.57912C18.3277 3.47623 14.9228 3.47623 12.8199 5.57912ZM19.3684 12.1206L12.0002 19.4842L4.63521 12.1191C3.12192 10.6058 3.12192 8.15232 4.63521 6.63904C6.14849 5.12575 8.602 5.12575 10.1153 6.63904L11.4727 7.99648C11.7706 8.29435 12.2553 8.28854 12.5459 7.98363L13.8806 6.63978C15.3977 5.12268 17.8528 5.12268 19.3699 6.63978C20.8836 8.15343 20.881 10.5997 19.3684 12.1206Z" fill="currentColor"/></g></symbol>
+<symbol id="f-home" viewBox="0 0 24 24" data-src="fluent:home:24:regular"><g fill="none"><path d="M10.5495 2.53189C11.3874 1.82531 12.6126 1.82531 13.4505 2.5319L20.2005 8.224C20.7074 8.65152 21 9.2809 21 9.94406L21 19.2539C21 20.2204 20.2165 21.0039 19.25 21.0039H15.75C14.7835 21.0039 14 20.2204 14 19.2539L14 14.2468C14 14.1088 13.8881 13.9968 13.75 13.9968H10.25C10.1119 13.9968 9.99999 14.1088 9.99999 14.2468L9.99999 19.2539C9.99999 20.2204 9.2165 21.0039 8.25 21.0039H4.75C3.7835 21.0039 3 20.2204 3 19.2539V9.94406C3 9.2809 3.29255 8.65152 3.79952 8.224L10.5495 2.53189ZM12.4835 3.6786C12.2042 3.44307 11.7958 3.44307 11.5165 3.6786L4.76651 9.37071C4.59752 9.51321 4.5 9.72301 4.5 9.94406L4.5 19.2539C4.5 19.392 4.61193 19.5039 4.75 19.5039H8.25C8.38807 19.5039 8.49999 19.392 8.49999 19.2539L8.49999 14.2468C8.49999 13.2803 9.2835 12.4968 10.25 12.4968H13.75C14.7165 12.4968 15.5 13.2803 15.5 14.2468L15.5 19.2539C15.5 19.392 15.6119 19.5039 15.75 19.5039H19.25C19.3881 19.5039 19.5 19.392 19.5 19.2539L19.5 9.94406C19.5 9.72301 19.4025 9.51321 19.2335 9.37071L12.4835 3.6786Z" fill="currentColor"/></g></symbol>
+<symbol id="f-info" viewBox="0 0 24 24" data-src="fluent:info:24:regular"><g fill="none"><path d="M12.0016 1.99902C17.5253 1.99902 22.0031 6.47687 22.0031 12.0006C22.0031 17.5243 17.5253 22.0021 12.0016 22.0021C6.47785 22.0021 2 17.5243 2 12.0006C2 6.47687 6.47785 1.99902 12.0016 1.99902ZM12.0016 3.49902C7.30627 3.49902 3.5 7.3053 3.5 12.0006C3.5 16.6959 7.30627 20.5021 12.0016 20.5021C16.6968 20.5021 20.5031 16.6959 20.5031 12.0006C20.5031 7.3053 16.6968 3.49902 12.0016 3.49902ZM12 10.5C12.4142 10.5 12.75 10.8358 12.75 11.25V16.25C12.75 16.6642 12.4142 17 12 17C11.5858 17 11.25 16.6642 11.25 16.25V11.25C11.25 10.8358 11.5858 10.5 12 10.5ZM12 9C12.5523 9 13 8.55229 13 8C13 7.44772 12.5523 7 12 7C11.4477 7 11 7.44772 11 8C11 8.55229 11.4477 9 12 9Z" fill="currentColor"/></g></symbol>
+<symbol id="f-lightbulb" viewBox="0 0 24 24" data-src="fluent:lightbulb:24:regular"><g fill="none"><path d="M12 2.00098C16.0041 2.00098 19.25 5.24691 19.25 9.25098C19.25 11.347 18.3493 13.2707 16.5869 14.9929C16.51 15.0681 16.4504 15.1586 16.4118 15.2582L16.3804 15.3605L15.2493 20.2561C15.0266 21.22 14.2035 21.9183 13.2302 21.993L13.057 21.9996H10.9433C9.95374 21.9996 9.08791 21.3545 8.79629 20.4228L8.75088 20.2555L7.62132 15.3607C7.58904 15.2208 7.51728 15.0931 7.41456 14.9928C5.73515 13.3526 4.83778 11.5297 4.75613 9.54923L4.75 9.25098L4.75388 9.01166C4.88014 5.11837 8.07601 2.00098 12 2.00098ZM14.115 18.499H9.884L10.2125 19.9182C10.2831 20.2245 10.5357 20.4504 10.8401 20.4925L10.9433 20.4996H13.057C13.3713 20.4996 13.6481 20.3044 13.7577 20.0174L13.7878 19.9184L14.115 18.499ZM12 3.50098C8.89821 3.50098 6.37006 5.95699 6.25415 9.03042L6.25 9.25098L6.25672 9.52799C6.33286 11.0913 7.05722 12.5471 8.46262 13.9197C8.72675 14.1777 8.92265 14.496 9.03422 14.846L9.08291 15.0235L9.538 16.999H14.461L14.9189 15.0228C15.0019 14.6634 15.1718 14.3309 15.4124 14.0539L15.5386 13.9201C16.9432 12.5475 17.6672 11.0916 17.7433 9.52803L17.75 9.25098L17.7458 9.03042C17.6299 5.95699 15.1018 3.50098 12 3.50098Z" fill="currentColor"/></g></symbol>
+<symbol id="f-mail" viewBox="0 0 24 24" data-src="fluent:mail:24:regular"><g fill="none"><path d="M5.25 4H18.75C20.483 4 21.8992 5.35645 21.9949 7.06558L22 7.25V16.75C22 18.483 20.6435 19.8992 18.9344 19.9949L18.75 20H5.25C3.51697 20 2.10075 18.6435 2.00514 16.9344L2 16.75V7.25C2 5.51697 3.35645 4.10075 5.06558 4.00514L5.25 4H18.75H5.25ZM20.5 9.373L12.3493 13.6637C12.1619 13.7623 11.9431 13.7764 11.7468 13.706L11.6507 13.6637L3.5 9.374V16.75C3.5 17.6682 4.20711 18.4212 5.10647 18.4942L5.25 18.5H18.75C19.6682 18.5 20.4212 17.7929 20.4942 16.8935L20.5 16.75V9.373ZM18.75 5.5H5.25C4.33183 5.5 3.57881 6.20711 3.5058 7.10647L3.5 7.25V7.679L12 12.1525L20.5 7.678V7.25C20.5 6.33183 19.7929 5.57881 18.8935 5.5058L18.75 5.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-money" viewBox="0 0 24 24" data-src="fluent:money:24:regular"><g fill="none"><path d="M10.5 8C8.84315 8 7.5 9.34315 7.5 11C7.5 12.6569 8.84315 14 10.5 14C12.1569 14 13.5 12.6569 13.5 11C13.5 9.34315 12.1569 8 10.5 8ZM9 11C9 10.1716 9.67157 9.5 10.5 9.5C11.3284 9.5 12 10.1716 12 11C12 11.8284 11.3284 12.5 10.5 12.5C9.67157 12.5 9 11.8284 9 11ZM2 7.25C2 6.00736 3.00736 5 4.25 5H16.75C17.9926 5 19 6.00736 19 7.25V14.75C19 15.9926 17.9926 17 16.75 17H4.25C3.00736 17 2 15.9926 2 14.75V7.25ZM4.25 6.5C3.83579 6.5 3.5 6.83579 3.5 7.25V8H4.25C4.66421 8 5 7.66421 5 7.25V6.5H4.25ZM3.5 12.5H4.25C5.49264 12.5 6.5 13.5074 6.5 14.75V15.5H14.5V14.75C14.5 13.5074 15.5074 12.5 16.75 12.5H17.5V9.5H16.75C15.5074 9.5 14.5 8.49264 14.5 7.25V6.5H6.5V7.25C6.5 8.49264 5.49264 9.5 4.25 9.5H3.5V12.5ZM17.5 8V7.25C17.5 6.83579 17.1642 6.5 16.75 6.5H16V7.25C16 7.66421 16.3358 8 16.75 8H17.5ZM17.5 14H16.75C16.3358 14 16 14.3358 16 14.75V15.5H16.75C17.1642 15.5 17.5 15.1642 17.5 14.75V14ZM3.5 14.75C3.5 15.1642 3.83579 15.5 4.25 15.5H5V14.75C5 14.3358 4.66421 14 4.25 14H3.5V14.75ZM4.40137 18.5C4.92008 19.3967 5.8896 20 7.00002 20H17.25C19.8734 20 22 17.8734 22 15.25V10C22 8.8896 21.3967 7.92008 20.5 7.40137V15.25C20.5 17.0449 19.0449 18.5 17.25 18.5H4.40137Z" fill="currentColor"/></g></symbol>
+<symbol id="f-people" viewBox="0 0 24 24" data-src="fluent:people:24:regular"><g fill="none"><path d="M5.5 8C5.5 6.61929 6.61929 5.5 8 5.5C9.38071 5.5 10.5 6.61929 10.5 8C10.5 9.38071 9.38071 10.5 8 10.5C6.61929 10.5 5.5 9.38071 5.5 8ZM8 4C5.79086 4 4 5.79086 4 8C4 10.2091 5.79086 12 8 12C10.2091 12 12 10.2091 12 8C12 5.79086 10.2091 4 8 4ZM15.5 9C15.5 8.17157 16.1716 7.5 17 7.5C17.8284 7.5 18.5 8.17157 18.5 9C18.5 9.82843 17.8284 10.5 17 10.5C16.1716 10.5 15.5 9.82843 15.5 9ZM17 6C15.3431 6 14 7.34315 14 9C14 10.6569 15.3431 12 17 12C18.6569 12 20 10.6569 20 9C20 7.34315 18.6569 6 17 6ZM14.2484 19.0377C14.9507 19.3232 15.8517 19.5 17.001 19.5C19.2833 19.5 20.5867 18.8027 21.2979 17.9421C21.643 17.5244 21.8186 17.1027 21.9077 16.7795C21.9521 16.6181 21.9754 16.48 21.9875 16.377C21.9936 16.3254 21.997 16.2821 21.9988 16.2487C21.9997 16.232 22.0003 16.2177 22.0006 16.2059L22.0009 16.1903L22.001 16.1839L22.001 16.1811L22.001 16.1786C22.001 14.9754 21.0256 14 19.8224 14H14.1796C14.1521 14 14.1248 14.0005 14.0977 14.0015C14.4916 14.4126 14.7787 14.927 14.914 15.5H19.8224C20.194 15.5 20.4958 15.7986 20.5009 16.1689C20.5006 16.1746 20.4997 16.1855 20.4979 16.2011C20.4934 16.2387 20.4835 16.3015 20.4615 16.3812C20.4177 16.5402 20.3277 16.7613 20.1416 16.9865C19.7903 17.4116 18.9687 18 17.001 18C16.0209 18 15.3252 17.854 14.8302 17.655C14.7231 18.0551 14.5452 18.5378 14.2484 19.0377ZM4.25 14C3.00736 14 2 15.0074 2 16.25V16.5011L2 16.5022L2.00001 16.5048L2.00007 16.5111L2.00035 16.5277C2.00064 16.5406 2.00117 16.5571 2.0021 16.5771C2.00396 16.6169 2.00745 16.6705 2.01398 16.7358C2.02701 16.8661 2.05233 17.045 2.10165 17.2564C2.19995 17.6776 2.39654 18.2404 2.79183 18.8051C3.61066 19.9749 5.17178 21 8 21C10.8282 21 12.3893 19.9749 13.2082 18.8051C13.6035 18.2404 13.8001 17.6776 13.8983 17.2564C13.9477 17.045 13.973 16.8661 13.986 16.7358C13.9926 16.6705 13.996 16.6169 13.9979 16.5771C13.9988 16.5571 13.9994 16.5406 13.9996 16.5277L13.9999 16.5111L14 16.5048L14 16.5022L14 16.25C14 15.0074 12.9926 14 11.75 14H4.25ZM3.50047 16.5072L3.5 16.4947V16.25C3.5 15.8358 3.83579 15.5 4.25 15.5H11.75C12.1642 15.5 12.5 15.8358 12.5 16.25V16.4946L12.4995 16.5072C12.4988 16.5222 12.4972 16.5493 12.4935 16.5865C12.486 16.6612 12.4703 16.7753 12.4376 16.9155C12.3718 17.1974 12.2403 17.5721 11.9793 17.9449C11.4857 18.6501 10.4218 19.5 8 19.5C5.57822 19.5 4.51434 18.6501 4.02067 17.9449C3.75971 17.5721 3.62818 17.1974 3.56241 16.9155C3.5297 16.7753 3.514 16.6612 3.50653 16.5865C3.50281 16.5493 3.50117 16.5222 3.50047 16.5072Z" fill="currentColor"/></g></symbol>
+<symbol id="f-person" viewBox="0 0 24 24" data-src="fluent:person:24:regular"><g fill="none"><path d="M17.7545 14.0002C18.9966 14.0002 20.0034 15.007 20.0034 16.2491V16.8245C20.0034 17.7188 19.6838 18.5836 19.1023 19.263C17.5329 21.0965 15.1457 22.0013 12.0004 22.0013C8.8545 22.0013 6.46849 21.0962 4.90219 19.2619C4.32242 18.583 4.00391 17.7195 4.00391 16.8267V16.2491C4.00391 15.007 5.01076 14.0002 6.25278 14.0002H17.7545ZM17.7545 15.5002H6.25278C5.83919 15.5002 5.50391 15.8355 5.50391 16.2491V16.8267C5.50391 17.3624 5.69502 17.8805 6.04287 18.2878C7.29618 19.7555 9.26206 20.5013 12.0004 20.5013C14.7387 20.5013 16.7063 19.7555 17.9627 18.2876C18.3117 17.8799 18.5034 17.361 18.5034 16.8245V16.2491C18.5034 15.8355 18.1681 15.5002 17.7545 15.5002ZM12.0004 2.00488C14.7618 2.00488 17.0004 4.24346 17.0004 7.00488C17.0004 9.76631 14.7618 12.0049 12.0004 12.0049C9.23894 12.0049 7.00036 9.76631 7.00036 7.00488C7.00036 4.24346 9.23894 2.00488 12.0004 2.00488ZM12.0004 3.50488C10.0674 3.50488 8.50036 5.07189 8.50036 7.00488C8.50036 8.93788 10.0674 10.5049 12.0004 10.5049C13.9334 10.5049 15.5004 8.93788 15.5004 7.00488C15.5004 5.07189 13.9334 3.50488 12.0004 3.50488Z" fill="currentColor"/></g></symbol>
+<symbol id="f-phone" viewBox="0 0 24 24" data-src="fluent:phone:24:regular"><g fill="none"><path d="M15.75 2C16.9926 2 18 3.00736 18 4.25V19.75C18 20.9926 16.9926 22 15.75 22H8.25C7.00736 22 6 20.9926 6 19.75V4.25C6 3.00736 7.00736 2 8.25 2H15.75ZM15.75 3.5H8.25C7.83579 3.5 7.5 3.83579 7.5 4.25V19.75C7.5 20.1642 7.83579 20.5 8.25 20.5H15.75C16.1642 20.5 16.5 20.1642 16.5 19.75V4.25C16.5 3.83579 16.1642 3.5 15.75 3.5ZM13.2489 17.5C13.6631 17.4994 13.9994 17.8347 14 18.2489C14.0006 18.6631 13.6653 18.9994 13.2511 19L10.7511 19.0038C10.3369 19.0044 10.0006 18.6691 10 18.2549C9.99938 17.8407 10.3347 17.5044 10.7489 17.5038L13.2489 17.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-pill" viewBox="0 0 24 24" data-src="fluent:pill:24:regular"><g fill="none"><path d="M10.5297 15.4697C10.8225 15.7626 10.8225 16.2374 10.5297 16.5303L8.52965 18.5303C7.68671 19.3733 6.32141 19.3755 5.4757 18.537C5.33601 18.4008 5.24927 18.2105 5.24927 18C5.24927 17.5858 5.58505 17.25 5.99927 17.25C6.20639 17.25 6.3939 17.334 6.52963 17.4697C6.78902 17.7291 7.2096 17.7291 7.46899 17.4697L9.46899 15.4697C9.76189 15.1768 10.2368 15.1768 10.5297 15.4697ZM13.3022 3.52536C15.2826 1.54493 18.4935 1.54493 20.4739 3.52536C22.4544 5.50579 22.4544 8.7167 20.4739 10.6971L10.6962 20.4749C8.71573 22.4553 5.50481 22.4553 3.52438 20.4749C1.54396 18.4945 1.54396 15.2836 3.52438 13.3031L13.3022 3.52536ZM19.4133 4.58602C18.0186 3.19138 15.7575 3.19138 14.3628 4.58602L10.0043 8.94458L15.0547 13.995L19.4133 9.63647C20.8079 8.24183 20.8079 5.98066 19.4133 4.58602ZM13.9941 15.0557L8.9436 10.0052L4.58505 14.3638C3.1904 15.7584 3.1904 18.0196 4.58504 19.4142C5.97969 20.8089 8.24085 20.8089 9.6355 19.4142L13.9941 15.0557Z" fill="currentColor"/></g></symbol>
+<symbol id="f-qr" viewBox="0 0 24 24" data-src="fluent:qr_code:24:regular"><g fill="none"><path d="M8 6H6V8H8V6ZM3 5.25C3 4.00736 4.00736 3 5.25 3H8.75C9.99264 3 11 4.00736 11 5.25V8.75C11 9.99264 9.99264 11 8.75 11H5.25C4.00736 11 3 9.99264 3 8.75V5.25ZM5.25 4.5C4.83579 4.5 4.5 4.83579 4.5 5.25V8.75C4.5 9.16421 4.83579 9.5 5.25 9.5H8.75C9.16421 9.5 9.5 9.16421 9.5 8.75V5.25C9.5 4.83579 9.16421 4.5 8.75 4.5H5.25ZM6 16H8V18H6V16ZM3 15.25C3 14.0074 4.00736 13 5.25 13H8.75C9.99264 13 11 14.0074 11 15.25V18.75C11 19.9926 9.99264 21 8.75 21H5.25C4.00736 21 3 19.9926 3 18.75V15.25ZM5.25 14.5C4.83579 14.5 4.5 14.8358 4.5 15.25V18.75C4.5 19.1642 4.83579 19.5 5.25 19.5H8.75C9.16421 19.5 9.5 19.1642 9.5 18.75V15.25C9.5 14.8358 9.16421 14.5 8.75 14.5H5.25ZM18 6H16V8H18V6ZM15.25 3C14.0074 3 13 4.00736 13 5.25V8.75C13 9.99264 14.0074 11 15.25 11H18.75C19.9926 11 21 9.99264 21 8.75V5.25C21 4.00736 19.9926 3 18.75 3H15.25ZM14.5 5.25C14.5 4.83579 14.8358 4.5 15.25 4.5H18.75C19.1642 4.5 19.5 4.83579 19.5 5.25V8.75C19.5 9.16421 19.1642 9.5 18.75 9.5H15.25C14.8358 9.5 14.5 9.16421 14.5 8.75V5.25ZM13 13H15.75V15.75H13V13ZM18.25 15.75H15.75V18.25H13V21H15.75V18.25H18.25V21H21V18.25H18.25V15.75ZM18.25 15.75V13H21V15.75H18.25Z" fill="currentColor"/></g></symbol>
+<symbol id="f-shieldcheck" viewBox="0 0 24 24" data-src="fluent:shield_checkmark:24:regular"><g fill="none"><path d="M3 5.75C3 5.33579 3.33579 5 3.75 5C6.41341 5 9.00797 4.05652 11.55 2.15C11.8167 1.95 12.1833 1.95 12.45 2.15C14.992 4.05652 17.5866 5 20.25 5C20.6642 5 21 5.33579 21 5.75V11C21 11.3381 20.9865 11.6701 20.9595 11.9961C20.5062 11.7106 20.0152 11.4795 19.4955 11.3121C19.4985 11.2087 19.5 11.1047 19.5 11V6.47793C16.9227 6.32585 14.4192 5.38829 12 3.67782C9.58084 5.38829 7.07735 6.32585 4.5 6.47793V11C4.5 15.1488 6.83178 18.2214 11.625 20.2846C11.8882 20.839 12.2276 21.3503 12.6297 21.8048C12.5126 21.8531 12.3944 21.9007 12.2749 21.9478C12.0982 22.0174 11.9018 22.0174 11.7251 21.9478C5.95756 19.6757 3 16.0012 3 11V5.75ZM23 17.5C23 20.5376 20.5376 23 17.5 23C14.4624 23 12 20.5376 12 17.5C12 14.4624 14.4624 12 17.5 12C20.5376 12 23 14.4624 23 17.5ZM20.8536 15.1464C20.6583 14.9512 20.3417 14.9512 20.1464 15.1464L16.5 18.7929L14.8536 17.1464C14.6583 16.9512 14.3417 16.9512 14.1464 17.1464C13.9512 17.3417 13.9512 17.6583 14.1464 17.8536L16.1464 19.8536C16.3417 20.0488 16.6583 20.0488 16.8536 19.8536L20.8536 15.8536C21.0488 15.6583 21.0488 15.3417 20.8536 15.1464Z" fill="currentColor"/></g></symbol>
+<symbol id="f-store" viewBox="0 0 24 24" data-src="fluent:building_retail:24:regular"><g fill="none"><path d="M6.75 8C6.33579 8 6 8.33579 6 8.75V12.25C6 12.6642 6.33579 13 6.75 13H17.25C17.6642 13 18 12.6642 18 12.25V8.75C18 8.33579 17.6642 8 17.25 8H6.75ZM7.5 11.5V9.5H16.5V11.5H7.5ZM13.75 14C13.3358 14 13 14.3358 13 14.75V17.25C13 17.6642 13.3358 18 13.75 18H17.25C17.6642 18 18 17.6642 18 17.25V14.75C18 14.3358 17.6642 14 17.25 14H13.75ZM14.5 16.5V15.5H16.5V16.5H14.5ZM4 3C2.89543 3 2 3.89543 2 5C2 5.74028 2.4022 6.38663 3 6.73244V20.25C3 20.6642 3.33579 21 3.75 21H20.25C20.6642 21 21 20.6642 21 20.25V6.73244C21.5978 6.38663 22 5.74028 22 5C22 3.89543 21.1046 3 20 3H4ZM19.5 7V19.5H11.5V14.75C11.5 14.3358 11.1642 14 10.75 14H6.75C6.33579 14 6 14.3358 6 14.75V19.5H4.5V7H19.5ZM3.5 5C3.5 4.72386 3.72386 4.5 4 4.5H20C20.2761 4.5 20.5 4.72386 20.5 5C20.5 5.27614 20.2761 5.5 20 5.5H4C3.72386 5.5 3.5 5.27614 3.5 5ZM10 19.5H7.5V15.5H10V19.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-sync" viewBox="0 0 24 24" data-src="fluent:arrow_sync:24:regular"><g fill="none"><path d="M16.2506 5.18011C15.9994 5.50947 16.0627 5.9801 16.3921 6.23128C18.1804 7.59515 19.25 9.70821 19.25 12C19.25 15.736 16.4242 18.812 12.7933 19.2071L13.4697 18.5303C13.7626 18.2374 13.7626 17.7626 13.4697 17.4697C13.2034 17.2034 12.7867 17.1792 12.4931 17.3971L12.409 17.4697L10.409 19.4697C10.1427 19.7359 10.1185 20.1526 10.3364 20.4462L10.409 20.5303L12.409 22.5303C12.7019 22.8232 13.1768 22.8232 13.4697 22.5303C13.7359 22.2641 13.7601 21.8474 13.5423 21.5538L13.4697 21.4697L12.7194 20.7208C17.2154 20.355 20.75 16.5903 20.75 12C20.75 9.23526 19.4582 6.68321 17.3017 5.03856C16.9724 4.78738 16.5017 4.85075 16.2506 5.18011ZM10.5303 1.46967C10.2374 1.76256 10.2374 2.23744 10.5303 2.53033L11.2796 3.27923C6.78409 3.6456 3.25 7.41008 3.25 12C3.25 14.6445 4.43126 17.0974 6.43081 18.7491C6.75016 19.0129 7.22289 18.9679 7.48669 18.6485C7.75048 18.3292 7.70545 17.8564 7.3861 17.5926C5.72793 16.2229 4.75 14.1922 4.75 12C4.75 8.26436 7.57532 5.18861 11.2057 4.79301L10.5303 5.46967C10.2374 5.76256 10.2374 6.23744 10.5303 6.53033C10.8232 6.82322 11.2981 6.82322 11.591 6.53033L13.591 4.53033C13.8839 4.23744 13.8839 3.76256 13.591 3.46967L11.591 1.46967C11.2981 1.17678 10.8232 1.17678 10.5303 1.46967Z" fill="currentColor"/></g></symbol>
+<symbol id="f-wallet" viewBox="0 0 24 24" data-src="fluent:wallet:24:regular"><g fill="none"><path d="M15.5 13.75C15.5 13.3358 15.8358 13 16.25 13H18.25C18.6642 13 19 13.3358 19 13.75C19 14.1642 18.6642 14.5 18.25 14.5H16.25C15.8358 14.5 15.5 14.1642 15.5 13.75ZM3 5H3.01373C3.13809 3.87501 4.09186 3 5.25 3H16.75C17.9926 3 19 4.00736 19 5.25V6.08697C20.4333 6.42555 21.5 7.71321 21.5 9.25V17.75C21.5 19.5449 20.0449 21 18.25 21H6.25C4.45508 21 3 19.5449 3 17.75V5ZM18.25 7.5H4.5V17.75C4.5 18.7165 5.2835 19.5 6.25 19.5H18.25C19.2165 19.5 20 18.7165 20 17.75V9.25C20 8.2835 19.2165 7.5 18.25 7.5ZM17.5 6V5.25C17.5 4.83579 17.1642 4.5 16.75 4.5H5.25C4.83579 4.5 4.5 4.83579 4.5 5.25C4.5 5.66421 4.83579 6 5.25 6H17.5Z" fill="currentColor"/></g></symbol>
+<symbol id="f-warning" viewBox="0 0 24 24" data-src="fluent:warning:24:regular"><g fill="none"><path d="M9.13848 3.70711C10.3664 1.43126 13.6315 1.43104 14.8592 3.70711L21.6024 16.209C22.7697 18.374 21.2016 21.0014 18.742 21.002H5.25469C2.79486 21.0017 1.22681 18.3742 2.39433 16.209L9.13848 3.70711ZM13.5389 4.41902C12.8779 3.1935 11.119 3.19371 10.4578 4.41902L3.71464 16.921C3.08599 18.0867 3.93027 19.5017 5.25469 19.502H18.742C20.0661 19.5014 20.9105 18.0866 20.2821 16.921L13.5389 4.41902ZM11.9998 15.0001C12.5521 15.0001 12.9998 15.4478 12.9998 16.0001C12.9998 16.5523 12.5521 17.0001 11.9998 17.0001C11.4477 16.9999 10.9999 16.5522 10.9998 16.0001C10.9998 15.4479 11.4476 15.0002 11.9998 15.0001ZM11.9998 7.50007C12.414 7.50007 12.7498 7.83586 12.7498 8.25007V12.7501C12.7498 13.1642 12.414 13.5001 11.9998 13.5001C11.5857 13.4999 11.2499 13.1642 11.2498 12.7501V8.25007C11.2498 7.83593 11.5857 7.5002 11.9998 7.50007Z" fill="currentColor"/></g></symbol>
+<symbol id="ph" viewBox="0 0 24 24" data-src="placeholder: official icon unavailable"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="none" stroke="currentColor" stroke-dasharray="3 2.5"/><path d="M8 12h8" stroke="currentColor"/></symbol>
+</defs></svg>
+<!-- ICON-SPRITE:END -->
 <script>
-(function(){
-  var slides=[].slice.call(document.querySelectorAll('.slide'));
-  var deck=document.getElementById('deck'), panel=document.getElementById('notesPanel');
-  var i=0, total=slides.length;
-  slides.forEach(function(s,k){
-    var top=document.createElement('div');top.className='top';
-    top.innerHTML='<span class="mark"><i aria-hidden="true"></i>Lantern</span><span class="sec"></span><span class="clock"></span>';
-    top.querySelector('.sec').textContent=s.dataset.sec||'';
-    top.querySelector('.clock').textContent=(k+1)+' / '+total+(s.dataset.time?('  ·  ⏱ '+s.dataset.time):'');
-    s.insertBefore(top,s.firstChild);
-    var f=document.createElement('div');f.className='foot';
-    f.innerHTML='<span><b>Prototype for a hackathon. Simulated data. Not a Government of Alberta service.</b></span>';
-    s.appendChild(f);
-    s.setAttribute('aria-label','Slide '+(k+1)+' of '+total);
-  });
-  function fit(){var sc=Math.min(window.innerWidth/1600,window.innerHeight/900);deck.style.transform='translate(-50%,-50%) scale('+sc+')';}
-  function show(n){
-    i=Math.max(0,Math.min(total-1,n));
-    slides.forEach(function(s,k){s.classList.toggle('active',k===i);s.setAttribute('aria-hidden',k===i?'false':'true');});
-    var nt=slides[i].querySelector('.notes');panel.innerHTML=nt?nt.innerHTML:'';
-    if(location.hash!=='#'+(i+1))history.replaceState(null,'','#'+(i+1));
+/* Deck engine: 16:9 stage scaling, chapters, slide menu, keyboard/touch, hash deep links,
+   full screen, light/dark, print, reduced motion. window.deck is a small API for QA scripts. */
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const stage = $("#stage");
+  const slides = Array.from(document.querySelectorAll(".stage > .slide"));
+  const prevBtn = $("#prev"), nextBtn = $("#next"), counter = $("#counter"), chapterTag = $("#chapterTag");
+  const progress = $("#progress"), menu = $("#menu"), menuGrid = $("#menuGrid"), menuBtn = $("#menuBtn");
+  const themeBtn = $("#themeBtn"), fsBtn = $("#fsBtn"), live = $("#live"), toast = $("#toast");
+  const narrow = window.matchMedia("(max-width: 860px)");
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const pad = (n) => String(n).padStart(2, "0");
+  const pageMode = document.documentElement.getAttribute("data-mode") === "page";
+  let cur = 0, toastTimer = null;
+
+  function showToast(msg) {
+    toast.textContent = msg; toast.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
   }
-  function toggleNotes(){var on=panel.classList.toggle('on');document.getElementById('notesBtn').setAttribute('aria-pressed',on?'true':'false');}
-  document.getElementById('prev').onclick=function(){show(i-1)};
-  document.getElementById('next').onclick=function(){show(i+1)};
-  document.getElementById('notesBtn').onclick=toggleNotes;
-  document.getElementById('stage').addEventListener('click',function(e){
-    if(e.target.closest('a,button'))return;
-    if(e.clientX<window.innerWidth*0.3)show(i-1);else show(i+1);
+
+  slides.forEach((s, i) => {
+    if (!s.id) s.id = "s" + (i + 1);
+    const c = document.createElement("div");
+    c.className = "corner"; c.setAttribute("aria-hidden", "true");
+    c.textContent = pad(i + 1) + " / " + pad(slides.length);
+    s.appendChild(c);
+    s.setAttribute("role", "group");
+    s.setAttribute("aria-roledescription", "slide");
+    s.setAttribute("aria-label", (i + 1) + " of " + slides.length + ": " + (s.dataset.title || ""));
   });
-  document.addEventListener('keydown',function(e){
-    if(e.altKey||e.ctrlKey||e.metaKey)return;
-    var k=e.key;
-    if(k==='ArrowRight'||k==='PageDown'||k===' '||k==='Enter'&&e.target===document.body){e.preventDefault();show(i+1)}
-    else if(k==='ArrowLeft'||k==='PageUp'||k==='Backspace'){e.preventDefault();show(i-1)}
-    else if(k==='Home')show(0);else if(k==='End')show(total-1);
-    else if(k==='n'||k==='N')toggleNotes();
-    else if(k==='f'||k==='F'){if(!document.fullscreenElement)document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();else document.exitFullscreen()}
+
+  const chapters = [];
+  slides.forEach((s, i) => {
+    const name = s.dataset.chapter || "";
+    let ch = chapters[chapters.length - 1];
+    if (!ch || ch.name !== name) { ch = { name, start: i, items: [] }; chapters.push(ch); }
+    ch.items.push(i);
   });
-  window.addEventListener('resize',fit);
-  window.addEventListener('hashchange',function(){var n=parseInt(location.hash.slice(1),10);if(n)show(n-1)});
-  fit();var h=parseInt(location.hash.slice(1),10);show(h?h-1:0);
+  chapters.forEach((ch, ci) => {
+    const b = document.createElement("button");
+    b.className = "seg"; b.type = "button"; b.title = ch.name;
+    b.style.setProperty("--n", ch.items.length);
+    const bar = document.createElement("div"); bar.className = "bar"; bar.appendChild(document.createElement("i"));
+    const lbl = document.createElement("span"); lbl.textContent = ch.name;
+    b.append(bar, lbl);
+    b.addEventListener("click", () => go(ch.start));
+    progress.appendChild(b); ch.el = b;
+    const col = document.createElement("div");
+    const h = document.createElement("h3"); h.textContent = pad(ci + 1) + " · " + ch.name;
+    const ol = document.createElement("ol");
+    ch.items.forEach((i) => {
+      const li = document.createElement("li"), it = document.createElement("button"), n = document.createElement("span");
+      it.className = "item"; it.type = "button"; it.dataset.idx = i;
+      n.textContent = pad(i + 1);
+      it.append(n, document.createTextNode(slides[i].dataset.title || "Slide " + (i + 1)));
+      it.addEventListener("click", () => { go(i); toggleMenu(false); });
+      li.appendChild(it); ol.appendChild(li);
+    });
+    col.append(h, ol); menuGrid.appendChild(col);
+  });
+
+  function setSvgAnim(slide, run) {
+    slide.querySelectorAll("svg").forEach((svg) => {
+      if (typeof svg.pauseAnimations !== "function") return;
+      try { (run && !reduce.matches) ? svg.unpauseAnimations() : svg.pauseAnimations(); } catch (e) { /* not an outer svg */ }
+    });
+  }
+
+  function go(n, fromHash) {
+    n = Math.max(0, Math.min(slides.length - 1, n | 0));
+    if (pageMode) {
+      cur = n;
+      if (!fromHash || location.hash) slides[n].scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth", block: "start" });
+      if (!fromHash) history.replaceState(null, "", "#" + slides[n].id);
+      menuGrid.querySelectorAll(".item").forEach((it) => it.classList.toggle("cur", +it.dataset.idx === n));
+      return;
+    }
+    slides.forEach((s, i) => {
+      const on = i === n;
+      s.classList.toggle("active", on);
+      s.classList.toggle("back", i < n);
+      s.setAttribute("aria-hidden", on ? "false" : "true");
+      if (on) s.removeAttribute("inert"); else s.setAttribute("inert", "");
+      setSvgAnim(s, on);
+    });
+    cur = n;
+    const s = slides[n];
+    counter.innerHTML = "<b>" + pad(n + 1) + "</b> / " + pad(slides.length);
+    prevBtn.disabled = n === 0;
+    nextBtn.disabled = n === slides.length - 1;
+    chapterTag.textContent = s.dataset.chapter || "";
+    chapters.forEach((ch) => {
+      const first = ch.start, last = ch.start + ch.items.length - 1, inCh = n >= first && n <= last;
+      const p = n > last ? 1 : n < first ? 0 : (n - first + 1) / ch.items.length;
+      ch.el.style.setProperty("--p", p.toFixed(3));
+      ch.el.classList.toggle("on", inCh);
+      if (inCh) ch.el.setAttribute("aria-current", "step"); else ch.el.removeAttribute("aria-current");
+    });
+    menuGrid.querySelectorAll(".item").forEach((it) => it.classList.toggle("cur", +it.dataset.idx === n));
+    if (!fromHash && location.hash !== "#" + s.id) history.replaceState(null, "", "#" + s.id);
+    live.textContent = "Slide " + (n + 1) + " of " + slides.length + ": " + (s.dataset.title || "");
+    if (narrow.matches) window.scrollTo(0, 0);
+    document.dispatchEvent(new CustomEvent("deck:slide", { detail: { index: n, id: s.id } }));
+  }
+
+  function fit() {
+    if (narrow.matches || pageMode) { stage.style.removeProperty("--s"); return; }
+    const vp = stage.parentElement.getBoundingClientRect();
+    const s = Math.min((vp.width - 40) / 1440, (vp.height - 28) / 810);
+    stage.style.setProperty("--s", Math.max(0.2, s).toFixed(4));
+  }
+
+  function toggleMenu(force) {
+    const open = typeof force === "boolean" ? force : !menu.classList.contains("open");
+    menu.classList.toggle("open", open);
+    menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) (menuGrid.querySelector(".item.cur") || menuGrid.querySelector(".item")).focus();
+    else menuBtn.focus();
+  }
+
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function syncFs() {
+    const on = !!fsEl();
+    document.documentElement.classList.toggle("is-fs", on);
+    fsBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    fsBtn.setAttribute("aria-label", on ? "Exit full screen" : "Enter full screen");
+    fsBtn.querySelector(".fs-label").textContent = on ? "Exit full screen" : "Full screen";
+    setTimeout(fit, 60);
+  }
+  function toggleFs() {
+    const root = document.documentElement;
+    try {
+      if (fsEl()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+      const req = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (!req) { showToast("Full screen isn't available here. Press F11 in your browser."); return; }
+      const p = req.call(root);
+      if (p && p.catch) p.catch(() => showToast("Full screen was blocked. Press F11 in your browser."));
+    } catch (e) { showToast("Full screen was blocked. Press F11 in your browser."); }
+  }
+
+  function syncThemeBtn() {
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    themeBtn.setAttribute("aria-pressed", dark ? "true" : "false");
+  }
+  themeBtn.addEventListener("click", () => {
+    const t = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    deckTheme.set(t);
+  });
+
+  prevBtn.addEventListener("click", () => go(cur - 1));
+  nextBtn.addEventListener("click", () => go(cur + 1));
+  menuBtn.addEventListener("click", () => toggleMenu());
+  fsBtn.addEventListener("click", toggleFs);
+  document.addEventListener("fullscreenchange", syncFs);
+  document.addEventListener("webkitfullscreenchange", syncFs);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target, tag = (t.tagName || "").toLowerCase();
+    if (e.key === "Escape" && menu.classList.contains("open")) { toggleMenu(false); return; }
+    if (menu.classList.contains("open")) return;
+    if (tag === "input" || tag === "textarea" || tag === "select" || t.isContentEditable) return;
+    if (pageMode) { if (e.key === "m" || e.key === "M") toggleMenu(); return; }
+    if (["ArrowRight", "PageDown", " ", "Spacebar"].includes(e.key)) {
+      if (tag === "button" && e.key === " ") return;
+      e.preventDefault(); go(cur + 1);
+    } else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); go(cur - 1); }
+    else if (e.key === "Home") { e.preventDefault(); go(0); }
+    else if (e.key === "End") { e.preventDefault(); go(slides.length - 1); }
+    else if (e.key === "m" || e.key === "M") toggleMenu();
+    else if (e.key === "f" || e.key === "F") toggleFs();
+  });
+
+  let tx = null;
+  stage.addEventListener("touchstart", (e) => { tx = e.touches[0].clientX; }, { passive: true });
+  stage.addEventListener("touchend", (e) => {
+    if (tx === null || pageMode) return;
+    const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 60) go(cur + (dx < 0 ? 1 : -1));
+    tx = null;
+  }, { passive: true });
+
+  function fromHash() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const i = slides.findIndex((s) => s.id === id);
+    return i >= 0 ? i : 0;
+  }
+  window.addEventListener("hashchange", () => go(fromHash(), true));
+  window.addEventListener("resize", fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(stage.parentElement);
+  if (reduce.addEventListener) reduce.addEventListener("change", () => setSvgAnim(slides[cur], true));
+  if (narrow.addEventListener) narrow.addEventListener("change", fit);
+  window.addEventListener("beforeprint", () => slides.forEach((s) => s.removeAttribute("inert")));
+  window.addEventListener("afterprint", () => go(cur, true));
+
+  if (pageMode && window.IntersectionObserver) {
+    const io = new IntersectionObserver((entries) => entries.forEach((en) => {
+      en.target.classList.toggle("active", en.isIntersecting);
+      setSvgAnim(en.target, en.isIntersecting);
+      if (en.isIntersecting && en.intersectionRatio >= 0.3) chapterTag.textContent = en.target.dataset.chapter || "";
+    }), { threshold: [0, 0.3] });
+    slides.forEach((s) => io.observe(s));
+  } else if (pageMode) {
+    slides.forEach((s) => s.classList.add("active"));
+  }
+
+  /* Animated workflow player: Play/Pause, Replay, synced caption; complete static view by default. */
+  document.querySelectorAll("[data-player]").forEach((pl) => {
+    const steps = Array.from(pl.querySelectorAll("[data-step]")).sort((a, b) => (+a.dataset.step) - (+b.dataset.step));
+    const toggle = pl.querySelector('[data-act="toggle"]'), replay = pl.querySelector('[data-act="replay"]');
+    const cap = pl.querySelector(".player-cap"), dots = pl.querySelector(".player-dots");
+    const ms = +pl.dataset.interval || 1800;
+    let k = steps.length, timer = null;
+    if (dots) steps.forEach(() => dots.appendChild(document.createElement("i")));
+    const render = () => {
+      const stepping = timer !== null || k < steps.length;
+      pl.classList.toggle("stepping", stepping);
+      steps.forEach((s, i) => { s.classList.toggle("on", i < k); s.classList.toggle("cur", stepping && i === k - 1); });
+      if (dots) Array.from(dots.children).forEach((d, i) => d.classList.toggle("on", i < k));
+      cap.textContent = stepping ? (k ? (pad(k) + " · " + (steps[k - 1].dataset.cap || "")) : "") : (pl.dataset.done || "Complete flow. Press Play to walk through it step by step.");
+      toggle.querySelector("span").textContent = timer ? "Pause" : "Play";
+      toggle.setAttribute("aria-pressed", timer ? "true" : "false");
+    };
+    const stop = () => { clearInterval(timer); timer = null; };
+    const tick = () => { k += 1; if (k >= steps.length) { k = steps.length; stop(); } render(); };
+    const play = () => { stop(); if (k >= steps.length) k = 0; timer = setInterval(tick, ms); tick(); };
+    toggle.addEventListener("click", () => { if (timer) { stop(); render(); } else play(); });
+    if (replay) replay.addEventListener("click", () => { k = 0; play(); });
+    document.addEventListener("deck:slide", () => { if (!pl.closest(".slide.active")) { stop(); k = steps.length; render(); } });
+    render();
+  });
+
+  window.deck = {
+    go: (i) => go(i), next: () => go(cur + 1), prev: () => go(cur - 1),
+    index: () => cur, count: () => slides.length, ids: () => slides.map((s) => s.id),
+    mode: () => (pageMode ? "page" : "deck")
+  };
+
+  syncThemeBtn();
+  fit();
+  go(fromHash(), true);
 })();
 </script>
 </body>

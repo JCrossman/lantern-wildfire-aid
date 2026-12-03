@@ -1,9 +1,19 @@
-# Lantern: story, data and pitch
+# Lantern: dispatch support, carry one pass
 
-> **Help that finds you. One pass that carries it. Spend it with dignity.**
+> **Government selects the support. One household pass carries it. Providers record its use.**
 > A hackathon prototype for the U of A Climate + Health Hackathon: Mutual Aid for Wildfire Evacuation. All data is simulated; no real money moves. Not a Government of Alberta service and not endorsed by any government, grocer, pharmacy, the Canadian Red Cross or Alberta Blue Cross.
 
-## Live demo
+## Start with the local dispatch story
+
+The 16-slide Innovation briefing follows government activation → tailored household support → proactive pass → provider service → program visibility. It uses the newer Azure Daylight briefing's visual system, official icons and presentation engine, not the retired 13-slide pitch. The supplied source briefing is preserved unchanged. The local app's `/about` route explains the complete story; `/paths` puts dispatch first. No hosted deployment is implied.
+
+Run `npm ci --prefix app && npm run dev:ui --prefix app` and open the printed local URL at `/dispatch`. Draw and finish a border around Pine Crossing, or use its keyboard-accessible preset. Generate the synthetic households, then drag a corner to see coordinate-based selection change the roster and budget. Review needs and support, and create demo passes. Open Resident, then continue with the same pass to Provider. Record a service and return to Government to see the event, remaining balance and simulated payable. The EMS perspective separates verification prompts from funding. Assisted/printed passes provide a no-phone demonstration.
+
+This loop does not call Pass, Pay, Alberta.ca, real resident records, EMS, messaging or payment services. Its synthetic codes do not work in the companion apps. A service event is not continuous location tracking. Actual proactive outreach and provider settlement are envisioned integrations, not implemented services.
+
+The updated [video script](video-script.md) is a recording-ready dispatch-first walkthrough; no new video recording is included. The previous cut's script is explicitly archived there.
+
+## Existing hosted companions
 
 | App | Who it's for | Start here |
 |---|---|---|
@@ -11,33 +21,34 @@
 | **Lantern Pass** (pass and desks) | Priya signs in (simulated Alberta.ca Account) and gets the household pass; desks scan it | https://lantern-pass.calmsea-3906c787.canadacentral.azurecontainerapps.io/signin (desks: `/desk`) |
 | **Lantern Pay** (merchant and government) | The Northfield Market cashier redeems the allowance; government sees it live | https://lantern-pay.wittywater-928fe7f0.canadacentral.azurecontainerapps.io (government: `/gov`) |
 
-The QR on the last slide of the deck opens the Lantern app. Demo identities, PINs and the click-by-click script are in [data/scenario.md](data/scenario.md). Do not reset the shared demo during judging.
+The current briefing starts at local `/dispatch`; it does not direct the audience to a hosted intake QR. Historical companion identities and scenarios are in [data/scenario.md](data/scenario.md). Do not reset or transact against the shared services to rehearse.
 
 ## What's in this folder
 
 | File | What it is |
 |---|---|
-| [deck/index.html](deck/index.html) | The pitch: 12 slides plus a clickable Sources appendix (slide 13), 16:9, self-contained, with timed speaker notes. |
+| [deck/index.html](deck/index.html) | The 16-slide Innovation walkthrough: self-contained, offline, 16:9, responsive, light/dark themes, chapter navigation and an animated service flow. No pitch, ask or limits sections. |
 | [evidence.md](evidence.md) | Every claim with its source URL, split into **Verified**, **Partly verified** and **Not verified (never claimed)**; dataset counts and caveats; prototype numbers kept separate from facts. |
 | [qa.md](qa.md) | Hard questions from judges, with honest answers. |
-| [video-script.md](video-script.md) | The 2:47 pitch video: chat, phone-wallet pass, grocery till and government dashboard, plus labelled concepts for outreach, hotel check-in, Alberta Health medication access and zone-wide top-ups. Framing, setup and shot list. |
+| [video-script.md](video-script.md) | Current dispatch-first recording script, with the previous 2:47 cut's script retained as an explicitly historical appendix. A revised video has not been rendered. |
 | [data/scenario.md](data/scenario.md) | The fictional personas, timeline and demo script. |
 | [data/SCHEMA.md](data/SCHEMA.md) | Shapes of the seed files, posts and labels, plus the reference matching rules. |
 | `data/*.json` | Synthetic seed data: identities, households, allowances, merchants, redemptions, 41 labelled posts and their ground truth. |
 | `data/check-invariant.mjs`, `data/check-labels.mjs` | Checks: `node story/data/check-invariant.mjs && node story/data/check-labels.mjs` |
 
-## Presenting
+## Presenting the revised story
 
-1. Open `story/deck/index.html` in Chrome, full screen (**F**).
-2. Use **←/→**, Space or click to move between slides. **N** shows the speaker notes, and the header shows the slide number and the target time.
-3. Keep three tabs ready behind the deck: the Lantern board, the Pass desk, and Pay with `/gov` side by side, each already signed in with its passcode (held privately by the demo host; none is in this repository). Open the App about a minute before presenting: it scales to zero when idle, so the first load can take more than 10 s, and idling resets its board to the seed (`docs/QA.md`).
-4. In Pay, use the balance on screen: charge a small amount under both the balance and the $150 cap, then try an amount above the balance for the decline. Do not replay $43.18 and $190 on the shared pass, and never reset it.
-5. If the network fails, narrate from the demo slides (5–7); slide 7 shows the sequence measured earlier today.
-6. To rehearse charges or top-ups, use an isolated local stack with fresh data (`docs/QA.md`), never the hosted demo.
+Open the deck locally and use Previous/Next or arrow keys. **M** opens the slide menu, **F** toggles full screen, and Home/End reach the first/last slides. Named hashes such as `#affected-area` and `#provider-service` link to individual scenes. Phones reflow the slides, and print produces one slide per page. The theme button switches light/dark; the initial theme follows the viewer's system.
 
-**Run sheet (5:15):** 0:00 hook · 0:10 the people · 0:25 verified problem · 1:05 help that finds you (Lantern) · 1:35 carry it (Pass) · 2:20 desks · 2:50 spend it (Pay) · 3:50 privacy, security and equity · 4:30 honest limits · 4:40 path and ask · rubric map on screen for questions.
+Keep `/dispatch` in another tab. Slides 4–7 cover boundary selection, tailored support, the budget and EMS prompts; slides 9–10 cover the household pass and assisted access; slides 12–14 cover service use, the ledger and task-specific visibility. The service-flow player has Play/Pause and Replay controls. The illustrated six-household, three-day plan is $6,245 CAD; Maya's default food allowance is $210, leaving $166.82 after a $43.18 event. Other selections produce different amounts: narrate the current on-screen values.
 
-## Rubric map (5 criteria × 5 points)
+The final slide links to the local implementation and three official context sources. Context is not evidence of a connected government service or endorsement. Proactive notifications, Wallet delivery and settlement are labelled at their point of use rather than framed as a pitch or a limits section.
+
+## Historical hosted-demo context
+
+The notes below describe the retired pitch and its separately seeded companions, not the current deck or dispatch walkthrough. Their slide numbers and historical measurements do not apply to the revised briefing. See [evidence.md](evidence.md) and [data/scenario.md](data/scenario.md) for the original context. Do not rehearse mutations against shared services.
+
+### Historical rubric map (5 criteria × 5 points)
 
 | Criterion | How Lantern earns it | Where to see it |
 |---|---|---|

@@ -1,6 +1,23 @@
-# Lantern matching service
+# Lantern dispatch and matching demo
 
 Simulated wildfire mutual aid. Not a Government of Alberta service. No real bookings, medical advice or contact exchange.
+
+## Local dispatch walkthrough
+
+Start Vite with `npm ci --prefix app && npm run dev:ui --prefix app`, then open its printed URL at `/dispatch`. No API server, Azure credentials, Pass or Pay connection is needed for this route or `/about`.
+
+1. In Government, choose **Draw boundary**, click/tap corners and **Finish boundary** (or use keyboard-accessible presets), then generate the synthetic roster. Fixed fictional coordinates determine inclusion, including border points. Drag corners or focus one and use arrows (Shift for larger steps); Delete removes a corner. Edits refresh the roster and budget and cancel pending confirmation without changing issued passes. Empty, incomplete or self-crossing boundaries cannot dispatch support.
+2. Review household support flags. Select a row to tailor its services; check which households to include. Choose 1–7 days and inspect the CAD budget assumptions.
+3. Switch to EMS for concise, unverified equipment and assistance handoffs. This view does not dispatch EMS, diagnose or confirm resources.
+4. Choose digital or assisted/print handoff, review the dispatch and confirm. Demo passes are created locally; no message is sent.
+5. Open Resident. Show the service balances, print a demo pass, or continue with **Try this pass at a provider**.
+6. In Provider, simulate a scan, enter a service amount and simulate holder confirmation. Overspending is rejected. Government and Resident views reflect the same service event and reduced balance.
+
+The provider sees no medical flags or pickup notes. Event locations name fictional providers, not current resident locations. Payables are simulated, not settled. Local-storage errors are visible; refresh restores passes/events when storage is available, but unsubmitted planning selections are not saved. Reset only clears this dispatch demo. Role switching is not authentication. The entire dataset is synthetic and browser-visible.
+
+The dispatch and explainer routes are currently English-only; existing English/French intake, directory and Pass behavior remains. Their local codes are not compatible with separate Pass/Pay records. Real resident data, outreach, identity, clinical and payment integrations remain future work.
+
+Unit coverage is in `test/dispatch.test.ts`. With the UI running on port 4481, run `npm ci --prefix e2e && npm test --prefix e2e -- dispatch.spec.mjs`. Set `DISPATCH_PREVIEW_URL` for another local port.
 
 ## Run
 

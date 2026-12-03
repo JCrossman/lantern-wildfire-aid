@@ -1,6 +1,37 @@
 # Lantern: pitch video script
 
-A narrated walkthrough to play if the live demo fails, or to share afterwards. It runs 2:47. It uses screen capture, concept views, deck slides and a synthetic voice, with no faces. It opens on the real gap: Priya knows what her mom needs, but not where to find it. Then help finds them: when the order goes out, the program sends everyone in the zone one Lantern link. It follows one household from that link to the pass, then to the hotel, the pharmacy and the grocery till that scan it, and the government office that funds it. It leads with outcomes: less to search for, less to carry, less to worry about. An earlier 90-second cut is kept as a backup.
+## Current script: government to household to provider
+
+Recording-ready revision for the local demo, approximately three minutes. **This is an updated script, not a rendered video.** No video source or prior rendered cut is present in this repository. Do not describe the old cut as updated.
+
+Use the local app at `/dispatch`; no backend, Pass, Pay, Azure or real-world integrations are needed. Keep the synthetic-data notice visible. All people, places, prices and transactions are fictional. Use the existing deck for the opening and closing; the portal supplies the interaction footage.
+
+| Time | Picture | Narration | Persistent label |
+|---|---|---|---|
+| 0:00–0:18 | Deck title, then local Government view | “When a wildfire affects a community, help should find the household. Lantern starts with government: choose the affected area, review each household's needs and prepare their support in one pass.” | Local prototype · synthetic data |
+| 0:18–0:38 | Draw a border around Pine Crossing; finish and generate households; drag a corner | “Draw the affected area. Synthetic household coordinates determine who is inside. Adjust the border and the roster and budget change together. The team sees reported equipment and evacuation needs before dispatch.” | Fictional geography · coordinate-based selection |
+| 0:38–0:58 | Open Maya's household; show flags and EMS perspective | “Oxygen equipment, powered devices, medication refrigeration, mobility and transport assistance stay visible. EMS gets concise handoff prompts. These are unverified reports for trained staff, not automated diagnoses or an ambulance dispatch.” | EMS perspective · no real dispatch |
+| 0:58–1:20 | Return to Government; tailor services and inspect rates | “Choose the support for each household: food, lodging, transport, health reserves and pet care. Set the planning period and review the total. These rates are illustrative, not government policy. A reserve is not a confirmed booking or a promise of care.” | Illustrative CAD planning amounts |
+| 1:20–1:39 | Select assisted handoff; review and confirm local dispatch | “Review before dispatch. The demo creates one local pass per selected household. The product vision is proactive, consented delivery. Today, no text or email is sent.” | Local pass issue · no message sent |
+| 1:39–1:58 | Resident view; services and printed-pass option | “The household sees the selected services in one place. A digital pass or an assisted printed copy carries the same support. Accessible lodging is one service among many. A phone must not be a condition of receiving help.” | Resident preview · demo code |
+| 1:58–2:24 | Try this pass at a provider; scan simulation; holder confirmation; $43.18 | “At Northfield Market, the provider sees only its food allowance, not the household's medical needs. Simulate a scan and the holder's confirmation. The service reduces the available balance. An amount above the balance is rejected.” | Scan simulation · no real purchase |
+| 2:24–2:43 | Government event, payable and remaining funds; Resident activity | “Government sees the service used, the provider and the time. The event creates a simulated payable, not a bank payment. This is visibility into service use, never continuous tracking of a resident.” | Simulated payable · not settled |
+| 2:43–3:00 | `/about` built-versus-envisioned table, then deck title | “The local loop works today. Real resident lookup, authorized outreach, clinical handoff and provider settlement still need approved integrations. Lantern: government support, one household pass.” | Not a Government of Alberta service |
+
+### Capture boundaries
+
+- Start with a fresh **local** dispatch demo. Do not reset, scan or spend on hosted Pass or Pay.
+- For the example receipt, keep Maya's food allocation selected at three days: two people × $35 × three days = $210. Record $43.18 once, leaving $166.82. If state differs, use and narrate the amount on screen.
+- The local code is explicitly synthetic. Do not substitute or expose any real credential, pass, identity, record, contact detail or wallet link.
+- Label the provider interaction as a **scan simulation**, not camera scanning. Do not add a scene of a text arriving or funds settling as if those integrations were built.
+- Keep any future integration illustration visibly labelled **Envisioned · not connected**. Do not show actual Netcare records or imply a refill is automatically authorized.
+- Capture Government and EMS at desktop size; Resident and Provider at 390×844. Caption the actual narration. A new recording, voice synthesis and video export are outside this source-only revision.
+
+## Archived script for the previous 2:47 cut
+
+The remainder preserves the old recording notes for reference. It is not the current product story or proof that its concept integrations work. Outreach, hotel booking, medical-record integration and zone-wide top-ups below were concept scenes. Use the current script above for any new recording.
+
+The previous narrated walkthrough ran 2:47 and used screen capture, concept views, deck slides and a synthetic voice, with no faces.
 
 ## What the video has to make clear
 

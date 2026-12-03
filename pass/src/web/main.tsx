@@ -65,8 +65,9 @@ function SignIn() {
     } catch (e) { setError(errorText(e)); setBusy(false); }
   }
   return <main id="main" className="public-page signin">
-    <h1>{t("One pass. Less to explain.", "Un seul laissez-passer. Moins à expliquer.")}</h1>
-    <p className="lead">{t("See your wildfire support in one place. Show your pass at each desk, without telling your story again.", "Consultez toute votre aide en un seul endroit. Présentez votre laissez-passer sans raconter votre histoire à nouveau.")}</p>
+    <h1>{t("Your household support. One pass.", "L'aide de votre ménage. Un laissez-passer.")}</h1>
+    <p className="lead">{t("The program selects support for your household. Carry it in one pass for food, lodging, transport and other services. Each provider sees only what it needs.", "Le programme sélectionne l'aide pour votre ménage. Un seul laissez-passer pour les repas, l'hébergement, le transport et d'autres services. Chaque fournisseur voit seulement ce qui lui est nécessaire.")}</p>
+    <p>{t("This companion prototype uses separately seeded fictional households. The local dispatch demo does not issue passes into this app or send notifications. Service scans record events, not continuous location tracking.", "Ce prototype utilise ses propres ménages fictifs. La démo locale de répartition ne crée pas de laissez-passer dans cette application et n'envoie aucun message. Les scans enregistrent des événements, pas un suivi continu.")}</p>
     <section className="signin-panel">
       <h2>Alberta.ca Account (simulated, not connected)</h2>
       <p>{t("Use a fictional identity to try the demo. Do not enter a real account or personal information.", "Choisissez une identité fictive. Ne saisissez aucun vrai compte ni renseignement personnel.")}</p>

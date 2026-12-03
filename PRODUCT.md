@@ -9,7 +9,7 @@ web
 Government response staff identify an affected wildfire area and review household-specific support. Residents carry one pass to access that support. Partner providers scan it for their service; government sees service use and spending. EMS needs a separate, concise view of reported support needs, not a merchant's view.
 
 ## Capabilities and constraints
-The dispatch demonstration uses a fictional map and deterministic synthetic households. Planning, demo pass issue, assisted/print access and service redemption run locally in the browser. No resident lookup, outreach, EMS dispatch, payment or infrastructure integration is performed.
+The dispatch demonstration uses a fictional map and deterministic synthetic households. Planning runs in the browser. Demo passes, provider QR scans and service events are held in the demo app server's memory, so a pass opened or scanned on another device stays in step; they reset when the server restarts. No resident lookup, outreach, EMS dispatch, payment or infrastructure integration is performed.
 
 The existing intake/matching, Pass and Pay applications are separate prototypes. Accessible lodging is one support example alongside food, transport, pharmacy and other needs. Existing service contracts and wallet integrations must remain unchanged.
 

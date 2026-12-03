@@ -11,7 +11,7 @@ import type { Outcome, Store } from "../server/store";
 import { redact } from "../server/privacy";
 import { followUp, type MissingField } from "./conversation";
 import { clearChat, loadChat, NextSteps, PassPreview, saveChat, YourPass, type ChatMessage } from "./outcome";
-import { Dispatch } from "./Dispatch";
+import { Dispatch, DispatchPassPage, DispatchProviderPage } from "./Dispatch";
 import { Explainer } from "./Explainer";
 
 type Config = { ai_mode: "azure" | "rules"; pass_url: string; pay_url: string };
@@ -72,10 +72,13 @@ async function api<T>(url: string, body?: object, token?: string): Promise<T> {
 }
 
 function App() {
-  if (location.pathname === "/dispatch") return <Dispatch />;
-  if (location.pathname === "/about") return <Explainer />;
   if (import.meta.env.VITE_LANTERN_DIRECTORY_ONLY === "true") return <StandalonePaths />;
   return <LanternApp />;
+}
+
+// The dispatch portal and explainer are English-only; the GoA chrome still follows the chosen language.
+function EnglishOnly({ children }: { children: React.ReactNode }) {
+  return <div lang="en">{children}</div>;
 }
 
 function LanternApp() {
@@ -85,6 +88,10 @@ function LanternApp() {
   const boardPage = location.pathname.startsWith("/board");
   const pathsPage = location.pathname === "/paths";
   const passPage = location.pathname === "/your-pass";
+  const dispatchPage = location.pathname === "/dispatch" || location.pathname.startsWith("/dispatch/");
+  const dispatchPass = /^\/dispatch\/pass\/([A-Za-z0-9_-]{8,64})\/?$/.exec(location.pathname)?.[1];
+  const providerPage = /^\/dispatch\/provider\/?$/.test(location.pathname);
+  const aboutPage = location.pathname === "/about";
   // Once a request is confirmed in this tab, "Your pass" shows its simulated outcome instead of the separate pass demo.
   const [hasPass, setHasPass] = useState(() => !!loadChat()?.confirmed);
   useEffect(() => {
@@ -95,6 +102,7 @@ function LanternApp() {
   useEffect(() => { api<Config>("/api/config").then(setConfig).catch(e => setError(String(e.message))); }, []);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   return <>
+    <div role="banner">
     <a className="skip-link" href="#main">Skip to content / Aller au contenu</a>
     <div className="prototype-banner">Prototype for a hackathon. Simulated data. Not a Government of Alberta service.</div>
     <div className="microsite-bar"><span className="alpha-tag">Alpha</span><span>{lang === "fr" ? "Prototype Lantern pour un hackathon" : "Lantern hackathon prototype"}</span></div>
@@ -102,15 +110,19 @@ function LanternApp() {
       url="/" maxContentWidth="1200px" utilities={<button className="language-switch" onClick={() => setLang(lang === "en" ? "fr" : "en")} lang={lang === "en" ? "fr" : "en"}>{lang === "en" ? "Français" : "English"}</button>}
     />
     <nav className="site-nav" aria-label={lang === "fr" ? "Pages de Lantern" : "Lantern pages"}>
-      <a href="/dispatch">{lang === "fr" ? "Portail de répartition (démo en anglais)" : "Government dispatch demo"}</a>
-      <a href="/about">{lang === "fr" ? "Fonctionnement (anglais)" : "How Lantern works"}</a>
+      <a href="/dispatch" aria-current={dispatchPage ? "page" : undefined}>{lang === "fr" ? "Portail de répartition (démo en anglais)" : "Government dispatch demo"}</a>
+      <a href="/about" aria-current={aboutPage ? "page" : undefined}>{lang === "fr" ? "Fonctionnement (anglais)" : "How Lantern works"}</a>
       <a href="/paths" aria-current={pathsPage ? "page" : undefined}>{lang === "fr" ? "Tous les parcours" : "All paths"}</a>
-      <a href="/" aria-current={!boardPage && !pathsPage && !passPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a>
+      <a href="/" aria-current={!boardPage && !pathsPage && !passPage && !dispatchPage && !aboutPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a>
       <a href="/board" aria-current={boardPage ? "page" : undefined}>{lang === "fr" ? "Coordination (simulée)" : "Coordinator (simulated)"}</a>
       {(hasPass || passPage) ? <a href="/your-pass" aria-current={passPage ? "page" : undefined}>{lang === "fr" ? "Votre laissez-passer (simulé)" : "Your pass (simulated)"}</a>
         : config && <a href={`${config.pass_url}/signin`}>{lang === "fr" ? "Votre laissez-passer (simulé)" : "Your pass (simulated)"}</a>}
     </nav>
-    {error ? <main id="main" className="public-main"><Callout type="emergency" heading="We could not load Lantern">{error} <a href="/">Try again</a></Callout></main>
+    {lang === "fr" && (dispatchPage || aboutPage) && <p className="language-note">Cette démonstration est offerte en anglais seulement.</p>}
+    </div>
+    {dispatchPage ? <EnglishOnly>{dispatchPass ? <DispatchPassPage token={dispatchPass} /> : providerPage ? <DispatchProviderPage /> : <Dispatch />}</EnglishOnly>
+      : aboutPage ? <EnglishOnly><Explainer /></EnglishOnly>
+      : error ? <main id="main" className="public-main"><Callout type="emergency" heading="We could not load Lantern">{error} <a href="/">Try again</a></Callout></main>
       : pathsPage ? <Paths lang={lang} config={config} /> : boardPage ? <Board /> : passPage ? <YourPass lang={lang} passUrl={config?.pass_url} /> : <Citizen lang={lang} config={config} />}
     <footer className="site-footer"><strong>Lantern</strong><span>Help that finds you.</span><p>{lang === "fr" ? "En cas de danger immédiat, appelez le 911. Pour des conseils de santé en Alberta, appelez le 811." : "For immediate danger, call 911. For health advice in Alberta, call 811."}</p><small>{lang === "fr" ? "Démonstration seulement. Aucun service, réservation ou paiement réel." : "Demonstration only. No real service, booking or payment."}</small></footer>
   </>;
@@ -169,17 +181,17 @@ function Paths({ lang, config, appUrl = "" }: { lang: Locale; config?: Config; a
       <p>{fr ? "Le gouvernement sélectionne une zone touchée et l'aide adaptée à chaque ménage. Les résidents utilisent un seul laissez-passer auprès des fournisseurs; le programme voit les services utilisés et les dépenses." : "Government selects an affected area and household-specific support. Residents use one pass with providers; the program sees services delivered and spending."}</p>
       <p className="paths-disclosure">{fr ? "Prototype seulement : personnes, données et transactions fictives. Aucun service ni paiement réel." : "Prototype only: fictional people, data and transactions. No real services or payments."}</p>
       <div className="paths-start"><a className="story-primary" href={`${appUrl}/dispatch`}>{fr ? "Ouvrir le portail de répartition (anglais)" : "Start with government dispatch"}</a><a href={`${appUrl}/about`}>{fr ? "Comprendre le parcours (anglais)" : "See how Lantern works"}</a></div>
-      <p className="paths-note">{fr ? "La démo locale permet de choisir une zone fictive, d'examiner les besoins et le budget, de créer des laissez-passer et de simuler leur utilisation. Aucun registre réel, message, service d'urgence ou paiement n'est connecté." : "The local demo lets you select a fictional area, review needs and budgets, create passes, and simulate service use. No real records, messages, EMS dispatch or payments are connected."}</p>
+      <p className="paths-note">{fr ? "Le portail de démonstration permet de choisir une zone fictive, d'examiner les besoins et le budget, de créer des laissez-passer avec code QR et de les lire sur un autre appareil. Aucun registre réel, message, service d'urgence ou paiement n'est connecté." : "The dispatch demo lets you select a fictional area, review needs and budgets, create passes with QR codes, and scan them on another device. No real records, messages, EMS dispatch or payments are connected."}</p>
     </header>
     <section className="paths-map" aria-labelledby="paths-map-title">
-      <div className="paths-section-heading"><h2 id="paths-map-title">{fr ? "Explorer les prototypes complémentaires" : "Explore the companion prototypes"}</h2><p>{fr ? "L'hébergement accessible est un exemple parmi les repas, le transport, les médicaments et les allocations. Les applications ci-dessous utilisent leurs propres données fictives, distinctes du portail local." : "Accessible lodging is one example alongside meals, transport, pharmacy and allowances. These companion apps use their own fictional records, separate from the local dispatch portal."}</p><p>{fr ? "La coordination utilise le code de démonstration affiché sur sa page. Le poste de service s'ouvre sans code. La caisse et le bureau du programme exigent leur propre code." : "Coordinator uses the demo code on its sign-in page. Service desk opens without a passcode. Merchant cashier and Program office each require their own demo code."}</p></div>
+      <div className="paths-section-heading"><h2 id="paths-map-title">{fr ? "Explorer les prototypes complémentaires" : "Explore the companion prototypes"}</h2><p>{fr ? "L'hébergement accessible est un exemple parmi les repas, le transport, les médicaments et les allocations. Les applications ci-dessous utilisent leurs propres données fictives, distinctes du portail de répartition." : "Accessible lodging is one example alongside meals, transport, pharmacy and allowances. These companion apps use their own fictional records, separate from the dispatch portal."}</p><p>{fr ? "La coordination utilise le code de démonstration affiché sur sa page. Le poste de service s'ouvre sans code. La caisse et le bureau du programme exigent leur propre code." : "Coordinator uses the demo code on its sign-in page. Service desk opens without a passcode. Merchant cashier and Program office each require their own demo code."}</p></div>
       <div className="paths-flow">
         <section className="paths-group paths-resident" aria-labelledby="resident-paths"><div className="group-heading"><span className="group-symbol" aria-hidden="true">●</span><div><h3 id="resident-paths">{fr ? "Personne évacuée ou membre de la communauté" : "Evacuee or community member"}</h3><p>{fr ? "Consulter son aide, demander ou offrir du soutien" : "See support, ask for help or offer it"}</p></div></div>{pathList(resident)}</section>
         <div className="flow-bridge"><span aria-hidden="true">↓</span><p>{fr ? "Dans la démonstration, le personnel examine les demandes ou utilise le laissez-passer selon son rôle." : "In the demo, staff review requests or use the pass for their role."}</p></div>
         <section className="paths-group paths-staff" aria-labelledby="staff-paths"><div className="group-heading"><span className="group-symbol" aria-hidden="true">◆</span><div><h3 id="staff-paths">{fr ? "Personnel de démonstration" : "Demo staff"}</h3><p>{fr ? "Choisissez votre rôle" : "Choose your role"}</p></div></div>{pathList(staff)}</section>
       </div>
       {!config && <p role="status">{fr ? "Chargement des liens vers les autres applications…" : "Loading links to the other apps…"}</p>}
-      <p className="paths-note">{fr ? "Les codes du portail local ne fonctionnent pas dans Pass ou Pay. Une demande d'aide ne crée pas de compte Pass. La visibilité du programme concerne les événements de service, jamais un suivi continu des résidents." : "Local dispatch codes do not work in Pass or Pay. Intake does not create a Pass account. Program visibility means service scan events, never continuous resident tracking."}</p>
+      <p className="paths-note">{fr ? "Les laissez-passer du portail de répartition ne fonctionnent pas dans Pass ou Pay. Une demande d'aide ne crée pas de compte Pass. La visibilité du programme concerne les événements de service, jamais un suivi continu des résidents." : "Dispatch demo passes do not work in Pass or Pay. Intake does not create a Pass account. Program visibility means service scan events, never continuous resident tracking."}</p>
     </section>
   </main>;
 }

@@ -1,6 +1,7 @@
-import { z } from "zod";
-
 export type MapPoint = { x: number; y: number };
+/** Dispatch QR payloads carry only this prefix and a random scan token, never names or needs. */
+export const SCAN_PREFIX = "LD1.";
+export const PROGRAM_HEADER = "x-dispatch-program";
 export const mapSize = { width: 620, height: 440 };
 const points = (pairs: number[][]): MapPoint[] => pairs.map(([x, y]) => ({ x, y }));
 export const zones = [
@@ -20,7 +21,6 @@ export const services = [
   { id: "pets", label: "Pet support", basis: "$25 / pet / day", provider: "Pine Pet Centre" },
 ] as const;
 export type Service = typeof services[number]["id"];
-const serviceSchema = z.enum(["lodging", "groceries", "transport", "health", "pets"]);
 export const needLabels = {
   oxygen: "Oxygen tank / equipment",
   power: "Powered medical device",
@@ -111,56 +111,3 @@ export function allocation(household: Household, days: number, selected: Service
 }
 export const total = (amounts: Record<Service, number>) => Object.values(amounts).reduce((sum, amount) => sum + amount, 0);
 export const money = (cents: number) => new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" }).format(cents / 100);
-const amountsSchema = z.object({ lodging: z.number().int().nonnegative(), groceries: z.number().int().nonnegative(), transport: z.number().int().nonnegative(), health: z.number().int().nonnegative(), pets: z.number().int().nonnegative() });
-const eventSchema = z.object({
-  id: z.string(), passCode: z.string(), service: serviceSchema, amount: z.number().int().positive(),
-  at: z.string().datetime(),
-});
-const passSchema = z.object({
-  householdId: z.string(), code: z.string(), issuedAt: z.string().datetime(),
-  delivery: z.enum(["digital", "assisted"]), amounts: amountsSchema,
-});
-export const stateSchema = z.object({
-  version: z.literal(1), passes: z.array(passSchema), events: z.array(eventSchema),
-}).superRefine((state, ctx) => {
-  const invalid = (message: string) => ctx.addIssue({ code: "custom", message });
-  if (new Set(state.passes.map(pass => pass.householdId)).size !== state.passes.length ||
-      new Set(state.passes.map(pass => pass.code)).size !== state.passes.length) invalid("Duplicate demo passes.");
-  for (const pass of state.passes) {
-    if (!allHouseholds.some(household => household.id === pass.householdId) || pass.code !== `DEMO-${pass.householdId}`) invalid("Unknown synthetic household.");
-    for (const service of services) {
-      if (state.events.filter(event => event.passCode === pass.code && event.service === service.id).reduce((sum, event) => sum + event.amount, 0) > pass.amounts[service.id]) invalid("Demo spending exceeds allocation.");
-    }
-  }
-  if (new Set(state.events.map(event => event.id)).size !== state.events.length ||
-      state.events.some(event => !state.passes.some(pass => pass.code === event.passCode))) invalid("Invalid demo event.");
-});
-export type DispatchState = z.infer<typeof stateSchema>;
-export type DemoPass = z.infer<typeof passSchema>;
-export const emptyState = (): DispatchState => ({ version: 1, passes: [], events: [] });
-export const storageKey = "lantern-dispatch-demo-v1";
-export function restoreState(raw: string | null): DispatchState {
-  if (!raw) return emptyState();
-  return stateSchema.parse(JSON.parse(raw));
-}
-export function remaining(state: DispatchState, pass: DemoPass, service: Service) {
-  return pass.amounts[service] - state.events.filter(event => event.passCode === pass.code && event.service === service).reduce((sum, event) => sum + event.amount, 0);
-}
-export function issuePasses(state: DispatchState, drafts: { household: Household; amounts: Record<Service, number> }[], delivery: DemoPass["delivery"], at: string): DispatchState {
-  if (!drafts.length) throw new Error("Select at least one household.");
-  if (drafts.some(draft => state.passes.some(pass => pass.householdId === draft.household.id)) ||
-      new Set(drafts.map(draft => draft.household.id)).size !== drafts.length) throw new Error("A selected household already has a demo pass.");
-  if (drafts.some(draft => total(draft.amounts) <= 0)) throw new Error("Every selected household needs at least one funded service.");
-  return stateSchema.parse({ ...state, passes: [...state.passes, ...drafts.map(draft => ({
-    householdId: draft.household.id, code: `DEMO-${draft.household.id}`, issuedAt: at, delivery, amounts: draft.amounts,
-  }))] });
-}
-export function redeem(state: DispatchState, code: string, service: Service, dollars: string, at: string): DispatchState {
-  const pass = state.passes.find(candidate => candidate.code === code.trim().toUpperCase());
-  if (!pass) throw new Error("Pass not found. Use a code from a locally dispatched demo pass.");
-  if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(dollars)) throw new Error("Enter a positive amount with up to two decimal places.");
-  const amount = Math.round(Number(dollars) * 100);
-  if (amount <= 0) throw new Error("Enter an amount greater than zero.");
-  if (amount > remaining(state, pass, service)) throw new Error(`Not recorded. Only ${money(remaining(state, pass, service))} is available for this service.`);
-  return stateSchema.parse({ ...state, events: [...state.events, { id: `EVENT-${state.events.length + 1}`, passCode: pass.code, service, amount, at }] });
-}

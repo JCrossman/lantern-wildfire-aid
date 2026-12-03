@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 
 const factory = 'wittywater-928fe7f0.canadacentral.azurecontainerapps.io';
@@ -74,4 +74,35 @@ export async function checkPage(page, name, testInfo) {
 export async function checkError(res, statuses) {
   expect(statuses).toContain(res.status());
   expect(await res.text()).not.toMatch(stack);
+}
+
+// GoA checkbox and radio inputs are 0x0 inside their shadow root, so Playwright's check() cannot
+// click them. Toggle them as a keyboard user does and assert the resulting state.
+export async function setChecked(locator, checked = true) {
+  if ((await locator.isChecked()) !== checked) {
+    await locator.focus();
+    await locator.press('Space');
+  }
+  await expect(locator).toBeChecked({ checked });
+}
+
+// Known defects inside @abgov/web-components 3.2.0 shadow roots, not in Lantern markup:
+// goa-icon renders role="img" with an empty label, goa-tabs nests its tabpanel in the tablist, and
+// goa-dropdown places its combobox input inside a button. They are recorded as an annotation so they
+// stay visible; any other finding, or one of these rules in Lantern's own markup, still fails.
+const upstreamGoaRules = new Set(['role-img-alt', 'aria-required-children', 'nested-interactive']);
+
+export async function expectNoOwnAxeViolations(page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const own = [];
+  const upstream = new Set();
+  for (const v of violations) for (const node of v.nodes) {
+    const shadowHost = Array.isArray(node.target[0]) ? node.target[0][0] : '';
+    const host = shadowHost ? await page.evaluate(sel => document.querySelector(sel)?.localName ?? '', shadowHost) : '';
+    if (upstreamGoaRules.has(v.id) && host.startsWith('goa-')) upstream.add(`${v.id} in ${host}`);
+    else own.push({ id: v.id, target: node.target, html: node.html });
+  }
+  if (upstream.size) test.info().annotations.push({ type: 'goa-upstream-axe', description: [...upstream].sort().join('; ') });
+  expect(own).toEqual([]);
 }

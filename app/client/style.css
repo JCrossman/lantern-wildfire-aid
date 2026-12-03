@@ -27,6 +27,7 @@ p { margin: 0 0 20px; max-width: 72ch; }
 .site-nav a[aria-current="page"] { color: #333; font-weight: 600; border-bottom-color: #0081a2; }
 .site-nav a:focus-visible { outline: 3px solid #feba35; outline-offset: 2px; }
 .microsite-bar { display: flex; gap: 16px; align-items: center; padding: 8px max(20px, calc((100vw - 1100px) / 2)); background: #f1f0ef; font-size: 14px; }
+.language-note { margin: 0; padding: 10px max(20px, calc((100vw - 1200px) / 2)); background: #eff7fc; color: #1f3a4a; font-size: 15px; border-bottom: 1px solid #c8dbe6; }
 .alpha-tag { background: #fbd727; color: #222; font-weight: 700; padding: 0 4px; }
 .skip-link { position: fixed; top: 10px; left: 20px; z-index: 30; background: #fff; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip-link:focus { width: auto; height: auto; padding: 12px; overflow: visible; clip-path: none; }

@@ -11,6 +11,7 @@ WORKDIR /app
 COPY --from=build /app/package*.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY --from=build /app/server ./server
+COPY --from=build /app/shared ./shared
 COPY --from=build /app/fixtures ./fixtures
 COPY --from=build /app/dist ./dist
 COPY story/ ./story/

@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { allocation, boundaryError, emptyState, generateHouseholds, householdsWithin, issuePasses, recommended, redeem, remaining, restoreState, total, zones, type MapPoint } from "../client/dispatch-model";
+import { allocation, boundaryError, generateHouseholds, householdsWithin, recommended, total, zones, type MapPoint } from "../shared/dispatch-model";
 
-const now = "2026-12-02T18:00:00.000Z";
 const household = generateHouseholds(["pine"])[0];
 const amounts = allocation(household, 3, recommended(household));
-const issued = () => issuePasses(emptyState(), [{ household, amounts }], "assisted", now);
 const rectangle = (x1: number, y1: number, x2: number, y2: number): MapPoint[] => [
   { x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 },
 ];
@@ -56,47 +54,5 @@ describe("synthetic dispatch planning", () => {
     expect(allocation(household, 7, ["groceries"]).groceries).toBe(49000);
     expect(total(allocation(household, 3, []))).toBe(0);
     for (const days of [0, 8, 1.5, NaN]) expect(() => allocation(household, days, ["lodging"])).toThrow();
-  });
-  it("issues reviewed packages once, persists them, and rejects invalid or empty dispatches", () => {
-    const state = issued();
-    expect(state.passes[0]).toMatchObject({ householdId: "PINE-01", code: "DEMO-PINE-01", delivery: "assisted", amounts });
-    expect(restoreState(JSON.stringify(state))).toEqual(state);
-    expect(() => issuePasses(state, [{ household, amounts }], "digital", now)).toThrow(/already/);
-    expect(() => issuePasses(emptyState(), [{ household, amounts }, { household, amounts }], "digital", now)).toThrow(/already/);
-    expect(() => issuePasses(emptyState(), [], "digital", now)).toThrow(/Select/);
-    expect(() => issuePasses(emptyState(), [{ household, amounts: allocation(household, 3, []) }], "digital", now)).toThrow(/funded/);
-  });
-});
-
-describe("local service ledger", () => {
-  it("records a service event and payable while preserving issued = spent + available", () => {
-    const before = issued();
-    const after = redeem(before, " demo-pine-01 ", "groceries", "43.18", now);
-    expect(after.events[0]).toMatchObject({ amount: 4318, passCode: "DEMO-PINE-01", service: "groceries" });
-    expect(remaining(after, after.passes[0], "groceries")).toBe(16682);
-    expect(remaining(after, after.passes[0], "health")).toBe(12000);
-    expect(before.events).toEqual([]);
-    const exhausted = redeem(after, "DEMO-PINE-01", "groceries", "166.82", now);
-    expect(remaining(exhausted, exhausted.passes[0], "groceries")).toBe(0);
-    expect(exhausted.events.reduce((sum, e) => sum + e.amount, 0)).toBe(amounts.groceries);
-    expect(() => redeem(exhausted, "DEMO-PINE-01", "groceries", "0.01", now)).toThrow(/Only/);
-  });
-  it("rejects unknown passes, unavailable services, overdraws and malformed money without mutating state", () => {
-    const state = issued();
-    for (const value of ["", "0", "-1", "NaN", "1e2", "1.001", "0.001", "300", "12,50"]) {
-      expect(() => redeem(state, "DEMO-PINE-01", "groceries", value, now)).toThrow();
-    }
-    expect(() => redeem(state, "UNKNOWN", "groceries", "1", now)).toThrow(/not found/);
-    const noHealth = issuePasses(emptyState(), [{ household, amounts: allocation(household, 3, ["groceries"]) }], "digital", now);
-    expect(() => redeem(noHealth, "DEMO-PINE-01", "health", "1", now)).toThrow(/Only/);
-    expect(state.events).toEqual([]);
-  });
-  it("rejects corrupt saved state instead of reporting a false successful restore", () => {
-    expect(restoreState(null)).toEqual(emptyState());
-    expect(() => restoreState("{")).toThrow();
-    expect(() => restoreState(JSON.stringify({ version: 2, passes: [], events: [] }))).toThrow();
-    const state = redeem(issued(), "DEMO-PINE-01", "groceries", "1", now);
-    expect(() => restoreState(JSON.stringify({ ...state, events: [{ ...state.events[0], amount: 999999 }] }))).toThrow();
-    expect(() => restoreState(JSON.stringify({ ...state, passes: [] }))).toThrow();
   });
 });

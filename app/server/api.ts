@@ -7,6 +7,7 @@ import { held } from "./matcher.js";
 import { composeReply, redirectReply, type UiLang } from "./conversation.js";
 import { detectLanguage, offTopicReply, parseIntake, type AIConfig } from "./parser.js";
 import { redact } from "./privacy.js";
+import { createDispatchRouter, createDispatchStore } from "./dispatch.js";
 import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { loadSeed, RecordLimitError, Store } from "./store.js";
 
@@ -21,6 +22,8 @@ interface Config {
   intakeLimit?: number;
   /** AI parsing calls allowed per hour across all clients; beyond it intake uses the local rules. */
   aiCallsPerHour?: number;
+  /** In-memory synthetic dispatch demo; publicUrl and handoff shape QR links opened on another device. */
+  dispatch?: { store?: ReturnType<typeof createDispatchStore>; publicUrl?: string; handoff?: (url: string) => string };
 }
 const intakeSchema = z.object({
   text: z.string().trim().min(3).max(6000), lang: z.enum(languages).optional(), channel: z.enum(["web", "sms", "email", "voice", "social", "facebook", "reddit", "whatsapp"]).default("web"),
@@ -206,6 +209,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   };
   app.post("/api/ingest/seed", staff, reset);
   app.post("/api/admin/reset", service, reset);
+  app.use("/api/dispatch", createDispatchRouter(config.dispatch));
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint not found." }));
   const staticDir = fileURLToPath(new URL("../dist/client", import.meta.url));
   app.use(express.static(staticDir));

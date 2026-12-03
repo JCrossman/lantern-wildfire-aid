@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
-import { allHouseholds, boundaryError, householdsWithin, mapSize, zones, type Household, type MapPoint, type ZoneId } from "./dispatch-model";
+import { GoabButton, GoabCallout, GoabCheckbox, GoabFormItem } from "@abgov/react-components";
+import { allHouseholds, boundaryError, householdsWithin, mapSize, zones, type Household, type MapPoint, type ZoneId } from "../shared/dispatch-model";
 
 const polygon = (points: MapPoint[]) => points.map(p => `${p.x},${p.y}`).join(" ");
 const clamp = (point: MapPoint): MapPoint => ({
@@ -46,9 +47,16 @@ export function AffectedAreaMap({ initialBoundaries, onChange }: { initialBounda
   return <>
     <p id="map-help">Draw a border around the household markers, then drag its corners to adjust. All places and coordinates are fictional; this is not an evacuation map.</p>
     <div className="map-toolbar" role="group" aria-label="Boundary tools">
-      <button className={drawing ? "" : "secondary"} aria-pressed={drawing} onClick={() => { clear(); setDrawing(true); }}>Draw boundary</button>
-      {drawing && <><button onClick={finish}>Finish boundary</button><button className="secondary" disabled={!draft.length} onClick={() => { setDraft(draft.slice(0, -1)); setError(""); }}>Undo corner</button></>}
-      <button className="secondary" onClick={clear}>Clear boundary</button>
+      {drawing
+        ? <>
+          <GoabButton size="compact" leadingIcon="checkmark" onClick={finish}>Finish boundary</GoabButton>
+          <GoabButton type="secondary" size="compact" leadingIcon="arrow-undo" disabled={!draft.length} onClick={() => { setDraft(draft.slice(0, -1)); setError(""); }}>Undo corner</GoabButton>
+          <GoabButton type="tertiary" size="compact" onClick={clear}>Cancel drawing</GoabButton>
+        </>
+        : <>
+          <GoabButton type="secondary" size="compact" leadingIcon="pencil" onClick={() => { clear(); setDrawing(true); }}>Draw boundary</GoabButton>
+          <GoabButton type="tertiary" size="compact" disabled={!boundaries.length} onClick={clear}>Clear boundary</GoabButton>
+        </>}
     </div>
     <p className="map-instructions" id="map-edit-help">{drawing ? "Click or tap to place corners, then Finish boundary. A boundary needs at least three corners." : "Drag a corner, or focus it and use arrow keys (Shift for larger steps). Delete removes a corner. Presets below work without drawing."}</p>
     <svg ref={svg} className={`dispatch-map${drawing ? " drawing" : ""}`} viewBox="0 0 620 440" role="group" aria-label="Fictional affected-area map" aria-describedby="map-help map-edit-help"
@@ -107,8 +115,14 @@ export function AffectedAreaMap({ initialBoundaries, onChange }: { initialBounda
         </g>))}
     </svg>
     <div className="map-legend"><span><i className="included" />Inside boundary</span><span><i />Outside boundary</span><span>15 fixed synthetic locations</span></div>
-    {error && <p className="map-error" role="alert">{error} Selection and budget are cleared until the boundary is valid.</p>}
-    <fieldset className="dispatch-zone-options"><legend>Keyboard-friendly area presets</legend>{zones.map(zone => <label key={zone.id}><input type="checkbox" checked={presets.includes(zone.id)} onChange={() => choosePreset(zone.id)} />{zone.name}</label>)}</fieldset>
+    <div role="alert">{error && <GoabCallout type="emergency" emphasis="medium" heading="Boundary needs attention">{error}{invalid ? " Selection and budget are cleared until the boundary is valid." : ""}</GoabCallout>}</div>
+    <div className="dispatch-zone-options">
+      <GoabFormItem label="Keyboard-friendly area presets" helpText="Each preset adds a fictional neighbourhood boundary. Choosing a preset replaces a drawn border.">
+        <div className="dispatch-checks dispatch-checks-row" role="group" aria-label="Keyboard-friendly area presets">
+          {zones.map(zone => <GoabCheckbox key={zone.id} name={`preset-${zone.id}`} text={zone.name} checked={presets.includes(zone.id)} onChange={() => choosePreset(zone.id)} />)}
+        </div>
+      </GoabFormItem>
+    </div>
     <p className="map-selection-status" role="status">{drawing ? `${draft.length} corners placed. Finish the border to select households.` : invalid ? "Invalid boundary. No households selected." : !boundaries.length ? "No boundary selected." : `${selected.length} households inside the boundary${selected.length ? ", including its edges." : ". Try widening it or choose a preset."}`}</p>
   </>;
 }

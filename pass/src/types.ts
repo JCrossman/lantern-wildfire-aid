@@ -24,6 +24,17 @@ export interface Household {
   safe_checkin: { consented: boolean; audience: string[]; region: string | null };
   activity_log: { role: string; actor: string; what: string; at: string }[];
   dietary_notes?: string[];
+  /** Set when government emergency dispatch created this household (synthetic records only). */
+  dispatch?: DispatchInfo;
+}
+/** How a dispatched household was created. The claim secret is stored only as a SHA-256 hash. */
+export interface DispatchInfo {
+  program_id: string;
+  program_name: string;
+  created_at: string;
+  /** SHA-256 of the household fields that a retry must repeat exactly. */
+  fingerprint: string;
+  claim_hash: string;
 }
 export interface Identity {
   identity_id: string;
@@ -52,10 +63,12 @@ export interface State {
   pins: Record<string, PinRecord>;
   claims: string[];
 }
+export const allowanceCategories = ["lodging", "groceries", "transport", "pharmacy", "pets", "fuel"] as const;
+export type AllowanceCategory = (typeof allowanceCategories)[number];
 export interface Allowance {
   allowance_id: string;
   household_id: string;
-  category: "groceries" | "pharmacy" | "fuel";
+  category: AllowanceCategory;
   amount_cents: number;
   remaining_cents: number;
   status: "active" | "paused" | "revoked" | "expired";

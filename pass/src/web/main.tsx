@@ -68,7 +68,7 @@ function SignIn() {
   return <main id="main" className="public-page signin">
     <h1>{t("Your household support. One pass.", "L'aide de votre ménage. Un laissez-passer.")}</h1>
     <p className="lead">{t("The program selects support for your household. Carry it in one pass for food, lodging, transport and other services. Each provider sees only what it needs.", "Le programme sélectionne l'aide pour votre ménage. Un seul laissez-passer pour les repas, l'hébergement, le transport et d'autres services. Chaque fournisseur voit seulement ce qui lui est nécessaire.")}</p>
-    <p>{t("This companion prototype uses its own fictional households. Demo passes from the dispatch portal are separate and are not loaded here, and no notifications are sent. Service scans record events, not continuous location tracking.", "Ce prototype utilise ses propres ménages fictifs. Les laissez-passer de démonstration du portail de répartition sont distincts et ne sont pas chargés ici; aucun message n'est envoyé. Les scans enregistrent des événements, pas un suivi continu.")}</p>
+    <p>{t("A household selected in the dispatch portal opens its pass from the link in its household letter. Delivery is simulated and no messages are sent. You can also try a fictional identity below. Service scans record events, not continuous location tracking.", "Un ménage sélectionné dans le portail de répartition ouvre son laissez-passer avec le lien de sa lettre. L'envoi est simulé et aucun message n'est envoyé. Vous pouvez aussi essayer une identité fictive ci-dessous. Les scans enregistrent des événements, pas un suivi continu.")}</p>
     <section className="signin-panel">
       <h2>Alberta.ca Account (simulated, not connected)</h2>
       <p>{t("Use a fictional identity to try the demo. Do not enter a real account or personal information.", "Choisissez une identité fictive. Ne saisissez aucun vrai compte ni renseignement personnel.")}</p>
@@ -112,6 +112,15 @@ const support: Record<Service, { en: string; fr: string; place: string; placeFr:
   safe_checkin: { en: "Let someone know you are safe", fr: "Rassurer vos proches", place: "Reception centre · safe check-in desk", placeFr: "Centre d'accueil · nouvelles aux proches", step: "Only share with the people you choose. No exact address is shared.", stepFr: "Choisissez qui reçoit vos nouvelles. Votre adresse exacte reste privée." },
   info: { en: "Talk to someone", fr: "Parler à quelqu'un", place: "211 Alberta · Health Link 811", placeFr: "211 Alberta · Health Link 811", step: "Call 211 for community services or 811 for health guidance. For an emergency, call 911.", stepFr: "Appelez le 211 pour les services communautaires ou le 811 pour la santé. En urgence, composez le 911." },
 };
+/** Where a dispatched household spends each funded allowance: fictional Lantern Pay partners, never a desk claim. */
+const funded: Partial<Record<Service, { place: string; placeFr: string; step: string; stepFr: string }>> = {
+  lodging: { place: "Pine Lodge · fictional partner hotel", placeFr: "Pine Lodge · hôtel partenaire fictif", step: "Show your pass at the front desk. Enter your PIN to pay for your room from this allowance.", stepFr: "Présentez votre laissez-passer à la réception. Entrez votre NIP pour payer la chambre avec cette allocation." },
+  groceries: { place: "Northfield Market · fictional partner store", placeFr: "Northfield Market · magasin partenaire fictif", step: "Show your pass at checkout. Enter your PIN to use this allowance.", stepFr: "Présentez votre laissez-passer à la caisse. Entrez votre NIP pour utiliser cette allocation." },
+  transport: { place: "Ridewell · fictional partner transport", placeFr: "Ridewell · transport partenaire fictif", step: "Show your pass when you book a ride. Enter your PIN to pay from this allowance.", stepFr: "Présentez votre laissez-passer pour réserver un trajet. Entrez votre NIP pour payer avec cette allocation." },
+  pharmacy: { place: "Riverbend Pharmacy · fictional partner pharmacy", placeFr: "Riverbend Pharmacy · pharmacie partenaire fictive", step: "Show your pass at the counter and enter your PIN. Your pass shares no medical details.", stepFr: "Présentez votre laissez-passer au comptoir et entrez votre NIP. Il ne partage aucun renseignement médical." },
+  pets: { place: "Pine Pet Centre · fictional partner", placeFr: "Pine Pet Centre · partenaire fictif", step: "Show your pass for pet boarding or supplies. Enter your PIN to use this allowance.", stepFr: "Présentez votre laissez-passer pour la garde ou les fournitures. Entrez votre NIP pour utiliser cette allocation." },
+};
+const categoryOrder = ["lodging", "groceries", "transport", "pharmacy", "pets", "fuel"] as const;
 function Status({ value }: { value: string }) {
   const t = useWords();
   const labels: Record<string, string> = { ready: t("Ready", "Prêt"), in_progress: t("In progress", "En cours"), done: t("Recorded", "Enregistré"), not_eligible: t("Not allocated", "Non attribué"), confirmed: t("Confirmed", "Confirmé") };
@@ -333,9 +342,14 @@ function YourPass({ householdId }: { householdId: string }) {
   if (!data) return <main id="main" className="public-page"><h1>{t("Your pass", "Votre laissez-passer")}</h1><ErrorNotice message={error} /><p role="status">{t("Opening your support...", "Ouverture de votre aide...")}</p><a href="/signin">{t("Back to sign-in", "Retour à la connexion")}</a></main>;
   const h = data.household;
   const usableAllowances = data.ledger.allowances.filter(a => a.status === "active" && Date.parse(a.valid_from) <= Date.now() && Date.parse(a.valid_to) > Date.now());
-  const grocery = usableAllowances.filter(a => a.category === "groceries").reduce((sum, a) => sum + a.remaining_cents, 0);
+  const remaining = (category: string) => usableAllowances.filter(a => a.category === category).reduce((sum, a) => sum + a.remaining_cents, 0);
   const hasLedger = data.ledger.source === "live" || data.ledger.source === "stale";
-  const categoryNames = { groceries: t("Groceries", "Épicerie"), pharmacy: t("Pharmacy", "Pharmacie"), fuel: t("Fuel", "Carburant") };
+  const dispatched = !!h.dispatch;
+  const categoryNames: Record<string, string> = { lodging: t("Lodging", "Hébergement"), groceries: t("Groceries", "Épicerie"), transport: t("Transport", "Transport"), pharmacy: t("Pharmacy", "Pharmacie"), pets: t("Pet support", "Aide aux animaux"), fuel: t("Fuel", "Carburant") };
+  // A dispatched household sees exactly the categories its program funded; older passes keep their familiar three.
+  const shownCategories = categoryOrder.filter(category => dispatched
+    ? data.ledger.allowances.some(a => a.category === category) || h.entitlements.some(e => e.service === category && funded[e.service])
+    : ["groceries", "pharmacy", "fuel"].includes(category) || usableAllowances.some(a => a.category === category));
   const shown = visibleWallets(wallet);
   return <main id="main" className="public-page pass-page">
     <div className="page-title"><div><h1>{t("Your pass", "Votre laissez-passer")}, {h.first_name}</h1><p className="lead">{t("Your support. In one place.", "Votre aide. Au même endroit.")}</p></div><GoabBadge type="information" content={h.pass_tier === "desk_verified" ? t("Desk verified", "Vérifié à l'accueil") : h.pass_tier === "guest" ? t("Guest pass", "Laissez-passer invité") : t("Signed in (simulated)", "Connecté (simulation)")} /></div>
@@ -369,22 +383,24 @@ function YourPass({ householdId }: { householdId: string }) {
     </section>}
     <section className="funds-panel no-print" aria-labelledby="funds-title">
       <h2 id="funds-title">{t("Your available funds", "Vos fonds disponibles")}</h2>
-      <p>{t("Illustrative allowances from the simulated government ledger. No real money.", "Allocations fictives du registre gouvernemental simulé. Aucun argent réel.")}</p>
-      {hasLedger ? <><dl className="funds-list">{(["groceries", "pharmacy", "fuel"] as const).map(category => <div key={category}><dt>{categoryNames[category]}</dt><dd data-testid={`balance-${category}`}>{money(usableAllowances.filter(a => a.category === category).reduce((sum, a) => sum + a.remaining_cents, 0), lang)}</dd></div>)}<div className="funds-total"><dt>{t("Total available", "Total disponible")}</dt><dd data-testid="balance-total">{money(usableAllowances.reduce((sum, a) => sum + a.remaining_cents, 0), lang)}</dd></div></dl><p className="small" role="status">{data.ledger.source === "stale" || error ? t("Updates paused. Last known balance, not confirmed current.", "Mises à jour interrompues. Dernier solde connu, non confirmé.") : t("Updates automatically after funding or a purchase.", "Mise à jour automatique après un ajout ou un achat.")} {data.ledger.refreshed_at && <>{t("Last refreshed", "Actualisé à")} <time dateTime={data.ledger.refreshed_at}>{new Date(data.ledger.refreshed_at).toLocaleTimeString(lang === "fr" ? "fr-CA" : "en-CA", { hour: "numeric", minute: "2-digit", second: "2-digit" })}</time>.</>}</p></> : <p role="status"><strong>{t("Live funds are not available yet.", "Les fonds en direct ne sont pas encore disponibles.")}</strong> {t("We will show the ledger balance here when the service connects. The examples below are not confirmed funds.", "Le solde apparaîtra lorsque le registre sera connecté. Les exemples ci-dessous ne sont pas des fonds confirmés.")}</p>}
+      <p>{dispatched ? `${h.dispatch!.program_name}: ${t("allowances funded for your household in the Lantern Pay ledger. Synthetic program, no real money.", "allocations versées à votre ménage dans le registre Lantern Pay. Programme fictif, aucun argent réel.")}` : t("Illustrative allowances from the simulated government ledger. No real money.", "Allocations fictives du registre gouvernemental simulé. Aucun argent réel.")}</p>
+      {hasLedger ? <><dl className="funds-list">{shownCategories.map(category => <div key={category}><dt>{categoryNames[category]}</dt><dd data-testid={`balance-${category}`}>{money(remaining(category), lang)}</dd></div>)}<div className="funds-total"><dt>{t("Total available", "Total disponible")}</dt><dd data-testid="balance-total">{money(usableAllowances.reduce((sum, a) => sum + a.remaining_cents, 0), lang)}</dd></div></dl><p className="small" role="status">{data.ledger.source === "stale" || error ? t("Updates paused. Last known balance, not confirmed current.", "Mises à jour interrompues. Dernier solde connu, non confirmé.") : t("Updates automatically after funding or a purchase.", "Mise à jour automatique après un ajout ou un achat.")} {data.ledger.refreshed_at && <>{t("Last refreshed", "Actualisé à")} <time dateTime={data.ledger.refreshed_at}>{new Date(data.ledger.refreshed_at).toLocaleTimeString(lang === "fr" ? "fr-CA" : "en-CA", { hour: "numeric", minute: "2-digit", second: "2-digit" })}</time>.</>}</p></> : dispatched ? <p role="status"><strong>{t("Your balance could not be loaded.", "Votre solde n'a pas pu être chargé.")}</strong> {t("Your allowances are safe in the ledger. Partners check it at checkout before any simulated payment.", "Vos allocations restent au registre. Les partenaires le vérifient à la caisse avant tout paiement simulé.")}</p> : <p role="status"><strong>{t("Live funds are not available yet.", "Les fonds en direct ne sont pas encore disponibles.")}</strong> {t("We will show the ledger balance here when the service connects. The examples below are not confirmed funds.", "Le solde apparaîtra lorsque le registre sera connecté. Les exemples ci-dessous ne sont pas des fonds confirmés.")}</p>}
     </section>
     <section className="allocations no-print" aria-labelledby="support-title">
       <h2 id="support-title">{t("What is ready for you", "L'aide disponible")}</h2>
-      {data.ledger.source !== "live" && <Notice type="important" heading={t("Live balance is unavailable", "Solde en direct indisponible")}>{data.ledger.source === "stale" ? t("The last known balance may have changed. The cashier checks the ledger before any simulated purchase.", "Le dernier solde connu peut avoir changé. La caisse vérifie le registre avant tout achat simulé.") : t("The amounts below are demo examples, not a spendable balance. The cashier checks the ledger before any simulated purchase.", "Les montants ci-dessous sont des exemples, pas un solde utilisable. La caisse vérifie le registre avant tout achat simulé.")}</Notice>}
+      {data.ledger.source !== "live" && <Notice type="important" heading={t("Live balance is unavailable", "Solde en direct indisponible")}>{data.ledger.source === "stale" ? t("The last known balance may have changed. The cashier checks the ledger before any simulated purchase.", "Le dernier solde connu peut avoir changé. La caisse vérifie le registre avant tout achat simulé.") : dispatched ? t("Amounts are hidden until the ledger answers. The cashier checks it before any simulated purchase.", "Les montants sont masqués jusqu'à la réponse du registre. La caisse le vérifie avant tout achat simulé.") : t("The amounts below are demo examples, not a spendable balance. The cashier checks the ledger before any simulated purchase.", "Les montants ci-dessous sont des exemples, pas un solde utilisable. La caisse vérifie le registre avant tout achat simulé.")}</Notice>}
       {h.entitlements.map(entitlement => {
-        const item = support[entitlement.service];
-        if (!item) return null;
-        const isGroceries = entitlement.service === "groceries";
-        return <article className={`support-row ${isGroceries ? "grocery-row" : ""}`} key={entitlement.service}>
+        const base = support[entitlement.service];
+        if (!base) return null;
+        const partner = dispatched ? funded[entitlement.service] : undefined;
+        const item = partner ? { ...base, ...partner } : base;
+        const showsBalance = entitlement.service === "groceries" || !!partner;
+        return <article className={`support-row ${showsBalance ? "grocery-row" : ""}`} key={entitlement.service}>
           <div className="support-main"><h3>{lang === "fr" ? item.fr : item.en}</h3><p className="where">{lang === "fr" ? item.placeFr : item.place}</p><p>{lang === "fr" ? item.stepFr : item.step}</p>
-            {entitlement.service === "lodging" && <p><strong>{data.lodging.host_first_name ? `${t("Host", "Hôte")}: ${data.lodging.host_first_name}` : t("A reception worker can confirm your match.", "L'accueil peut confirmer votre jumelage.")}</strong>{data.lodging.source !== "live" ? t(" Live lodging status is unavailable.", " Le statut en direct est indisponible.") : ""}</p>}
+            {entitlement.service === "lodging" && !partner && <p><strong>{data.lodging.host_first_name ? `${t("Host", "Hôte")}: ${data.lodging.host_first_name}` : t("A reception worker can confirm your match.", "L'accueil peut confirmer votre jumelage.")}</strong>{data.lodging.source !== "live" ? t(" Live lodging status is unavailable.", " Le statut en direct est indisponible.") : ""}</p>}
             {entitlement.service === "safe_checkin" && <p>{h.safe_checkin.consented ? `${t("Shared only with", "Partagé seulement avec")}: ${h.safe_checkin.audience.join(", ")}` : t("Not shared. Ask the desk if you want to send an update.", "Non partagé. Demandez au personnel d'envoyer des nouvelles.")}</p>}
           </div>
-          <div className="support-status">{isGroceries ? <><strong className="amount">{money(grocery, lang)}</strong><span>{data.ledger.source === "live" ? t("remaining · simulated", "restant · simulation") : data.ledger.source === "stale" ? t("last known · updates paused", "dernier solde · mise à jour interrompue") : t("illustrative example", "exemple fictif")}</span></> : <Status value={entitlement.service === "lodging" ? data.lodging.status : entitlement.status} />}</div>
+          <div className="support-status">{showsBalance && (hasLedger || !dispatched) ? <><strong className="amount">{money(remaining(entitlement.service), lang)}</strong><span>{data.ledger.source === "live" ? t("remaining · simulated", "restant · simulation") : data.ledger.source === "stale" ? t("last known · updates paused", "dernier solde · mise à jour interrompue") : t("illustrative example", "exemple fictif")}</span></> : <Status value={entitlement.service === "lodging" ? data.lodging.status : entitlement.status} />}</div>
         </article>;
       })}
       <GoabButton type="tertiary" onClick={() => void refresh()}>{t("Refresh support and balance", "Actualiser l'aide et le solde")}</GoabButton>
@@ -498,6 +514,24 @@ function Desk() {
     </div>
   </GoabWorkspaceLayout>;
 }
+/** Opens a dispatched household's pass from its letter link. The secret travels in the URL fragment and is cleared at once. */
+function Claim() {
+  const t = useWords();
+  const [error, setError] = useState("");
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const secret = location.hash.slice(1);
+    history.replaceState(null, "", "/claim");
+    if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) { setError(t("This link is incomplete. Scan the household letter QR again, or ask reception for help.", "Ce lien est incomplet. Scannez de nouveau le code QR de la lettre ou demandez de l'aide à l'accueil.")); return; }
+    api<{ redirect: string }>("/api/claim", { secret }).then(result => location.replace(result.redirect)).catch(e => setError(errorText(e)));
+  }, [t]);
+  return <main id="main" className="public-page">
+    <h1>{t("Opening your household pass", "Ouverture du laissez-passer de votre ménage")}</h1>
+    {error ? <><ErrorNotice message={error} /><p><a href="/signin">{t("Other ways to get help", "Autres façons d'obtenir de l'aide")}</a></p></> : <p role="status">{t("Checking your household letter link...", "Vérification du lien de votre lettre...")}</p>}
+  </main>;
+}
 function App() {
   const [lang, setLang] = useState<Language>(() => localStorage.getItem("lantern-language") === "fr" ? "fr" : "en");
   const path = location.pathname;
@@ -507,6 +541,7 @@ function App() {
   if (path.startsWith("/pass/")) page = <YourPass householdId={decodeURIComponent(path.slice(6))} />;
   if (path.startsWith("/p/")) page = <Printed code={decodeURIComponent(path.slice(3))} />;
   if (path === "/wallet/install") page = <WalletInstall />;
+  if (path === "/claim") page = <Claim />;
   if (desk) page = <Desk />;
   return <LanguageContext.Provider value={lang}>
     <a className="skip-link" href="#main">{lang === "fr" ? "Aller au contenu" : "Skip to content"}</a>

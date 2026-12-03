@@ -3,11 +3,13 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import QRCode from "qrcode";
+import { durableMiddleware, type Persister } from "./durable.js";
+import type { PassDoc } from "./persistence.js";
 import { appendAccessGrant, type Gate } from "./gate.js";
-import { PassStore } from "./store.js";
+import { SessionStore, type Session } from "./sessions.js";
+import { dispatchServices, PassStore, type DispatchService } from "./store.js";
 import { roles, type Allowance, type Household, type Role, type Service, type Tier } from "./types.js";
 
-interface Session { householdId?: string; role?: Role; readOnly?: boolean; passId?: string; expires: number }
 /** A short-lived handoff from the owner's signed-in screen to one phone. claim holds the SHA-256 of the secret given to the one phone that opened it. */
 interface InstallTransfer { householdId: string; passId: string; platform: WalletPlatform; expires: number; handle: string; status: "waiting" | "opened" | "downloaded"; ended?: "replaced" | "cancelled"; claim?: string }
 type WalletPlatform = "apple" | "google";
@@ -24,7 +26,16 @@ interface Options {
   staticDir?: string;
   /** Shared access gate; mounted after the canonical-host guard and before every other route. */
   gate?: Gate;
+  /** Browser sessions; durable mode passes one that it persists. */
+  sessions?: SessionStore;
+  /** Durable mode: every API response waits until the state it reflects is committed. */
+  durable?: Persister<PassDoc>;
 }
+/** Access needs a dispatch may share with a reception desk. Service-relevant only; medical details never reach Lantern Pass. */
+export const dispatchAccessibility = ["Step-free access", "Assisted transport"] as const;
+const dispatchHouseholdId = /^hh_d_[a-z0-9]{12,32}$/;
+const programId = /^[A-Za-z0-9_-]{1,64}$/;
+const isDispatchService = (value: unknown): value is DispatchService => dispatchServices.some(service => service === value);
 const roleService: Record<Role, Service> = { reception: "lodging", food: "food", funding: "funding", pharmacy: "pharmacy", tracing: "safe_checkin" };
 const text = (value: unknown, max = 160): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const isRole = (value: unknown): value is Role => roles.some(role => role === value);
@@ -36,7 +47,7 @@ const isTier = (value: unknown): value is Tier => ["guest", "signed_in", "desk_v
 export function createApp(options: Options) {
   const app = express();
   const { store } = options;
-  const sessions = new Map<string, Session>();
+  const sessions = options.sessions ?? new SessionStore();
   const authCodes = new Map<string, { householdId: string; redirectUri: string; expires: number }>();
   const accessTokens = new Map<string, Session>();
   const installTransfers = new Map<string, InstallTransfer>();
@@ -73,6 +84,9 @@ export function createApp(options: Options) {
     }
     next();
   });
+  // Read-only POSTs (the program office polls status) must not rewrite the document; real changes mark it through onChange.
+  const readOnlyPost = new Set(["/api/internal/dispatch/status"]);
+  if (options.durable) app.use(durableMiddleware(options.durable as Persister<unknown>, { autoDirty: (path, method, status) => !["GET", "HEAD", "OPTIONS"].includes(method) && status < 500 && !readOnlyPost.has(path) }));
   function serviceAllowed(req: Request) {
     const supplied = req.get("x-lantern-service-secret");
     const expected = options.serviceSecret;
@@ -92,7 +106,7 @@ export function createApp(options: Options) {
   }
   function setSession(res: Response, value: Omit<Session, "expires">) {
     const token = randomBytes(32).toString("base64url");
-    for (const [key, current] of sessions) if (current.expires <= store.now()) sessions.delete(key);
+    sessions.prune(store.now());
     sessions.set(token, { ...value, expires: store.now() + 12 * 3600000 });
     res.cookie("lantern_pass_session", token, { httpOnly: true, sameSite: "lax", secure: passUrl.startsWith("https:"), maxAge: 12 * 3600000, path: "/" });
   }
@@ -150,7 +164,17 @@ export function createApp(options: Options) {
     if (!response.ok) throw new Error(`Neighbour responded ${response.status}`);
     return response.json();
   }
-  async function lodging(h: Household) {
+  /** Lodging status. For a dispatched household it follows the funded lodging balance that Pine Lodge spends through Lantern Pay. */
+  async function lodging(h: Household, funds?: Awaited<ReturnType<typeof ledger>>) {
+    if (h.dispatch) {
+      const entitlement = h.entitlements.find(e => e.service === "lodging");
+      if (!entitlement) return { status: "not_eligible", source: "live" };
+      const current = funds ?? await ledger(h);
+      const lodgingFunds = current.allowances.filter(a => a.category === "lodging");
+      const amount = lodgingFunds.reduce((sum, a) => sum + a.amount_cents, 0), remaining = lodgingFunds.reduce((sum, a) => sum + a.remaining_cents, 0);
+      if (!lodgingFunds.length || current.source === "unavailable") return { status: entitlement.status, source: current.source === "live" ? "live" : "unavailable" };
+      return { status: remaining === 0 ? "done" : remaining < amount ? "in_progress" : "ready", source: current.source };
+    }
     try {
       const value = await neighbour(`${options.appUrl ?? "http://localhost:4001"}/api/households/${encodeURIComponent(h.household_id)}/summary`);
       if (!value || typeof value !== "object" || !("lodging" in value) || !value.lodging || typeof value.lodging !== "object" || !("status" in value.lodging) || typeof value.lodging.status !== "string") throw new Error("Invalid lodging response");
@@ -173,6 +197,8 @@ export function createApp(options: Options) {
       console.warn("Lantern Pass ledger unavailable:", error instanceof Error ? error.message : "Unknown upstream error");
       const previous = ledgerCache.get(h.household_id);
       if (previous) return { ...previous, source: "stale" };
+      // A dispatched household's funds exist only in the Lantern Pay ledger: never show example amounts for it.
+      if (h.dispatch) return { allowances: [] as Allowance[], recent: [], source: "unavailable", refreshed_at: null };
       const file = options.seedDir ? resolve(options.seedDir, "allowances.json") : "";
       const seeded: Allowance[] = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
       const allowances = seeded.filter(a => a.household_id === h.household_id);
@@ -181,7 +207,10 @@ export function createApp(options: Options) {
     }
   }
 
-  app.get("/healthz", (_req, res) => { res.json({ ok: true, service: "lantern-pass" }); });
+  app.get("/healthz", (_req, res) => {
+    const durable = options.durable;
+    res.status(durable && !durable.healthy ? 503 : 200).json({ ok: !durable || durable.healthy, service: "lantern-pass", storage: durable ? durable.store.kind : "file" });
+  });
   app.get("/favicon.ico", (_req, res) => { res.status(204).end(); });
   app.get("/api/config", (_req, res) => {
     const wallet = options.walletRouter?.availability?.();
@@ -255,7 +284,7 @@ export function createApp(options: Options) {
     } else if (!h) { res.status(404).json({ error: "Household not found." }); return; }
     else if (!owner(req, h.household_id, true) && current?.role !== "reception") { res.status(403).json({ error: "Sign in to manage your own pass." }); return; }
     if (tier === "desk_verified" && current?.role !== "reception" && !serviceAllowed(req)) { res.status(403).json({ error: "Reception must verify this pass." }); return; }
-    if (tier === "signed_in" && !store.state.identities.some(i => i.household_id === h.household_id) && !serviceAllowed(req)) { res.status(403).json({ error: "Use simulated sign-in or ask reception to verify your guest pass." }); return; }
+    if (tier === "signed_in" && !h.dispatch && !store.state.identities.some(i => i.household_id === h.household_id) && !serviceAllowed(req)) { res.status(403).json({ error: "Use simulated sign-in or ask reception to verify your guest pass." }); return; }
     const pass = store.issue(h, tier, pin);
     res.status(201).json({ code: pass.code, short_code: pass.short_code, household_id: h.household_id, id: pass.id, tier: pass.tier });
   });
@@ -273,7 +302,8 @@ export function createApp(options: Options) {
     const h = store.household(id);
     if (!h) { res.status(404).json({ error: "Household not found." }); return; }
     const pass = store.active(id);
-    const [funds, room] = await Promise.all([ledger(h), lodging(h)]);
+    const funds = await ledger(h);
+    const room = await lodging(h, funds);
     res.json({ household: h, pass: pass ?? null, qr_svg: pass ? await QRCode.toString(pass.code, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) : null, ledger: funds, lodging: room, read_only: session(req)?.readOnly ?? false, simulated: true });
   }));
   app.post("/api/printed/unlock", (req, res) => {
@@ -286,6 +316,15 @@ export function createApp(options: Options) {
     res.json({ ok: true, redirect: `/pass/${encodeURIComponent(pass.household_id)}` });
   });
 
+  // A dispatched household opens its pass from the link in its household letter (delivery is simulated). The secret is in the
+  // URL fragment, so it never appears in request URLs or logs; only this page's script sends it here.
+  app.post("/api/claim", (req, res) => {
+    const h = typeof req.body.secret === "string" ? store.claim(req.body.secret) : undefined;
+    if (!h) { res.status(410).json({ error: "This link no longer opens a pass. The pass may be closed or expired. Ask reception for help.", status: "expired" }); return; }
+    setSession(res, { householdId: h.household_id });
+    store.log(h, "holder", "Pass holder", "Opened the pass from the household letter link.");
+    res.json({ household_id: h.household_id, redirect: `/pass/${encodeURIComponent(h.household_id)}` });
+  });
   app.post("/api/desk/login", (req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated desk sign-in is turned off." }); return; }
     if (!isRole(req.body.role)) { res.status(400).json({ error: "Choose a desk role." }); return; }
@@ -326,6 +365,7 @@ export function createApp(options: Options) {
     if (req.body.item !== item) { res.status(403).json({ error: "This item belongs to another desk." }); return; }
     const h = store.household(pass.household_id)!;
     const entitlement = h.entitlements.find(e => e.service === item);
+    if (h.dispatch && entitlement && isDispatchService(item)) { res.status(409).json({ error: "This support is funded. The partner records it at checkout with Lantern Pay, so the household balance updates. No desk claim was made." }); return; }
     if (!entitlement || entitlement.status === "not_eligible" || (role === "funding" && pass.tier === "guest")) { res.status(403).json({ error: "This support is not allocated. Ask reception for help." }); return; }
     if ((role === "pharmacy" && !entitlement.consented_to_roles.includes(role)) || (role === "tracing" && !h.safe_checkin.consented)) { res.status(403).json({ error: "The holder has not agreed to share this information." }); return; }
     const key = `${h.household_id}:${item}`;
@@ -363,7 +403,31 @@ export function createApp(options: Options) {
     store.log(h, role, actor, what);
     res.status(201).json({ ok: true });
   });
+  // Government emergency dispatch issues one pass per synthetic household. Idempotent on household_id: a retry with the same
+  // details returns the existing pass without changing its PIN; different details are refused.
+  app.post("/api/internal/dispatch/households", (req, res) => {
+    const b = req.body ?? {};
+    const services: unknown[] = Array.isArray(b.services) ? b.services : [];
+    const accessibility: unknown[] = Array.isArray(b.accessibility) ? b.accessibility : [];
+    const valid = dispatchHouseholdId.test(String(b.household_id)) && programId.test(String(b.program_id)) && text(b.program_name, 120) && text(b.first_name, 60)
+      && (b.lang === "en" || b.lang === "fr") && Number.isInteger(b.size) && b.size >= 1 && b.size <= 20 && Number.isInteger(b.pets) && b.pets >= 0 && b.pets <= 10
+      && text(b.region_from, 120) && services.length >= 1 && services.length <= dispatchServices.length && services.every(isDispatchService) && new Set(services).size === services.length
+      && accessibility.length <= dispatchAccessibility.length && accessibility.every(a => dispatchAccessibility.some(allowed => allowed === a)) && new Set(accessibility).size === accessibility.length
+      && typeof b.pin === "string" && /^\d{4}$/.test(b.pin) && typeof b.claim_secret === "string" && /^[A-Za-z0-9_-]{43}$/.test(b.claim_secret);
+    if (!valid) { res.status(400).json({ error: "Provide a dispatch household id, program, first name, language, size, pets, region, funded services, non-medical access needs, a 4-digit PIN and a claim secret." }); return; }
+    const result = store.dispatchHousehold({ household_id: b.household_id, program_id: b.program_id, program_name: b.program_name, first_name: b.first_name, lang: b.lang, size: b.size, pets: b.pets, accessibility: accessibility as string[], region_from: b.region_from, services: services as DispatchService[], pin: b.pin, claim_secret: b.claim_secret });
+    if ("conflict" in result) { res.status(409).json({ error: result.conflict, code: "idempotency_conflict" }); return; }
+    const { pass } = result;
+    res.status(result.replayed ? 200 : 201).json({ status: "issued", replayed: result.replayed, household_id: result.household.household_id, pass: { id: pass.id, code: pass.code, short_code: pass.short_code, expires_at: pass.expires_at, tier: pass.tier, status: store.status(pass) } });
+  });
+  // What a program office may see: pass state, desk support status and service scan events. Never medical details or location.
+  app.post("/api/internal/dispatch/status", (req, res) => {
+    const ids: unknown[] = Array.isArray(req.body?.household_ids) ? req.body.household_ids : [];
+    if (!ids.length || ids.length > 1000 || !ids.every(id => typeof id === "string" && dispatchHouseholdId.test(id))) { res.status(400).json({ error: "Provide 1 to 1000 dispatch household ids." }); return; }
+    res.json({ households: (ids as string[]).map(id => store.dispatchStatus(id)) });
+  });
   app.post("/api/admin/reset", serviceOnly, (_req, res) => {
+    if (options.durable) { res.status(409).json({ error: "Reset is disabled while Lantern Pass keeps durable records. Issued passes are never wiped automatically." }); return; }
     store.reset(); sessions.clear(); authCodes.clear(); accessTokens.clear(); ledgerCache.clear(); installTransfers.clear();
     res.json({ ok: true, simulated: true });
   });
@@ -468,7 +532,7 @@ export function createApp(options: Options) {
   app.use("/api", (_req, res) => { res.status(404).json({ error: "This endpoint was not found." }); });
   if (options.staticDir) {
     app.use(express.static(options.staticDir, { index: false }));
-    app.get(["/", "/signin", "/pass/:householdId", "/p/:code", "/desk", "/scan", "/wallet/install"], (_req, res) => { res.sendFile(resolve(options.staticDir!, "index.html")); });
+    app.get(["/", "/signin", "/pass/:householdId", "/p/:code", "/desk", "/scan", "/wallet/install", "/claim"], (_req, res) => { res.sendFile(resolve(options.staticDir!, "index.html")); });
   }
   app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     if (error instanceof SyntaxError) { res.status(400).json({ error: "Send valid JSON." }); return; }

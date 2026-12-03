@@ -1,6 +1,6 @@
 // Apple Wallet device registrations (the PassKit web service's state): which devices hold which pass, and a per-pass
-// "updated" tag that a balance change bumps. Kept in memory; optionally mirrored to a small JSON file so a restart does not
-// forget them. Serials are opaque household ids and push tokens are Apple's; neither is ever logged.
+// "updated" tag that a balance change bumps. Kept in memory and persisted either to Lantern's durable store (onChange) or,
+// without one, to a small JSON file so a restart does not forget them. Serials are opaque household ids and push tokens are Apple's; neither is ever logged.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -8,13 +8,16 @@ import { dirname } from "node:path";
 export const maxDevicesPerPass = 10;
 const maxPasses = 5000;
 
-interface State {
+export interface RegistrationState {
   devices: Record<string, Record<string, string>>;
   updated: Record<string, number>;
 }
+type State = RegistrationState;
 
 export class Registrations {
   private state: State = { devices: {}, updated: {} };
+  /** Durable mode: called on every change instead of writing the file. */
+  onChange?: () => void;
 
   constructor(private readonly file?: string) {
     if (!file) return;
@@ -26,7 +29,16 @@ export class Registrations {
     }
   }
 
+  export(): RegistrationState {
+    return this.state;
+  }
+
+  import(value: Partial<RegistrationState> | undefined): void {
+    this.state = { devices: value?.devices ?? {}, updated: value?.updated ?? {} };
+  }
+
   private save(): void {
+    if (this.onChange) { this.onChange(); return; }
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true });

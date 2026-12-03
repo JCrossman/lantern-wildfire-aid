@@ -8,6 +8,7 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
 import { appleMediaType } from "./apple.js";
 import { googleLogo } from "./images.js";
+import type { Registrations } from "./registrations.js";
 import { createWalletService, type WalletService } from "./service.js";
 import { sameSecret } from "./tokens.js";
 import type { PassView, RefreshResult, WalletAvailability, WalletDeps } from "./types.js";
@@ -19,6 +20,8 @@ export type WalletRouter = Router & {
   refreshPass(householdId: string): Promise<RefreshResult>;
   /** Which native save actions work right now, with fixed reason codes for the operator (GET <mount>/availability serves only the flags). */
   availability(): WalletAvailability;
+  /** Apple device registrations, so a durable store can persist them. */
+  registrations: Registrations;
 };
 
 const idPattern = /^[A-Za-z0-9._~-]{1,128}$/;
@@ -182,6 +185,7 @@ export function createWalletRouter(deps: WalletDeps): WalletRouter {
   });
 
   router.availability = () => service.availability();
+  router.registrations = service.registrations;
   router.refreshPass = async (householdId) => {
     try {
       return await service.refresh(householdId);

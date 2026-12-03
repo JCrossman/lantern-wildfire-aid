@@ -2,7 +2,7 @@
 // "Add to Google Wallet" is a signed JWT link; balance changes are PATCHed through the Wallet Objects API.
 import { createSign } from "node:crypto";
 import type { GoogleConfig } from "./config.js";
-import { DISCLAIMER, PASS_TITLE, PRIVACY, frontEntitlements, headlineBalance, money, serviceName, statusName, whereToUse } from "./content.js";
+import { DISCLAIMER, PASS_TITLE, PRIVACY, frontEntitlements, headlineBalance, money, serviceName, statusName, whereToSpend, whereToUse } from "./content.js";
 import type { PassView } from "./types.js";
 
 export const googleSaveOrigin = "https://pay.google.com/gp/v/save/";
@@ -20,7 +20,7 @@ export function googleObject(view: PassView, config: GoogleConfig, householdId: 
     ...(headline ? [{ id: "balance", header: `${serviceName(headline.category)} allowance left`, body: money(headline.remaining_cents) }] : []),
     { id: "holder", header: "Name", body: view.first_name },
     ...frontEntitlements(view, 2).map((e) => ({ id: `svc-${e.service}`, header: serviceName(e.service), body: statusName(e.status) })),
-    ...view.balances.map((b) => ({ id: `where-${b.category}`, header: `Where to use: ${serviceName(b.category)}`, body: whereToUse(b.category) })),
+    ...view.balances.map((b) => ({ id: `where-${b.category}`, header: `Where to use: ${serviceName(b.category)}`, body: whereToSpend(b.category) })),
     ...view.entitlements
       .filter((e) => !view.balances.some((b) => b.category === e.service))
       .map((e) => ({ id: `where-${e.service}`, header: `Where to use: ${serviceName(e.service)}`, body: `${statusName(e.status)}. ${whereToUse(e.service)}` })),

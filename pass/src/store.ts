@@ -1,17 +1,43 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { loadSeed } from "./seed.js";
-import type { Household, PassRecord, Role, State, Tier } from "./types.js";
+import type { Entitlement, Household, PassRecord, Role, State, Tier } from "./types.js";
+
+/** Support a government dispatch can fund. Each one is spent at a matching Lantern Pay partner. */
+export const dispatchServices = ["lodging", "groceries", "transport", "pharmacy", "pets"] as const;
+export type DispatchService = (typeof dispatchServices)[number];
+export interface DispatchHouseholdInput {
+  household_id: string;
+  program_id: string;
+  program_name: string;
+  first_name: string;
+  lang: "en" | "fr";
+  size: number;
+  pets: number;
+  /** Service-relevant needs a reception desk may see (for example "Step-free room"). Never medical details. */
+  accessibility: string[];
+  region_from: string;
+  services: DispatchService[];
+  pin: string;
+  claim_secret: string;
+}
+export type DispatchResult = { household: Household; pass: PassRecord; replayed: boolean } | { conflict: string };
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+/** Dispatched passes last as long as the program's allowances. */
+export const dispatchPassDays = 30;
 
 export class PassStore {
   state: State;
+  /** Durable mode: called on every change instead of writing the file; the caller commits the state. */
+  onChange?: () => void;
   constructor(private seedDir: string, private file?: string, public now = () => Date.now()) {
     const existing = file && existsSync(file);
     this.state = existing ? JSON.parse(readFileSync(file, "utf8")) : loadSeed(seedDir);
     if (!existing) this.save();
   }
   save() {
+    if (this.onChange) { this.onChange(); return; }
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
     writeFileSync(`${this.file}.tmp`, JSON.stringify(this.state), { mode: 0o600 });
@@ -28,7 +54,7 @@ export class PassStore {
   active(householdId: string) {
     return this.state.passes.find(p => p.household_id === householdId && this.status(p) === "active");
   }
-  issue(household: Household, tier: Tier, pin: string): PassRecord {
+  issue(household: Household, tier: Tier, pin: string, entry: [role: string, actor: string, what: string] = ["holder", "Pass holder", "Created a new pass. Any older pass is now closed."]): PassRecord {
     for (const pass of this.state.passes) if (pass.household_id === household.household_id) pass.status = "revoked";
     const salt = randomBytes(16).toString("hex");
     const short = randomBytes(5).toString("hex").slice(0, 8).toUpperCase();
@@ -37,14 +63,61 @@ export class PassStore {
       code: `LP1.${randomBytes(24).toString("base64url")}`,
       short_code: `${short.slice(0, 4)}-${short.slice(4)}`,
       household_id: household.household_id, tier, status: "active",
-      expires_at: new Date(this.now() + 7 * 86400000).toISOString(),
+      expires_at: new Date(this.now() + (household.dispatch ? dispatchPassDays : 7) * 86400000).toISOString(),
     };
-    if (this.find(pass.short_code)) return this.issue(household, tier, pin);
+    if (this.find(pass.short_code)) return this.issue(household, tier, pin, entry);
     this.state.passes.push(pass);
     this.state.pins[household.household_id] = { salt, hash: scryptSync(pin, salt, 32).toString("hex"), failures: 0, locked_until: 0 };
     household.pass_tier = tier;
-    this.log(household, "holder", "Pass holder", "Created a new pass. Any older pass is now closed.");
+    this.log(household, ...entry);
     return pass;
+  }
+  /**
+   * Creates a dispatched household and its pass, once. A retry with the same household id and the same details returns
+   * the existing records unchanged (replayed), so a dispatch can be retried without duplicating passes.
+   */
+  dispatchHousehold(input: DispatchHouseholdInput): DispatchResult {
+    const services = [...new Set(input.services)].sort();
+    const fingerprint = sha256(JSON.stringify([input.program_id, input.first_name, input.lang, input.size, input.pets, input.accessibility, input.region_from, services, sha256(input.claim_secret)]));
+    const existing = this.household(input.household_id);
+    if (existing) {
+      if (existing.dispatch?.fingerprint !== fingerprint) return { conflict: "This household was already dispatched with different details." };
+      const pass = this.active(existing.household_id) ?? this.state.passes.filter(p => p.household_id === existing.household_id).at(-1);
+      if (!pass) return { conflict: "This household has no pass on record." };
+      return { household: existing, pass, replayed: true };
+    }
+    const consent: Partial<Record<DispatchService, string[]>> = { lodging: ["reception"], pharmacy: ["pharmacy"] };
+    const entitlements: Entitlement[] = services.map(service => ({ service, status: "ready", claimed_count: 0, consented_to_roles: consent[service] ?? [] }));
+    entitlements.push({ service: "info", status: "ready", claimed_count: 0, consented_to_roles: [] });
+    const at = new Date(this.now()).toISOString();
+    const household: Household = {
+      household_id: input.household_id, first_name: input.first_name, lang: input.lang, size: input.size, pets: input.pets,
+      accessibility: input.accessibility, region_from: input.region_from, region_to: null, pass_tier: "signed_in", entitlements,
+      medication_list: [], safe_checkin: { consented: false, audience: [], region: null }, activity_log: [],
+      dispatch: { program_id: input.program_id, program_name: input.program_name, created_at: at, fingerprint, claim_hash: sha256(input.claim_secret) },
+    };
+    this.state.households.push(household);
+    const pass = this.issue(household, "signed_in", input.pin, ["government", "Emergency dispatch (simulated)", `${input.program_name} issued this pass for your household.`]);
+    return { household, pass, replayed: false };
+  }
+  /** The dispatched household a delivery link belongs to, if its pass is still active. */
+  claim(secret: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) return undefined;
+    const hash = Buffer.from(sha256(secret), "hex");
+    const household = this.state.households.find(h => h.dispatch && timingSafeEqual(Buffer.from(h.dispatch.claim_hash, "hex"), hash));
+    return household && this.active(household.household_id) ? household : undefined;
+  }
+  /** What a program office may see about its own households: pass state, support status and service scan events. */
+  dispatchStatus(householdId: string) {
+    const h = this.household(householdId);
+    if (!h?.dispatch) return { household_id: householdId, found: false as const };
+    const pass = this.active(householdId) ?? this.state.passes.filter(p => p.household_id === householdId).at(-1);
+    return {
+      household_id: householdId, found: true as const, program_id: h.dispatch.program_id,
+      pass: pass ? { status: this.status(pass), tier: pass.tier, short_code: pass.short_code, expires_at: pass.expires_at, replaced: pass.code !== this.state.passes.find(p => p.household_id === householdId)?.code } : null,
+      support: h.entitlements.filter(e => e.service !== "info").map(e => ({ service: e.service, status: e.status, claimed_count: e.claimed_count })),
+      events: h.activity_log.slice(-25).map(e => ({ at: e.at, role: e.role, actor: e.actor, what: e.what })),
+    };
   }
   verifyPin(id: string, pin: string) {
     const record = this.state.pins[id];

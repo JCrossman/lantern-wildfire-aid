@@ -2,7 +2,7 @@
 // groceries allowance remaining and the first ready services; the back says where to use each service and carries the
 // prototype disclaimer. The pass asks our PassKit web service for fresh balances (see service.ts and webservice.ts).
 import type { AppleConfig } from "./config.js";
-import { DISCLAIMER, ORGANIZATION, PASS_TITLE, PRIVACY, frontEntitlements, headlineBalance, money, serviceName, statusName, whereToUse } from "./content.js";
+import { DISCLAIMER, ORGANIZATION, PASS_TITLE, PRIVACY, frontEntitlements, headlineBalance, money, serviceName, statusName, whereToSpend, whereToUse } from "./content.js";
 import { appleIcon, appleLogo } from "./images.js";
 import { buildPkpass } from "./pkpass.js";
 import type { PassView } from "./types.js";
@@ -56,7 +56,7 @@ export function applePassJson(view: PassView, options: ApplePassOptions): Record
     ...view.balances.map((b) => ({
       key: `balance-${b.category}`,
       label: `${serviceName(b.category)} left`,
-      value: `${money(b.remaining_cents)}. ${whereToUse(b.category)}`,
+      value: `${money(b.remaining_cents)}. ${whereToSpend(b.category)}`,
       changeMessage: `${serviceName(b.category)} balance is now %@`,
     })),
     ...view.entitlements

@@ -153,7 +153,7 @@ function GovLogin({ onDone }: { onDone: (o: string) => void }) {
     <form className="lp-stack lp-max" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
       <h1>Program officer sign in</h1>
       <p>After household support is allocated, follow its use: issued allowances, service spending, remaining support and provider payables. Scan events show where a service was used, not where a resident is now.</p>
-      <p>This companion ledger uses its own fictional records, separate from the local dispatch portal. All funds and settlement are simulated; no real payments move.</p>
+      <p>This companion ledger uses its own fictional records, separate from the dispatch portal demo. All funds and settlement are simulated; no real payments move.</p>
       <GoabFormItem label="Your name">
         <GoabInput name="officer" value={name} onChange={(d) => setName(d.value)} width="100%" testId="gov-officer" autoComplete="name" />
       </GoabFormItem>

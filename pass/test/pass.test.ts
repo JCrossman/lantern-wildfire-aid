@@ -4,7 +4,8 @@ import { Router } from "express";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createApp } from "../src/app.js";
+import { createApp, passGateExempt } from "../src/app.js";
+import { createGate } from "../src/gate.js";
 import { PassStore } from "../src/store.js";
 import { createWalletRouter } from "../src/wallet/index.js";
 import { roles, type Role } from "../src/types.js";
@@ -634,5 +635,64 @@ describe("desk sign-in", () => {
     await login({ role: "food", passcode: deskPasscode }, "203.0.113.6").expect(200);
     clock += 15 * 60_000;
     await login({ role: "food", passcode: deskPasscode }).expect(200);
+  });
+});
+
+describe("shared access gate", () => {
+  const HUB = "https://app.example.test";
+  const PASS = "https://pass.example.test";
+  const host = new URL(PASS).host;
+  let gated: ReturnType<typeof createApp>;
+  beforeEach(() => {
+    const walletRouter = createWalletRouter({ baseUrl: PASS, env: {}, getPassView: async () => null, authorize: (req, target) => gated.owner(req, target) });
+    const router = Object.assign(Router(), { availability: () => ({ apple: true, google: false }) });
+    router.get("/apple/:householdId.pkpass", (req, res) => {
+      if (!gated.walletOwner(req, req.params.householdId)) { res.status(403).end(); return; }
+      res.json({ household_id: req.params.householdId });
+    });
+    router.use(walletRouter);
+    const gate = createGate({ token: "cedar-lantern-4821", key: "pass-gate-test-key-0123456789abcdefghij", hub: HUB, origins: [HUB, PASS], serviceSecret: secret, exempt: passGateExempt, now: () => clock });
+    gated = createApp({ store, serviceSecret: secret, fetcher: unavailable, walletRouter: router, passUrl: PASS, gate });
+  });
+  const get = (path: string) => request(gated.app).get(path).set("Host", host).set("X-Forwarded-Proto", "https");
+
+  it("sends page visits to the hub without branding and refuses data, but keeps Wallet and service paths open", async () => {
+    const page = await get("/signin").expect(200);
+    expect(page.text).toContain(`${HUB}/__lantern/access?return=`);
+    expect(page.text).not.toMatch(/Lantern|Alberta|\bGoA\b/);
+    await get("/api/config").expect(401);
+    await get(`/api/pass/${householdId}`).expect(401);
+    await request(gated.app).post("/api/auth/demo").set("Host", host).send({ identity_id: "id_priya" }).expect(401);
+    await get("/healthz").expect(200);
+    await get("/api/wallet/availability").expect(200);
+    await get("/api/wallet/assets/logo.png").expect(200);
+    await request(gated.app).post("/api/wallet/apple/v1/log").set("Host", host).send({ logs: [] }).expect(200);
+    await get(`/api/wallet/apple/v1/passes/pass.example/${householdId}`).expect(404);
+    await get("/api/wallet/apple/../../api/config").expect(401);
+    await request(gated.app).get(`/api/internal/households/${householdId}/summary`).set("Host", host).set("x-lantern-service-secret", secret).expect(200);
+  });
+
+  it("lets a phone that scans the Wallet install code through the gate once, keeping the token in the fragment", async () => {
+    const signIn = await request(gated.app).post("/__lantern/access").set("Host", host).set("X-Forwarded-Proto", "https")
+      .type("form").send({ token: "Cedar-Lantern-4821", return: `${PASS}/signin` }).expect(303);
+    const access = signIn.headers["set-cookie"][0].split(";")[0];
+    const demo = await request(gated.app).post("/api/auth/demo").set("Host", host).set("Cookie", access).send({ identity_id: "id_priya" }).expect(200);
+    const owner = `${access}; ${demo.headers["set-cookie"][0].split(";")[0]}`;
+    const { body } = await request(gated.app).post("/api/wallet/install-transfers").set("Host", host).set("Cookie", owner).send({ household_id: householdId }).expect(201);
+    const scanned = new URL(body.install_url);
+    expect(`${scanned.origin}${scanned.pathname}`).toBe(`${PASS}/wallet/install`);
+    expect(scanned.searchParams.get("lantern_access")).toBeTruthy();
+    expect(scanned.hash).toMatch(/^#[A-Za-z0-9_-]{43}$/);
+
+    const phone = await get(`${scanned.pathname}${scanned.search}`).expect(303);
+    expect(phone.headers.location).toBe("/wallet/install");
+    const phoneAccess = phone.headers["set-cookie"][0].split(";")[0];
+    await request(gated.app).post("/api/wallet/install/exchange").set("Host", host).send({ token: scanned.hash.slice(1) }).expect(401);
+    const exchange = await request(gated.app).post("/api/wallet/install/exchange").set("Host", host).set("Cookie", phoneAccess).send({ token: scanned.hash.slice(1) }).expect(200);
+    const claim = exchange.headers["set-cookie"][0].split(";")[0];
+    expect((await request(gated.app).get(`/api/wallet/install/apple.pkpass`).set("Host", host).set("Cookie", `${phoneAccess}; ${claim}`).expect(200)).body).toEqual({ household_id: householdId });
+
+    clock += 3 * 60000 + 1000;
+    await get(`${scanned.pathname}${scanned.search}`).expect(200);
   });
 });

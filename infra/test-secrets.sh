@@ -31,6 +31,23 @@ run 0 apply '# nothing here'
 [[ ! -e "$work/applied" ]] || fail "stored secrets must be left alone"
 grep -q "keeping the one stored" "$work/out" || fail "kept secrets must be reported"
 
+# Access gate: the signing key needs 32 characters; the environment names the hub and all four origins.
+gate() {
+  local want=$1 got=0; shift
+  printf '%s\n' "$@" >"$work/file"
+  (LANTERN_SECRETS_FILE="$work/file"; lantern_ensure_gate group app check) >"$work/out" 2>&1 || got=1
+  [[ $got == "$want" ]] || fail "expected gate status $want for: $* ($(cat "$work/out"))"
+}
+on_app=""
+gate 1 'LANTERN_ACCESS_TOKEN=cedar-ember-4821' "LANTERN_GATE_KEY=$(printf 'k%.0s' {1..31})"
+gate 0 'LANTERN_ACCESS_TOKEN=cedar-ember-4821' "LANTERN_GATE_KEY=$(printf 'k%.0s' {1..32})"
+unset LANTERN_ACCESS_TOKEN LANTERN_GATE_KEY
+fqdn_stub() { local a; for a; do case $a in lantern-*) echo "${a#lantern-}.example.test" ;; esac; done; }
+gate_env=$(azl() { fqdn_stub "$@"; }; lantern_gate_env group)
+[[ "$gate_env" == $'LANTERN_ACCESS_TOKEN=secretref:lantern-access-token\nLANTERN_GATE_KEY=secretref:lantern-gate-key\nLANTERN_GATE_HUB=https://app.example.test\nLANTERN_GATE_ORIGINS=https://app.example.test,https://paths.example.test,https://pass.example.test,https://pay.example.test' ]] ||
+  fail "unexpected gate environment: $gate_env"
+gate_env=$(azl() { echo ""; }; lantern_gate_env group 2>/dev/null) && fail "missing ingress must fail"
+
 # release: only after promotion, and it deactivates every other revision.
 mkdir "$work/bin" "$work/private"
 cat >"$work/bin/az" <<'STUB'

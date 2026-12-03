@@ -1,6 +1,7 @@
 import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp, reseed } from "../app.js";
+import { createGate } from "../gate.js";
 import { Ledger } from "../ledger.js";
 import { MockPassClient, MockPassService } from "../passClient.js";
 import { PAY_ROOT } from "../seed.js";
@@ -185,3 +186,34 @@ describe("sign-in protection", () => {
   });
 });
 
+describe("shared access gate", () => {
+  const HUB = "https://app.example.test";
+  const PAY = "https://pay.example.test";
+  const host = new URL(PAY).host;
+  let gated: ReturnType<typeof createApp>;
+  beforeEach(() => {
+    const mock = new MockPassService();
+    const gatedLedger = new Ledger(new MockPassClient(mock));
+    const seedDir = join(PAY_ROOT, "seed-stub");
+    reseed({ ledger: gatedLedger, mock, seedDir });
+    const gate = createGate({ token: "cedar-lantern-4821", key: "pay-gate-test-key-0123456789abcdefghijk", hub: HUB, origins: [HUB, PAY], serviceSecret: SECRET });
+    gated = createApp({ ledger: gatedLedger, mock, seedDir, serviceSecret: SECRET, staticDir: "/nonexistent", merchantPasscode: CASHIER_PASSCODE, govPasscode: OFFICER_PASSCODE, gate });
+  });
+
+  it("hides pages and APIs until the browser has access, then keeps the configured passcodes", async () => {
+    const page = await request(gated).get("/gov").set("Host", host).expect(200);
+    expect(page.text).toContain(`${HUB}/__lantern/access?return=`);
+    expect(page.text).not.toMatch(/Lantern|Alberta|\bGoA\b/);
+    await request(gated).get("/api/merchant/merchants").set("Host", host).expect(401);
+    await request(gated).post("/api/merchant/login").set("Host", host).send({ merchant_id: "m_northfield_1", cashier: "Sam", passcode: CASHIER_PASSCODE }).expect(401);
+    await request(gated).get("/healthz").set("Host", host).expect(200);
+    await request(gated).get("/api/ledger/households/hh_test/allowances").set("Host", host).set("x-lantern-service-secret", SECRET).expect(200);
+
+    const hub = await request(gated).get(`/?lantern_access=forged`).set("Host", host).expect(200);
+    expect(hub.text).toContain("That link has expired");
+    const signIn = await request(gated).post("/__lantern/access").set("Host", host).type("form").send({ token: "Cedar-Lantern-4821", return: `${PAY}/gov` }).expect(303);
+    const access = signIn.headers["set-cookie"][0].split(";")[0];
+    await request(gated).post("/api/merchant/login").set("Host", host).set("Cookie", access).send({ merchant_id: "m_northfield_1", cashier: "Sam", passcode: CASHIER_PASSCODE }).expect(200);
+    await request(gated).post("/api/gov/login").set("Host", host).set("Cookie", access).send({ officer: "Alex", passcode: OFFICER_PASSCODE }).expect(200);
+  });
+});

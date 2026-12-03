@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { Gate } from "./gate.js";
 import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { CATEGORIES, Ledger, LedgerError, type ChargeRequest } from "./ledger.js";
 import type { Category } from "./types.js";
@@ -19,6 +20,8 @@ export interface AppOptions {
   govPasscode?: string;
   secureCookies?: boolean;
   staticDir?: string;
+  /** Shared access gate; it runs before every page, asset and API route. */
+  gate?: Gate;
 }
 
 type MerchantSession = { role: "merchant"; merchant_id: string; cashier: string };
@@ -58,6 +61,7 @@ export function createApp(opts: AppOptions) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
+  if (opts.gate) app.use(opts.gate.middleware);
   app.use(express.json({ limit: "16kb" }));
   app.use(cookieParser());
   app.use((_req, res, next) => {

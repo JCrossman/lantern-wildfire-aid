@@ -152,6 +152,10 @@ stage)
   no_desk=${LANTERN_NO_DESK_PASSCODE:-0}
   if [[ "$no_desk" == 1 ]]; then echo "No desk passcode set or referenced (one-click desk sign-in release)."
   else lantern_ensure_passcodes pass "$group" "$app" apply || die "desk passcode unavailable"; fi
+  before=$(replicas "$inc")
+  lantern_ensure_gate "$group" "$app" apply || die "access gate secrets unavailable"
+  gate_env=$(lantern_gate_env "$group") || die "could not read the public origins for the access gate"
+  [[ $(incumbent) == "$inc" && $(replicas "$inc") == "$before" ]] || die "serving revision or replica changed while setting secrets"
   suffix="c$(sed -E 's#.*:([0-9a-f]{7}).*#\1#' <<<"$image")-$(openssl rand -hex 5)"
   read -r -d '' boot <<'SH' || true
 set -eu
@@ -176,11 +180,13 @@ SH
   body="$private/template.json"
   id=$(azl containerapp show -g "$group" -n "$app" --query id -o tsv)
   azl rest --method get --url "https://management.azure.com$id?api-version=$api" |
-    IMAGE="$image" SUFFIX="$suffix" BOOT="$boot" NO_DESK="$no_desk" node -e '
+    IMAGE="$image" SUFFIX="$suffix" BOOT="$boot" NO_DESK="$no_desk" GATE_ENV="$gate_env" node -e '
       const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, strip(x)])) : v;
       const t = strip(JSON.parse(require("fs").readFileSync(0)).properties.template); const c = t.containers[0];
       c.image = process.env.IMAGE; c.command = ["/bin/sh"]; c.args = ["-c", process.env.BOOT];
-      c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_") && e.name !== "DESK_PASSCODE");
+      const gate = process.env.GATE_ENV.split("\n").filter(Boolean).map(l => { const i = l.indexOf("="), name = l.slice(0, i), v = l.slice(i + 1); return v.startsWith("secretref:") ? { name, secretRef: v.slice(10) } : { name, value: v }; });
+      c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_") && e.name !== "DESK_PASSCODE" && !gate.some(g => g.name === e.name));
+      c.env.push(...gate);
       if (process.env.NO_DESK !== "1") c.env.push({ name: "DESK_PASSCODE", secretRef: "desk-passcode" });
       c.env.push({ name: "LANTERN_RESTORE_STATE", secretRef: "pass-restore-state" }, { name: "LANTERN_RESTORE_WALLET", secretRef: "pass-restore-wallet" });
       t.revisionSuffix = process.env.SUFFIX;
@@ -207,14 +213,17 @@ verify)
   rcheck "$cand" "wget -qO- http://127.0.0.1:$port/healthz" '"ok":true' || die "candidate healthz failed"
   rcheck "$cand" "wget -qO- http://127.0.0.1:$port/api/wallet/availability" '"apple":true' || die "candidate Apple Wallet unavailable"
   canonical=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
-  rcheck "$cand" "wget -qO- --header=Host:$canonical http://127.0.0.1:$port/" '<html' || die "candidate does not serve the canonical host"
+  # Behind the access gate an unauthorised visit to the main host is sent to the app hub to enter the token.
+  gated=$(azl containerapp revision show -g "$group" -n "$app" --revision "$cand" --query "length(properties.template.containers[0].env[?name=='LANTERN_ACCESS_TOKEN'])" -o tsv)
+  marker='<html' behind=""; [[ "$gated" == 1 ]] && marker='/__lantern/access?return=' behind=" behind the access gate"
+  rcheck "$cand" "wget -qO- --header=Host:$canonical http://127.0.0.1:$port/" "$marker" || die "candidate does not serve the canonical host$behind"
   fqdn=$(azl containerapp revision show -g "$group" -n "$app" --revision "$cand" --query properties.fqdn -o tsv)
   guard=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/")
   write=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' -d '{}' "https://$fqdn/api/internal/activity")
   health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/healthz")
   [[ "$guard" == 421 && "$write" == 421 && "$health" == 200 ]] || die "candidate revision hostname is not blocked (/ $guard, write $write, healthz $health)"
   [[ $(hashes "$cand") == "$exp" ]] || die "candidate state changed during verification"
-  echo "Candidate healthy, apple:true, serves the canonical host; its revision hostname returns / $guard, write $write, healthz $health."
+  echo "Candidate healthy, apple:true, serves the canonical host$behind; its revision hostname returns / $guard, write $write, healthz $health."
   if [[ "$i" == "$exp" ]]; then echo "Incumbent unchanged since snapshot: promote can proceed under a pause."
   else echo "Incumbent has newer writes: under a pause run snapshot, arm, restage, verify."; fi
   ;;

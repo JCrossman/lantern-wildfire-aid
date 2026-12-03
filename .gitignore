@@ -28,3 +28,6 @@ coverage/
 .vite/
 playwright-report/
 test-results/
+
+# Signed access-gate cookies from e2e runs
+e2e/.auth/

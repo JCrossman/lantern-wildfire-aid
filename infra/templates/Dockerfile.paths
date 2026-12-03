@@ -1,3 +1,11 @@
-FROM nginx:1.27-alpine
-COPY index.html /usr/share/nginx/html/index.html
-COPY assets/ /usr/share/nginx/html/assets/
+# Build context: the Paths Vite output (index.html, assets/), plus server.ts from infra/paths/server.ts
+# and gate.ts from app/server/gate.ts. Node 24 runs the TypeScript directly (type stripping).
+FROM node:24-alpine
+ENV NODE_ENV=production PORT=8080 PATHS_ROOT=/srv/paths
+WORKDIR /srv/app
+COPY index.html /srv/paths/index.html
+COPY assets/ /srv/paths/assets/
+COPY server.ts gate.ts /srv/app/
+USER node
+EXPOSE 8080
+CMD ["node","/srv/app/server.ts"]

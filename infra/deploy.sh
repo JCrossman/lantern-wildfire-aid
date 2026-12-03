@@ -4,6 +4,8 @@ set -euo pipefail
 case "${1:-}" in app|pass|pay) service=$1 ;; *) echo "Usage: infra/deploy.sh app|pass|pay" >&2; exit 2 ;; esac
 [[ $# == 1 ]] || { echo "Expected exactly one service name." >&2; exit 2; }
 build_only=${LANTERN_BUILD_ONLY:-0}
+# Only for releases built from sources that predate configured passcodes and still use their built-in demo codes.
+no_passcodes=${LANTERN_NO_PASSCODES:-0}
 ref=${LANTERN_REF:-HEAD}
 if [[ "$service" == pass && "$build_only" != 1 && "${LANTERN_ALLOW_PASS_STATE_RESET:-0}" != 1 ]]; then
   echo "lantern-pass keeps holder passes, PINs and Wallet registrations on its running replica; a direct image update erases them." >&2
@@ -32,8 +34,12 @@ if [[ "${LANTERN_REF:-HEAD}" == HEAD && -n $(git status --porcelain -- "$service
   echo "Commit service, seed and kit changes before deploying; only committed files can be uploaded." >&2; exit 1
 fi
 
-# A new image refuses to start without its passcodes, so check for them before building.
-if [[ "$build_only" != 1 ]]; then lantern_ensure_passcodes "$service" "$group" "$app" check; fi
+# A new image refuses to start without its passcodes and access gate, so check for them before building.
+if [[ "$build_only" != 1 ]]; then
+  if [[ "$no_passcodes" != 1 ]]; then lantern_ensure_passcodes "$service" "$group" "$app" check; fi
+  lantern_ensure_gate "$group" "$app" check
+  gate_env=$(lantern_gate_env "$group")
+fi
 
 # Assemble an allowlisted build context; never upload the worktree or local signing material.
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/lantern-build.XXXXXXXX")
@@ -56,9 +62,15 @@ tag="$(git rev-parse --short=12 "$ref")-$(openssl rand -hex 3)"
 image="$login_server/lantern/$service:$tag"
 azl acr build -r "$registry" -t "lantern/$service:$tag" --platform linux/amd64 "$stage"
 if [[ "$build_only" == 1 ]]; then printf 'Built %s (no revision created)\n' "$image"; exit 0; fi
-lantern_ensure_passcodes "$service" "$group" "$app" apply
 env_vars=()
-for name in $(lantern_passcode_names "$service"); do env_vars+=("$name=secretref:$(lantern_secret_name "$name")"); done
+if [[ "$no_passcodes" != 1 ]]; then
+  lantern_ensure_passcodes "$service" "$group" "$app" apply
+  for name in $(lantern_passcode_names "$service"); do env_vars+=("$name=secretref:$(lantern_secret_name "$name")"); done
+else
+  echo "No passcodes set or referenced (release with built-in demo codes)."
+fi
+lantern_ensure_gate "$group" "$app" apply
+while IFS= read -r line; do env_vars+=("$line"); done <<<"$gate_env"
 revision=$(azl containerapp update -g "$group" -n "$app" --image "$image" --revision-suffix "r$tag" --set-env-vars "${env_vars[@]}" --query properties.latestRevisionName -o tsv)
 [[ "$revision" == "$app--r$tag" ]] || { echo "Unexpected revision: $revision" >&2; exit 1; }
 for _ in {1..60}; do

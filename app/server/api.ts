@@ -8,12 +8,15 @@ import { composeReply, redirectReply, type UiLang } from "./conversation.js";
 import { detectLanguage, offTopicReply, parseIntake, type AIConfig } from "./parser.js";
 import { redact } from "./privacy.js";
 import { createDispatchRouter, createDispatchStore } from "./dispatch.js";
+import { appendAccessGrant, type Gate } from "./gate.js";
 import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { loadSeed, RecordLimitError, Store } from "./store.js";
 
 export const INTAKE_LIMIT_PER_ADDRESS = 30;
 export const INTAKE_WINDOW_MS = 10 * 60_000;
 export const AI_CALLS_PER_HOUR = 300;
+/** How long a dispatch QR opened on another phone may skip the access token. */
+export const HANDOFF_GRANT_SECONDS = 10 * 60;
 interface Config {
   serviceSecret?: string; ai?: AIConfig; seedDir?: string; passUrl?: string; payUrl?: string; production?: boolean;
   /** Coordinator sign-in stays closed when this is not set. */
@@ -24,6 +27,8 @@ interface Config {
   aiCallsPerHour?: number;
   /** In-memory synthetic dispatch demo; publicUrl and handoff shape QR links opened on another device. */
   dispatch?: { store?: ReturnType<typeof createDispatchStore>; publicUrl?: string; handoff?: (url: string) => string };
+  /** Site-wide access gate; it runs before every page, asset and API route. */
+  gate?: Gate;
 }
 const intakeSchema = z.object({
   text: z.string().trim().min(3).max(6000), lang: z.enum(languages).optional(), channel: z.enum(["web", "sms", "email", "voice", "social", "facebook", "reddit", "whatsapp"]).default("web"),
@@ -50,6 +55,8 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   app.disable("x-powered-by");
   // Container Apps ingress is the one proxy in front of this service; req.ip is the address it saw.
   app.set("trust proxy", 1);
+  const gate = config.gate;
+  if (gate) app.use(gate.middleware);
   app.use(express.json({ limit: "12kb" }));
   app.use((req, res, next) => {
     res.set({ "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY" });
@@ -209,7 +216,8 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   };
   app.post("/api/ingest/seed", staff, reset);
   app.post("/api/admin/reset", service, reset);
-  app.use("/api/dispatch", createDispatchRouter(config.dispatch));
+  const handoff = config.dispatch?.handoff ?? (gate ? (url: string) => appendAccessGrant(url, gate.issueGrant(url, HANDOFF_GRANT_SECONDS)) : undefined);
+  app.use("/api/dispatch", createDispatchRouter({ ...config.dispatch, handoff }));
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint not found." }));
   const staticDir = fileURLToPath(new URL("../dist/client", import.meta.url));
   app.use(express.static(staticDir));

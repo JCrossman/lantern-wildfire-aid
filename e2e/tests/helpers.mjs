@@ -6,7 +6,29 @@ export const url = {
   app: process.env.APP_URL || `https://lantern-app.${factory}`,
   pass: process.env.PASS_URL || 'https://lantern-pass.calmsea-3906c787.canadacentral.azurecontainerapps.io',
   pay: process.env.PAY_URL || `https://lantern-pay.${factory}`,
+  paths: process.env.PATHS_URL || `https://lantern-paths.${factory}`,
 };
+// The sites behind the shared access gate. Set GATE_SITES (comma-separated origins) to check a subset, such as a local stack.
+export function gateSites() {
+  const given = process.env.GATE_SITES?.split(',').map(s => s.trim()).filter(Boolean);
+  const origins = given?.length ? given : [url.app, url.paths, url.pass, url.pay];
+  return [...new Set(origins.map(o => new URL(o).origin))];
+}
+export const gateState = new URL('../.auth/gate-state.json', import.meta.url).pathname;
+export const noAccess = { cookies: [], origins: [] };
+
+// Opens `origin` in `page`, entering the access token if the shared gate asks for it.
+export async function passGate(page, origin, token) {
+  await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+  const form = page.locator('input[name=token]');
+  await page.waitForFunction(() => document.title !== 'Access required' || !!document.querySelector('input[name=token]'), null, { timeout: 30_000 });
+  if (await form.count()) {
+    await form.fill(token);
+    await page.getByRole('button', { name: 'Continue' }).click();
+  }
+  await page.waitForFunction(() => document.title !== 'Access required', null, { timeout: 30_000 });
+  await expect.poll(() => new URL(page.url()).origin).toBe(origin);
+}
 // Sign-in passcodes of the stack under test. They are secrets: pass them in the environment.
 export function passcode(name) {
   const value = process.env[name];

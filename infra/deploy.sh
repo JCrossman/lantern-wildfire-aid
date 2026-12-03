@@ -6,6 +6,8 @@ case "${1:-}" in app|pass|pay) service=$1 ;; *) echo "Usage: infra/deploy.sh app
 build_only=${LANTERN_BUILD_ONLY:-0}
 # Only for releases built from sources that predate configured passcodes and still use their built-in demo codes.
 no_passcodes=${LANTERN_NO_PASSCODES:-0}
+# Only for releases built from sources that predate durable storage and keep their state in memory.
+no_database=${LANTERN_NO_DATABASE:-0}
 ref=${LANTERN_REF:-HEAD}
 if [[ "$service" == pass && "$build_only" != 1 && "${LANTERN_ALLOW_PASS_STATE_RESET:-0}" != 1 ]]; then
   echo "lantern-pass keeps holder passes, PINs and Wallet registrations on its running replica; a direct image update erases them." >&2
@@ -34,9 +36,10 @@ if [[ "${LANTERN_REF:-HEAD}" == HEAD && -n $(git status --porcelain -- "$service
   echo "Commit service, seed and kit changes before deploying; only committed files can be uploaded." >&2; exit 1
 fi
 
-# A new image refuses to start without its passcodes and access gate, so check for them before building.
+# A new image refuses to start without its passcodes, access gate and database, so check for them before building.
 if [[ "$build_only" != 1 ]]; then
   if [[ "$no_passcodes" != 1 ]]; then lantern_ensure_passcodes "$service" "$group" "$app" check; fi
+  if [[ "$no_database" != 1 ]]; then lantern_ensure_database "$service" "$group" "$app" check; fi
   lantern_ensure_gate "$group" "$app" check
   gate_env=$(lantern_gate_env "$group")
 fi
@@ -69,6 +72,14 @@ if [[ "$no_passcodes" != 1 ]]; then
 else
   echo "No passcodes set or referenced (release with built-in demo codes)."
 fi
+if [[ "$no_database" != 1 ]]; then
+  lantern_ensure_database "$service" "$group" "$app" apply
+  env_vars+=("$(lantern_database_env "$service")")
+  # A durable ledger accepts only codes Lantern Pass verifies, never the offline demo fallback.
+  if [[ "$service" == pay ]]; then env_vars+=(PASS_MOCK=off); fi
+else
+  echo "No database set or referenced (release that keeps its state in memory)."
+fi
 lantern_ensure_gate "$group" "$app" apply
 while IFS= read -r line; do env_vars+=("$line"); done <<<"$gate_env"
 revision=$(azl containerapp update -g "$group" -n "$app" --image "$image" --revision-suffix "r$tag" --set-env-vars "${env_vars[@]}" --query properties.latestRevisionName -o tsv)
@@ -77,7 +88,9 @@ for _ in {1..60}; do
   ready=$(azl containerapp show -g "$group" -n "$app" --query properties.latestReadyRevisionName -o tsv)
   if [[ "$ready" == "$revision" ]] &&
      [[ $(curl -sS -o "$stage/health.json" -w '%{http_code}' --max-time 10 "https://$fqdn/healthz" || true) == 200 ]] &&
-     node -e 'try { const h=JSON.parse(require("fs").readFileSync(process.argv[1])); process.exit(h.ok===true && h.service===process.argv[2] && h.placeholder!==true ? 0 : 1); } catch { process.exit(1); }' "$stage/health.json" "$app"; then
+     node -e 'try { const h=JSON.parse(require("fs").readFileSync(process.argv[1]));
+       const durable = process.argv[3] === "1" || ["durable", "postgres"].includes(h.storage) || h.dispatch_records === "postgres";
+       process.exit(h.ok===true && h.service===process.argv[2] && h.placeholder!==true && durable ? 0 : 1); } catch { process.exit(1); }' "$stage/health.json" "$app" "$no_database"; then
     printf '%s is ready: https://%s\n' "$revision" "$fqdn"; exit 0
   fi
   sleep 3

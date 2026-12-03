@@ -2,8 +2,11 @@ import jsQR from "jsqr";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../server/api.js";
-import { createDispatchStore, DISPATCH_LIMITS, PROGRAM_HEADER } from "../server/dispatch.js";
+import { createDispatchService, DISPATCH_LIMITS, PROGRAM_HEADER } from "../server/dispatch.js";
+import { MemoryDocStore } from "../server/durable.js";
+import { appendAccessGrant } from "../server/gate.js";
 import { allHouseholds, allocation } from "../shared/dispatch-model.js";
+import { dispatchService, fakeLantern, PASS_URL, PAY_URL } from "./fake-lantern.js";
 
 /** Rasterises the qrcode package's SVG (one stroked path of 1-unit runs) and decodes it like a camera would. */
 function decodeSvg(svg: string) {
@@ -24,111 +27,199 @@ function decodeSvg(svg: string) {
   return jsQR(pixels, width, width)?.data;
 }
 
+const MEDICAL = /oxygen|concentrator|powered|refrigerat|medication|clinical|wheelchair|walker|evacuation|assembly/i;
 const maya = allHouseholds.find(h => h.id === "PINE-01")!;
-async function program(app: ReturnType<typeof createApp>) {
-  const { body } = await request(app).post("/api/dispatch/programs").expect(201);
-  return body.programId as string;
-}
-async function issueMaya(app: ReturnType<typeof createApp>, id: string) {
-  const { body } = await request(app).post("/api/dispatch/program/passes").set(PROGRAM_HEADER, id)
-    .send({ days: 3, delivery: "assisted", households: [{ householdId: "PINE-01", services: ["lodging", "groceries", "health"] }, { householdId: "PINE-02", services: ["groceries"] }] }).expect(201);
-  return body.program.passes[0];
-}
+const order = { days: 3, delivery: "assisted", households: [{ householdId: "PINE-01", services: ["lodging", "groceries", "health"] }, { householdId: "PINE-02", services: ["groceries"] }] };
+type Household = { rosterId: string; householdId: string; residentToken: string; state: string; shortCode?: string; error?: { step: string }; services: { id: string; planned: number; allocated: number | null; spent: number | null; available: number | null }[] };
 
-describe("server-backed synthetic dispatch passes", () => {
-  it("keeps programs separate and recomputes every amount on the server", async () => {
-    const app = createApp();
-    const a = await program(app), b = await program(app);
-    const pass = await issueMaya(app, a);
+function setup(ctx = dispatchService()) {
+  const app = createApp(undefined, { dispatch: { service: ctx.service, publicUrl: "https://lantern.example/", handoff: url => appendAccessGrant(url, "grant-1") } });
+  const programOf = (id: string) => request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, id);
+  const issued = (path: string) => ctx.lantern.calls.filter(c => c.path === path && c.body);
+  return { ...ctx, app, programOf, issued };
+}
+const household = (program: { households: Household[] }, rosterId: string) => program.households.find(h => h.rosterId === rosterId)!;
+
+describe("emergency dispatch through Lantern Pass and Pay", () => {
+  it("issues a real pass and funds allowances computed on the server, then reflects service use", async () => {
+    const { app, lantern, programOf } = setup();
+    const created = await request(app).post("/api/dispatch/programs")
+      .send({ ...order, households: [{ ...order.households[0], amounts: { lodging: 99999999 } }, order.households[1]] }).expect(201);
+    const program = created.body.program;
+    expect(program.complete).toBe(true);
+    const m = household(program, "PINE-01");
+    expect(m.householdId).toMatch(/^hh_d_[a-z0-9]{16}$/);
+    expect(m.shortCode).toMatch(/^LP-\d+$/);
     const expected = allocation(maya, 3, ["lodging", "groceries", "health"]);
-    expect(pass).toMatchObject({ householdId: "PINE-01", firstName: "Maya", delivery: "assisted" });
-    expect(pass.code).toMatch(/^DEMO-PINE-01-[A-Z0-9]{4}$/);
-    expect(pass.services.map((s: { id: string; allocated: number }) => [s.id, s.allocated])).toEqual([["lodging", expected.lodging], ["groceries", expected.groceries], ["health", expected.health]]);
-    expect((await request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, a)).body.totals).toMatchObject({ issued: 87000 + 42000, spent: 0 });
-    expect((await request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, b)).body.passes).toEqual([]);
+    expect(m.services.map(s => [s.id, s.planned, s.allocated, s.available])).toEqual([
+      ["lodging", expected.lodging, expected.lodging, expected.lodging], ["groceries", expected.groceries, expected.groceries, expected.groceries], ["health", expected.health, expected.health, expected.health]]);
+    expect(program.totals).toMatchObject({ planned: 129000, allocated: 129000, spent: 0, available: 129000 });
+
+    const issue = lantern.calls.find(c => c.path === "/api/internal/dispatch/households" && c.body.household_id === m.householdId)!.body;
+    expect(issue).toMatchObject({ first_name: "Maya", lang: "en", size: 2, pets: 1, services: ["lodging", "groceries", "pharmacy"], accessibility: ["Assisted transport"], region_from: "Pine Crossing, fictional Pine Valley" });
+    expect(issue.pin).toMatch(/^\d{4}$/);
+    expect(String(issue.claim_secret)).toHaveLength(43);
+    const fund = lantern.calls.find(c => c.path === "/api/internal/dispatch/fund" && c.body.household_id === m.householdId)!.body;
+    expect(fund.allocations).toEqual([{ category: "lodging", amount_cents: 54000 }, { category: "groceries", amount_cents: 21000 }, { category: "pharmacy", amount_cents: 12000 }]);
+    expect(JSON.stringify(lantern.calls)).not.toMatch(MEDICAL);
+
+    const resident = (await request(app).get(`/api/dispatch/passes/${m.residentToken}`).expect(200)).body;
+    expect(decodeSvg(resident.qrSvg)).toBe(lantern.passes.get(m.householdId)!.pass.code);
+    expect(resident).toMatchObject({ firstName: "Maya", pin: issue.pin, pass: { shortCode: m.shortCode, replaced: false } });
+    expect(JSON.stringify(resident)).not.toMatch(MEDICAL);
+
+    lantern.spend(m.householdId, "groceries", 4318);
+    const after = (await request(app).get(`/api/dispatch/passes/${m.residentToken}`)).body;
+    expect(after.services.find((s: { id: string }) => s.id === "groceries")).toMatchObject({ allocated: 21000, spent: 4318, available: 16682 });
+    const view = (await programOf(created.body.programId).expect(200)).body;
+    expect(view.events).toEqual([expect.objectContaining({ rosterId: "PINE-01", serviceLabel: "Food & essentials", provider: "Northfield Market", amount: 4318, status: "captured" })]);
+    expect(view.totals).toMatchObject({ allocated: 129000, spent: 4318, available: 129000 - 4318 });
+
+    const other = (await request(app).post("/api/dispatch/programs").send({ ...order, households: [order.households[0]] }).expect(201)).body;
+    expect(other.programId).not.toBe(created.body.programId);
+    expect(household(other.program, "PINE-01").householdId).not.toBe(m.householdId);
     await request(app).get("/api/dispatch/program").expect(404);
     await request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, "not-a-real-program-id-000").expect(404);
+    expect((await request(app).get("/healthz")).body).toMatchObject({ dispatch_records: "memory", dispatch_records_healthy: true });
+  });
 
-    const send = (households: unknown, days = 3) => request(app).post("/api/dispatch/program/passes").set(PROGRAM_HEADER, b).send({ days, delivery: "digital", households });
-    await send([{ householdId: "PINE-01", services: ["lodging"], amounts: { lodging: 99999999 } }]).expect(201);
-    expect((await request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, b)).body.passes[0].services[0].allocated).toBe(54000);
-    await send([{ householdId: "PINE-01", services: ["groceries"] }]).expect(409);
+  it("rejects bad orders before anything is issued, including support a household cannot use", async () => {
+    const { app, lantern } = setup();
+    const id = (await request(app).post("/api/dispatch/programs").send({ ...order, households: [order.households[0]] }).expect(201)).body.programId;
+    const before = lantern.calls.length;
+    const send = (households: unknown, days = 3) => request(app).post("/api/dispatch/program/passes").set(PROGRAM_HEADER, id).send({ days, delivery: "digital", households });
     await send([{ householdId: "NOWHERE-01", services: ["lodging"] }]).expect(400);
     await send([{ householdId: "PINE-03", services: [] }]).expect(400);
     await send([{ householdId: "PINE-03", services: ["lodging"] }], 8).expect(400);
     await send([]).expect(400);
-    await send([...allHouseholds, maya].map(h => ({ householdId: h.id, services: ["lodging"] }))).expect(400);
+    expect((await send([{ householdId: "PINE-02", services: ["groceries", "pets"] }]).expect(400)).body.error).toMatch(/no pets/);
+    await send([{ householdId: "PINE-03", services: ["lodging"] }, { householdId: "PINE-03", services: ["groceries"] }]).expect(409);
+    await send([{ householdId: "PINE-01", services: ["groceries"] }]).expect(409);
+    expect(lantern.calls.length).toBe(before);
+    await request(app).post("/api/dispatch/program/passes").set(PROGRAM_HEADER, "not-a-real-program-id-000").send({ days: 1, delivery: "digital", households: [{ householdId: "PINE-03", services: ["lodging"] }] }).expect(404);
   });
 
-  it("gives the resident a scannable pass without needs, and providers one service balance only", async () => {
-    const app = createApp();
-    const id = await program(app);
-    const { residentToken, code } = await issueMaya(app, id);
-    const resident = await request(app).get(`/api/dispatch/passes/${residentToken}`).expect(200);
-    const scanned = decodeSvg(resident.body.qrSvg);
-    expect(scanned).toMatch(/^LD1\.[A-Za-z0-9_-]{24}$/);
-    expect(resident.body.services.map((s: { id: string }) => s.id)).toEqual(["lodging", "groceries", "health"]);
-    const text = JSON.stringify(resident.body);
-    for (const sensitive of ["oxygen", "concentrator", "evacuation", "assembly", "clinical", scanned!.slice(4), "location"]) expect(text).not.toContain(sensitive);
+  it("reports a partial dispatch honestly and retries without duplicating passes or funding", async () => {
+    const { app, lantern, programOf } = setup();
+    lantern.down.pay = true;
+    const failed = await request(app).post("/api/dispatch/programs").send(order).expect(502);
+    expect(failed.body.error).toMatch(/^2 of 2 households are not ready: 2 of 2 have a pass, 0 are funded/);
+    expect(failed.body.program).toMatchObject({ complete: false, sources: { pay: "unavailable" }, totals: { planned: 129000, allocated: null } });
+    const id = failed.body.programId as string;
+    expect(failed.body.program.households.map((h: Household) => [h.state, h.error?.step])).toEqual([["pass_issued", "funding"], ["pass_issued", "funding"]]);
 
-    const scan = await request(app).post("/api/dispatch/scan").send({ value: scanned, service: "groceries" }).expect(200);
-    expect(scan.body).toEqual({ code, service: "groceries", serviceLabel: "Food & essentials", provider: "Northfield Market", allocated: 21000, available: 21000 });
-    expect((await request(app).post("/api/dispatch/scan").send({ value: ` ${code.slice(5).toLowerCase()} `, service: "lodging" }).expect(200)).body.available).toBe(54000);
-    expect((await request(app).post("/api/dispatch/scan").send({ value: residentToken, service: "lodging" })).status).toBe(404);
+    lantern.down.pay = false;
+    const count = (path: string) => lantern.calls.filter(c => c.path === path).length;
+    const issuedBefore = count("/api/internal/dispatch/households");
+    const [a, b] = await Promise.all([request(app).post("/api/dispatch/program/retry").set(PROGRAM_HEADER, id), request(app).post("/api/dispatch/program/retry").set(PROGRAM_HEADER, id)]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(b.body.program.complete).toBe(true);
+    expect(count("/api/internal/dispatch/households")).toBe(issuedBefore);
+    expect(lantern.funded.size).toBe(2);
+    const fundCalls = count("/api/internal/dispatch/fund");
+    await request(app).post("/api/dispatch/program/retry").set(PROGRAM_HEADER, id).expect(200);
+    expect(count("/api/internal/dispatch/fund")).toBe(fundCalls);
+    expect((await programOf(id)).body.totals).toMatchObject({ allocated: 129000, spent: 0 });
 
-    await request(app).post("/api/dispatch/redeem").send({ value: scanned, service: "groceries", amount: "43.18" }).expect(400);
-    expect((await request(app).post("/api/dispatch/redeem").send({ value: scanned, service: "groceries", amount: "999", holderConfirmed: true }).expect(400)).body.error).toContain("Only $210.00");
-    await request(app).post("/api/dispatch/redeem").send({ value: scanned, service: "pets", amount: "5", holderConfirmed: true }).expect(400);
-    for (const amount of ["", "0", "-1", "NaN", "1e2", "1.001", "0.001", "300", "12,50"]) {
-      await request(app).post("/api/dispatch/redeem").send({ value: scanned, service: "groceries", amount, holderConfirmed: true }).expect(400);
-    }
-    const redeemed = await request(app).post("/api/dispatch/redeem").send({ value: scanned, service: "groceries", amount: "43.18", holderConfirmed: true }).expect(201);
-    expect(redeemed.body).toMatchObject({ available: 16682, allocated: 21000 });
-
-    const after = (await request(app).get(`/api/dispatch/passes/${residentToken}`)).body;
-    expect(after.services.find((s: { id: string }) => s.id === "groceries")).toMatchObject({ spent: 4318, available: 16682 });
-    expect(after.events).toEqual([expect.objectContaining({ provider: "Northfield Market", serviceLabel: "Food & essentials", amount: 4318 })]);
-    const view = (await request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, id)).body;
-    expect(view.events).toHaveLength(1);
-    expect(view.totals).toMatchObject({ issued: 129000, spent: 4318, available: 129000 - 4318 });
-    expect(view.totals.byService.find((s: { id: string }) => s.id === "groceries")).toMatchObject({ allocated: 63000, spent: 4318, available: 63000 - 4318 });
-
-    await request(app).delete("/api/dispatch/program").set(PROGRAM_HEADER, id).expect(204);
-    await request(app).get(`/api/dispatch/passes/${residentToken}`).expect(404);
-    await request(app).post("/api/dispatch/scan").send({ value: scanned, service: "groceries" }).expect(404);
+    lantern.failNext.set("/api/internal/dispatch/households", 1);
+    const partial = await request(app).post("/api/dispatch/programs").send(order).expect(502);
+    expect(partial.body.error).toMatch(/^1 of 2 households are not ready: 1 of 2 have a pass, 1 are funded/);
+    const stuck = partial.body.program.households.find((h: Household) => h.state === "pending") as Household;
+    expect(stuck.error?.step).toBe("pass");
+    await request(app).post("/api/dispatch/program/retry").set(PROGRAM_HEADER, partial.body.programId).expect(200);
+    const attempts = lantern.calls.filter(c => c.path === "/api/internal/dispatch/households" && c.body.household_id === stuck.householdId).map(c => JSON.stringify(c.body));
+    expect(attempts).toHaveLength(2);
+    expect(new Set(attempts).size).toBe(1);
   });
 
-  it("rate-limits unknown codes and builds handoff QR links without pass secrets", async () => {
-    const app = createApp(undefined, { dispatch: { publicUrl: "https://lantern.example/", handoff: url => `${url}?grant=demo` } });
-    const id = await program(app);
-    const { residentToken } = await issueMaya(app, id);
-    const provider = await request(app).post("/api/dispatch/handoff").send({ target: "provider" }).expect(200);
-    expect(provider.body.url).toBe("https://lantern.example/dispatch/provider?grant=demo");
-    expect(decodeSvg(provider.body.qrSvg)).toBe(provider.body.url);
-    expect((await request(app).post("/api/dispatch/handoff").send({ target: "pass", residentToken }).expect(200)).body.url).toBe(`https://lantern.example/dispatch/pass/${residentToken}?grant=demo`);
-    await request(app).post("/api/dispatch/handoff").send({ target: "pass", residentToken: "missing-token-aaaaaaaaaaaa" }).expect(404);
-    for (let i = 0; i < 30; i++) await request(app).post("/api/dispatch/scan").send({ value: "DEMO-PINE-01-ZZZZ", service: "lodging" }).expect(404);
-    await request(app).post("/api/dispatch/scan").send({ value: "DEMO-PINE-01-ZZZZ", service: "lodging" }).expect(429);
+  it("replays a resent program request instead of dispatching the households again", async () => {
+    const { app, lantern } = setup();
+    const count = (path: string) => lantern.calls.filter(c => c.path === path).length;
+    const resend = { ...order, requestId: "req_resent_dispatch_0001" };
+    const [a, b] = await Promise.all([request(app).post("/api/dispatch/programs").send(resend), request(app).post("/api/dispatch/programs").send(resend)]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(b.body.programId).toBe(a.body.programId);
+    const again = await request(app).post("/api/dispatch/programs").send(resend).expect(201);
+    expect(again.body.programId).toBe(a.body.programId);
+    expect(again.body.program.households).toHaveLength(2);
+    expect([count("/api/internal/dispatch/households"), count("/api/internal/dispatch/fund")]).toEqual([2, 2]);
+    await request(app).post("/api/dispatch/programs").send({ ...order, requestId: "short" }).expect(400);
+  });
+
+  it("commits before contacting Pass or Pay and keeps every record across a restart", async () => {
+    const lantern = fakeLantern(), store = new MemoryDocStore();
+    const first = setup(dispatchService(lantern, store));
+    await first.service.ready();
+    store.failWrites = 1;
+    expect((await request(first.app).post("/api/dispatch/programs").send(order).expect(503)).body.error).toMatch(/nothing was issued or funded/);
+    expect(lantern.calls).toHaveLength(0);
+    const created = (await request(first.app).post("/api/dispatch/programs").send(order).expect(201)).body;
+    const m = household(created.program, "PINE-01");
+    const pin = (await request(first.app).get(`/api/dispatch/passes/${m.residentToken}`)).body.pin;
+    const writes = store.writes;
+    await first.programOf(created.programId).expect(200);
+    expect(store.writes).toBe(writes);
+
+    const restarted = setup(dispatchService(lantern, store));
+    const view = (await restarted.programOf(created.programId).expect(200)).body;
+    expect(view.households.map((h: Household) => [h.rosterId, h.householdId, h.shortCode, h.state])).toEqual(created.program.households.map((h: Household) => [h.rosterId, h.householdId, h.shortCode, h.state]));
+    const resident = (await request(restarted.app).get(`/api/dispatch/passes/${m.residentToken}`).expect(200)).body;
+    expect(resident.pin).toBe(pin);
+    expect(decodeSvg(resident.qrSvg)).toBe(lantern.passes.get(m.householdId)!.pass.code);
+    const writesOrFunds = () => lantern.calls.filter(c => c.path.endsWith("/households") || c.path.endsWith("/fund")).length;
+    const before = writesOrFunds();
+    await request(restarted.app).post("/api/dispatch/program/retry").set(PROGRAM_HEADER, created.programId).expect(200);
+    expect(writesOrFunds()).toBe(before);
+  });
+
+  it("reports an unavailable record store and an unreadable Pass or Pay instead of guessing", async () => {
+    const lantern = fakeLantern(), store = new MemoryDocStore();
+    store.failReads = 1;
+    const { app, programOf } = setup(dispatchService(lantern, store));
+    expect((await request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, "not-a-real-program-id-000").expect(503)).body.error).toMatch(/unavailable/);
+    const created = (await request(app).post("/api/dispatch/programs").send(order).expect(201)).body;
+
+    lantern.down.payReads = true;
+    const view = (await programOf(created.programId).expect(200)).body;
+    expect(view.sources).toMatchObject({ pass: "ok", pay: "unavailable" });
+    expect(view.sources.message).toMatch(/not shown rather than guessed/);
+    expect(view.totals).toMatchObject({ planned: 129000, allocated: null, spent: null, available: null });
+    expect(household(view, "PINE-01").services[0]).toMatchObject({ planned: 54000, allocated: null, available: null });
+
+    lantern.down.payReads = false;
+    lantern.down.passReads = true;
+    const noPass = (await programOf(created.programId).expect(200)).body;
+    expect(noPass.sources.pass).toBe("unavailable");
+    expect(household(noPass, "PINE-01").shortCode).toBe(household(created.program, "PINE-01").shortCode);
+  });
+
+  it("builds phone handoff links with the access grant ahead of the claim secret", async () => {
+    const { app, lantern } = setup();
+    const created = (await request(app).post("/api/dispatch/programs").send(order).expect(201)).body;
+    const m = household(created.program, "PINE-01");
+    const secret = lantern.calls.find(c => c.body.household_id === m.householdId)!.body.claim_secret;
+    const handoff = (body: object) => request(app).post("/api/dispatch/handoff").send(body);
+    const claim = (await handoff({ target: "claim", residentToken: m.residentToken }).expect(200)).body;
+    expect(claim.url).toBe(`${PASS_URL}/claim?lantern_access=grant-1#${secret}`);
+    expect(decodeSvg(claim.qrSvg)).toBe(claim.url);
+    expect((await handoff({ target: "letter", residentToken: m.residentToken }).expect(200)).body.url).toBe(`https://lantern.example/dispatch/pass/${m.residentToken}?lantern_access=grant-1`);
+    expect((await handoff({ target: "desk" }).expect(200)).body.url).toBe(`${PASS_URL}/desk?lantern_access=grant-1`);
+    expect((await handoff({ target: "cashier" }).expect(200)).body.url).toBe(`${PAY_URL}/?lantern_access=grant-1`);
+    await handoff({ target: "claim", residentToken: "missing-token-aaaaaaaaaaaa" }).expect(404);
+    await handoff({ target: "letter", residentToken: "missing-token-aaaaaaaaaaaa" }).expect(404);
+    await handoff({ target: "provider" }).expect(400);
+
+    const unconnected = createApp(undefined, { dispatch: { service: createDispatchService({ log: () => {} }) } });
+    await request(unconnected).post("/api/dispatch/handoff").send({ target: "desk" }).expect(503);
+    const refused = await request(unconnected).post("/api/dispatch/programs").send(order).expect(502);
+    expect(refused.body.program.households[0].error.message).toMatch(/Lantern Pass: not connected/);
   });
 
   it("lets a shared demo network start many programs before limiting one connection", async () => {
-    const app = createApp();
-    for (let i = 0; i < DISPATCH_LIMITS.programsPerConnection; i++) await program(app);
-    const limited = await request(app).post("/api/dispatch/programs").expect(429);
+    const { app } = setup();
+    const one = { ...order, households: [order.households[1]] };
+    for (let i = 0; i < DISPATCH_LIMITS.programsPerConnection; i++) await request(app).post("/api/dispatch/programs").send(one).expect(201);
+    const limited = await request(app).post("/api/dispatch/programs").send(one).expect(429);
     expect(limited.headers["retry-after"]).toBeDefined();
-  });
-
-  it("caps and expires demo programs", () => {
-    let clock = 0;
-    const store = createDispatchStore({ now: () => clock });
-    const first = store.createProgram();
-    for (let i = 1; i < DISPATCH_LIMITS.programs; i++) { clock++; store.createProgram(); }
-    expect(store.size()).toBe(DISPATCH_LIMITS.programs);
-    store.createProgram();
-    expect(store.size()).toBe(DISPATCH_LIMITS.programs);
-    expect(() => store.view(first)).toThrow(/ended/);
-    const fresh = store.createProgram();
-    clock += DISPATCH_LIMITS.ttlMs + 1;
-    expect(() => store.view(fresh)).toThrow(/ended/);
-  });
+  }, 30_000);
 });

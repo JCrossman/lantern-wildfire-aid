@@ -7,7 +7,8 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${app}/about`);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Help finds the household');
-    await expect(page.locator('main')).toContainText('Dispatch passes do not work in those apps');
+    await expect(page.locator('main')).toContainText('A dispatched pass is the same Lantern Pass record used by the service desk, the phone wallet and the Lantern Pay checkout');
+    await expect(page.locator('main')).not.toContainText(/separate demo|do not work in those apps/i);
     await expect(page.locator('.dispatch-footer')).toContainText('not continuous tracking');
     await expect(page.locator('goa-app-header')).toBeVisible();
     await expect(page.getByText('Prototype for a hackathon. Simulated data. Not a Government of Alberta service.')).toBeVisible();

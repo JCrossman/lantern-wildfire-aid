@@ -2,19 +2,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   GoabBadge, GoabButton, GoabButtonGroup, GoabCallout, GoabCheckbox, GoabContainer, GoabDetails, GoabDropdown,
-  GoabDropdownItem, GoabFormItem, GoabInput, GoabModal, GoabRadioGroup, GoabRadioItem, GoabTab, GoabTable, GoabTabs,
+  GoabDropdownItem, GoabFormItem, GoabModal, GoabRadioGroup, GoabRadioItem, GoabTab, GoabTable, GoabTabs,
 } from "@abgov/react-components";
-import jsQR from "jsqr";
 import {
-  allocation, generateHouseholds, money, needLabels, PROGRAM_HEADER, recommended, SCAN_PREFIX, services, total, zones,
+  allocation, generateHouseholds, money, needLabels, PROGRAM_HEADER, recommended, services, total, zones,
   type Household, type MapPoint, type Service,
 } from "../shared/dispatch-model";
-import type { ProgramView, ResidentView, ScanView } from "../server/dispatch";
+import type { ProgramHousehold, ProgramView, ResidentView, ServiceBalance } from "../server/dispatch";
 import { AffectedAreaMap } from "./AffectedAreaMap";
 import "./dispatch.css";
 
 class DemoError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly data: Record<string, unknown> = {}) { super(message); }
 }
 async function demoApi<T>(path: string, { method = "GET", body, program }: { method?: string; body?: object; program?: string } = {}): Promise<T> {
   let response: Response;
@@ -25,23 +24,34 @@ async function demoApi<T>(path: string, { method = "GET", body, program }: { met
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   } catch {
-    throw new DemoError(0, "The demo server could not be reached. Check your connection and try again.");
+    throw new DemoError(0, "Lantern could not be reached. Check your connection and try again.");
   }
-  if (response.status === 401) throw new DemoError(401, "Your demo access has expired. Reload the page and enter the access token again.");
+  if (response.status === 401) throw new DemoError(401, "Your access has expired. Reload the page and enter the access token again.");
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new DemoError(response.status, data.error ?? "That demo step did not work. Try again.");
+  if (!response.ok) throw new DemoError(response.status, data.error ?? "That step did not work. Try again.", data);
   return data as T;
 }
-const message = (e: unknown) => e instanceof Error ? e.message : "That demo step did not work. Try again.";
+type Dispatched = { programId: string; program: ProgramView };
+const message = (e: unknown) => e instanceof Error ? e.message : "That step did not work. Try again.";
 const svgSource = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-const time = (at: string) => new Date(at).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" });
+const when = (at: string) => new Date(at).toLocaleString("en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const day = (at: string) => new Date(at).toLocaleDateString("en-CA", { year: "numeric", month: "long", day: "numeric" });
+/** Lantern Pay figures are null until a household is funded, or while Pay cannot be reached. */
+const cad = (cents: number | null | undefined, missing = "Unavailable") => cents == null ? missing : money(cents);
+const sumOf = (rows: ServiceBalance[], key: "planned" | "allocated" | "spent" | "available") =>
+  rows.some(row => row[key] === null) ? null : rows.reduce((sum, row) => sum + (row[key] ?? 0), 0);
+const unfunded = (state: ProgramHousehold["state"]) => state === "ready" ? "Unavailable" : "Not funded yet";
 
 const PROGRAM_KEY = "lantern-dispatch-program";
 const readProgram = () => { try { return localStorage.getItem(PROGRAM_KEY) ?? ""; } catch { return ""; } };
 const saveProgram = (id: string) => {
-  // Without storage the program still works for this page view; only a reload loses its handle.
+  // The program lives on the server; this only remembers which one this browser is showing.
   try { if (id) localStorage.setItem(PROGRAM_KEY, id); else localStorage.removeItem(PROGRAM_KEY); } catch { /* storage unavailable */ }
+};
+const requestKey = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 
 function useInterval(callback: () => void, active: boolean, ms = 5000) {
@@ -60,71 +70,31 @@ function Flags({ household }: { household: Household }) {
     : <GoabBadge type="default" content="No additional needs reported" />}</div>;
 }
 
+function StateBadge({ household }: { household: ProgramHousehold }) {
+  if (household.state === "ready") return <GoabBadge type="success" content="Pass issued · funded" />;
+  if (household.state === "pass_issued") return <GoabBadge type="important" content="Funding pending" />;
+  return <GoabBadge type="emergency" content="Not issued" />;
+}
+
 function ScopeNote() {
   return <GoabCallout type="information" emphasis="low">
-    <strong>Demonstration with fictional data.</strong> Fictional places and households. Demo passes live in this demo server's memory and reset when it restarts. No real records, messages, EMS dispatch or money.
+    <strong>Fictional households, real Lantern records.</strong> Dispatch issues each household a Lantern Pass and funds its support in Lantern Pay. Those records are kept across restarts. No real resident records, messages, EMS dispatch or money.
   </GoabCallout>;
 }
 
 function DispatchFooter() {
   return <section className="dispatch-footer" aria-label="Demonstration scope">
-    <p><strong>Built here:</strong> area selection, synthetic roster, budget review, demo passes with scannable QR codes, and a provider scanner that works on another device. <strong>Envisioned:</strong> consented resident lookup, proactive outreach, verified EMS handoff and provider settlement. <a href="/about">See the complete story</a></p>
-    <p>Not connected to the separate Lantern Pass or Pay prototypes. Tabs are role previews, not access control. Do not enter real information.</p>
+    <p><strong>Built here:</strong> area selection, a synthetic roster, budget review, and dispatch that issues a Lantern Pass and funds Lantern Pay allowances for each household. The same pass QR works at the Lantern Pass service desk and the Lantern Pay checkout, and service use updates the resident and program views. <strong>Envisioned:</strong> consented resident lookup, proactive outreach, verified EMS handoff and provider settlement. <a href="/about">See the complete story</a></p>
+    <p>Tabs are role previews, not access control. Do not enter real information.</p>
   </section>;
 }
 
-/** Reads a dispatch pass QR with the device camera, following the Lantern Pass scanner pattern. */
-function Scanner({ onCode }: { onCode: (value: string) => void }) {
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState("");
-  const video = useRef<HTMLVideoElement>(null);
-  const latest = useRef(onCode);
-  useEffect(() => { latest.current = onCode; });
-  useEffect(() => {
-    if (!running) return;
-    let stopped = false;
-    let timer = 0;
-    let stream: MediaStream | undefined;
-    (async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error("No camera API");
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 720 } }, audio: false });
-        if (stopped) { stream.getTracks().forEach(track => track.stop()); return; }
-        const element = video.current!;
-        element.srcObject = stream;
-        await element.play();
-        const canvas = document.createElement("canvas");
-        const context = canvas.getContext("2d", { willReadFrequently: true })!;
-        const scan = () => {
-          if (stopped) return;
-          if (element.readyState >= 2 && element.videoWidth) {
-            canvas.width = element.videoWidth; canvas.height = element.videoHeight;
-            context.drawImage(element, 0, 0);
-            const found = jsQR(context.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: "dontInvert" });
-            if (found?.data.startsWith(SCAN_PREFIX)) { latest.current(found.data); setRunning(false); return; }
-          }
-          timer = window.setTimeout(scan, 180);
-        };
-        scan();
-      } catch {
-        if (!stopped) { setError("Camera unavailable. Enter the code below."); setRunning(false); }
-      }
-    })();
-    return () => { stopped = true; window.clearTimeout(timer); stream?.getTracks().forEach(track => track.stop()); };
-  }, [running]);
-  return <div className="dispatch-scanner">
-    <GoabButton type="secondary" leadingIcon={running ? "stop-circle" : "camera"} onClick={() => { setError(""); setRunning(!running); }}>{running ? "Stop camera" : "Scan with camera"}</GoabButton>
-    {running && <video ref={video} className="dispatch-video" autoPlay muted playsInline aria-label="Camera view for reading a demo pass QR code" />}
-    <p className="dispatch-small">The camera reads the QR on this device. No photo or video is saved or uploaded.</p>
-    {error && <p className="dispatch-inline-error" role="alert">{error}</p>}
-  </div>;
-}
-
-function HandoffQr({ target, residentToken }: { target: "provider" | "pass"; residentToken?: string }) {
+type HandoffTarget = "claim" | "desk" | "cashier";
+/** A QR that opens a Lantern page on another device, carrying short-lived access so the phone skips the access token. */
+function HandoffQr({ target, residentToken, title, text, alt }: { target: HandoffTarget; residentToken?: string; title: string; text: string; alt: string }) {
   const [qr, setQr] = useState<{ url: string; qrSvg: string }>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const provider = target === "provider";
   async function show() {
     setBusy(true); setError("");
     try { setQr(await demoApi("/handoff", { method: "POST", body: { target, residentToken } })); }
@@ -132,50 +102,55 @@ function HandoffQr({ target, residentToken }: { target: "provider" | "pass"; res
     finally { setBusy(false); }
   }
   return <div className="dispatch-handoff">
-    <p className="dispatch-handoff-title">{provider ? "Use a phone as the provider scanner" : "Open this pass on another device"}</p>
-    <p className="dispatch-small">{provider
-      ? "Scan this QR code with a phone to open the provider view there. Then point that phone's camera at the resident's pass QR."
-      : "Scan this QR code with a phone to carry the pass there. Balances stay in sync through the demo server."}</p>
-    {qr && <img className="dispatch-qr dispatch-qr-small" src={svgSource(qr.qrSvg)} width={176} height={176} alt={provider ? "QR code that opens the provider view" : "QR code that opens this pass on another device"} />}
+    <p className="dispatch-handoff-title">{title}</p>
+    <p className="dispatch-small">{text}</p>
+    {qr && <img className="dispatch-qr dispatch-qr-small" src={svgSource(qr.qrSvg)} width={176} height={176} alt={alt} />}
     <div className="dispatch-handoff-actions">
       <GoabButton type="secondary" size="compact" leadingIcon="qr-code" disabled={busy} onClick={show}>{qr ? "Show a new QR code" : "Show QR code"}</GoabButton>
-      <a href={provider ? "/dispatch/provider" : `/dispatch/pass/${residentToken}`}>{provider ? "Open the provider view on this device" : "Open this pass on its own page"}</a>
+      {qr && <a href={qr.url} target="_blank" rel="noopener noreferrer">Open on this device</a>}
     </div>
-    {qr && <p className="dispatch-small">If the phone asks for access, show a new QR code or enter the demo access token.</p>}
+    {qr && <p className="dispatch-small">This QR code skips the access token for 10 minutes. After that, show a new one.</p>}
     {error && <p className="dispatch-inline-error" role="alert">{error}</p>}
   </div>;
 }
 
 function PassCard({ pass, headingId, level }: { pass: ResidentView; headingId?: string; level: 2 | 3 }) {
   const Heading = level === 2 ? "h2" : "h3";
+  const live = pass.pass && !pass.pass.replaced && pass.qrSvg;
   return <article className="dispatch-pass" aria-labelledby={headingId}>
-    <header><span className="dispatch-pass-brand">Lantern Pass</span><GoabBadge type="important" content="Demo only" /></header>
+    <header><span className="dispatch-pass-brand">Lantern Pass</span><GoabBadge type="information" content="Fictional household" /></header>
     <Heading id={headingId}>{pass.firstName}'s household support</Heading>
-    <div className="dispatch-pass-scan">
-      <img className="dispatch-qr" src={svgSource(pass.qrSvg)} width={232} height={232} alt={`QR code for demo pass ${pass.code}`} />
-      <div className="dispatch-pass-code">
-        <span>Pass code</span>
-        <strong>{pass.code}</strong>
-        <p>Show the QR code, or read out this code, at a participating provider.</p>
-      </div>
-    </div>
+    {!pass.pass
+      ? <GoabCallout type="important" emphasis="low" heading="Pass not issued yet">Dispatch for this household is not complete. Government staff can retry it without issuing a second pass.</GoabCallout>
+      : !live
+        ? <GoabCallout type="information" emphasis="low" heading="This pass was replaced">A service desk issued this household a replacement pass, so this letter's QR code no longer works. Use the replacement.</GoabCallout>
+        : <div className="dispatch-pass-scan">
+          <img className="dispatch-qr" src={svgSource(pass.qrSvg!)} width={232} height={232} alt={`Lantern Pass QR code for pass ${pass.pass.shortCode}`} />
+          <div>
+            <dl className="dispatch-pass-codes">
+              <div><dt>Pass code</dt><dd>{pass.pass.shortCode}</dd></div>
+              <div><dt>Household PIN</dt><dd>{pass.pin}</dd></div>
+            </dl>
+            <p className="dispatch-small">Show the QR code at a Lantern Pass service desk or a Lantern Pay checkout. Enter the PIN at checkout, and keep it private. Valid until {day(pass.pass.expiresAt)}.</p>
+          </div>
+        </div>}
     <GoabTable width="100%">
       <table>
-        <caption>Support on this pass</caption>
-        <thead><tr><th>Service</th><th className="goa-table-number-header">Available</th><th className="goa-table-number-header">Allocated</th></tr></thead>
+        <caption>Support funded on this pass</caption>
+        <thead><tr><th>Support</th><th className="goa-table-number-header">Available</th><th className="goa-table-number-header">Funded</th></tr></thead>
         <tbody>{pass.services.map(s => <tr key={s.id}>
-          <td>{s.label}<small>{s.provider} · fictional</small></td>
-          <td className="goa-table-number-column">{money(s.available)}</td>
-          <td className="goa-table-number-column">{money(s.allocated)}</td>
+          <td>{s.label}<small>{s.provider} · fictional partner</small></td>
+          <td className="goa-table-number-column">{cad(s.available, unfunded(pass.state))}</td>
+          <td className="goa-table-number-column">{cad(s.allocated, unfunded(pass.state))}</td>
         </tr>)}</tbody>
       </table>
     </GoabTable>
-    <p className="dispatch-pass-delivery">{pass.delivery === "assisted" ? "Assisted handoff selected. Reception can print this pass." : "Digital pass preview. No SMS or email was sent."} No phone? Use a printed copy or ask reception for help.</p>
-    <footer>Not a booking, identity credential or guarantee of service. Help must remain available without a pass. Works only in this dispatch demo, not in the separate Lantern Pass or Pay prototypes.</footer>
+    <p className="dispatch-pass-delivery">{pass.delivery === "assisted" ? "Assisted handoff: reception prints this letter with the household." : "Digital pass. No SMS or email was sent."} No phone? Use the printed letter, or ask reception for help.</p>
+    <footer>Not a booking, identity document or guarantee of service. Help remains available without a pass.</footer>
   </article>;
 }
 
-export function ResidentPass({ token, level = 2, onTry }: { token: string; level?: 2 | 3; onTry?: (code: string) => void }) {
+export function ResidentPass({ token, level = 2, providers }: { token: string; level?: 2 | 3; providers?: () => void }) {
   const [pass, setPass] = useState<ResidentView>();
   const [error, setError] = useState("");
   const [missing, setMissing] = useState(false);
@@ -190,106 +165,55 @@ export function ResidentPass({ token, level = 2, onTry }: { token: string; level
   useInterval(load, !!pass);
   const Sub = level === 2 ? "h3" : "h4";
   if (!pass) {
-    if (!error) return <p role="status">Loading the demo pass…</p>;
+    if (!error) return <p role="status">Loading the household pass…</p>;
     return <div role="alert"><GoabCallout type={missing ? "important" : "emergency"} emphasis="low">
-      <strong>{missing ? "Pass not available." : "The pass could not load."}</strong> {error} {missing && <a href="/dispatch">Open the dispatch demo</a>}
+      <strong>{missing ? "Pass not found." : "The pass could not load."}</strong> {error} {missing && <a href="/dispatch">Open the dispatch portal</a>}
     </GoabCallout></div>;
   }
+  const activity = [...pass.events].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return <div className="dispatch-resident">
-    <div role="alert">{error && <GoabCallout type="important" emphasis="low"><strong>Showing the last loaded balances.</strong> {error}</GoabCallout>}</div>
-    <PassCard pass={pass} level={level} headingId={`pass-heading-${pass.householdId}`} />
-    <div className="dispatch-actions dispatch-no-print">
-      {onTry && <GoabButton onClick={() => onTry(pass.code)}>Try this pass at a provider</GoabButton>}
-      <GoabButton type="secondary" leadingIcon="print" onClick={() => window.print()}>Print this pass</GoabButton>
+    <div role="alert">
+      {error && <GoabCallout type="important" emphasis="low"><strong>Showing the last loaded balances.</strong> {error}</GoabCallout>}
+      {!error && pass.sources.message && <GoabCallout type="important" emphasis="low"><strong>Some details are unavailable.</strong> {pass.sources.message}</GoabCallout>}
     </div>
-    <section className="dispatch-pass-activity" aria-labelledby={`activity-${pass.householdId}`}>
-      <Sub id={`activity-${pass.householdId}`}>Service activity</Sub>
-      <p className="dispatch-small">Providers see only their service allowance. A service event records where the pass was used, not where you are now.</p>
-      {pass.events.length
-        ? <ul className="dispatch-events">{[...pass.events].reverse().map((event, i) => <li key={i}><strong>{event.provider}</strong> · {event.serviceLabel} · {money(event.amount)} · {time(event.at)}</li>)}</ul>
-        : <p>No services recorded yet.</p>}
+    <PassCard pass={pass} level={level} headingId={`pass-heading-${token}`} />
+    <div className="dispatch-actions dispatch-no-print">
+      <GoabButton type="secondary" leadingIcon="print" onClick={() => window.print()}>Print letter</GoabButton>
+      {providers ? <GoabButton type="tertiary" onClick={providers}>Where to use this pass</GoabButton> : <a href="/dispatch/provider">Where to use this pass</a>}
+    </div>
+    {pass.pass && !pass.pass.replaced && <HandoffQr target="claim" residentToken={token} title="Open this pass in Lantern Pass on a phone"
+      text="Scan with the household's phone to open this pass in Lantern Pass, where it can be added to a phone wallet. The pass QR is the same at the service desk and at checkout."
+      alt="QR code that opens this household's pass in Lantern Pass" />}
+    <section className="dispatch-pass-activity" aria-labelledby={`activity-${token}`}>
+      <Sub id={`activity-${token}`}>Pass activity</Sub>
+      <p className="dispatch-small">From Lantern Pass. Shows where the pass was used, not where the household is now.</p>
+      {activity.length
+        ? <ul className="dispatch-events">{activity.map((event, i) => <li key={`${event.at}-${i}`}><strong>{event.what}</strong><small>{event.actor} · {when(event.at)}</small></li>)}</ul>
+        : <p>No activity yet.</p>}
     </section>
-    <HandoffQr target="pass" residentToken={token} />
-    {/* A body-level copy lets print CSS hide the GoA header, tabs and portal and print only the pass. */}
+    {/* A body-level copy lets print CSS hide the GoA header, tabs and portal and print only the letter. */}
     {createPortal(<div className="dispatch-print-root" aria-hidden="true"><PassCard pass={pass} level={2} /></div>, document.body)}
   </div>;
 }
 
-export function ProviderScanner({ initialCode = "", onRecorded }: { initialCode?: string; onRecorded?: () => void }) {
-  const [service, setService] = useState<Service>("groceries");
-  const [code, setCode] = useState(initialCode);
-  const [codeError, setCodeError] = useState("");
-  const [result, setResult] = useState<{ value: string; view: ScanView }>();
-  const [amount, setAmount] = useState("25.00");
-  const [amountError, setAmountError] = useState("");
-  const [holder, setHolder] = useState(false);
-  const [holderError, setHolderError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-  function clearResult() { setResult(undefined); setHolder(false); setHolderError(""); setAmountError(""); }
-  async function check(value: string, via: "camera" | "code") {
-    setNotice(""); setError(""); setCodeError(""); clearResult();
-    if (via === "code" && value.trim().length < 4) { setCodeError("Enter the pass code printed under the QR code."); return; }
-    setBusy(true);
-    try { setResult({ value, view: await demoApi<ScanView>("/scan", { method: "POST", body: { value, service } }) }); }
-    catch (e) { if (via === "code") setCodeError(message(e)); else setError(message(e)); }
-    finally { setBusy(false); }
-  }
-  async function record() {
-    if (!result) return;
-    setNotice(""); setError("");
-    const value = amount.trim();
-    const amountMessage = /^\d{1,6}(?:\.\d{1,2})?$/.test(value) && Number(value) > 0 ? "" : "Enter an amount greater than zero, with up to two decimal places.";
-    const holderMessage = holder ? "" : "Confirm the pass holder is present before recording a service.";
-    setAmountError(amountMessage); setHolderError(holderMessage);
-    if (amountMessage || holderMessage) return;
-    setBusy(true);
-    try {
-      const view = await demoApi<ScanView>("/redeem", { method: "POST", body: { value: result.value, service, amount: value, holderConfirmed: true } });
-      setResult({ value: result.value, view }); setHolder(false);
-      setNotice(`${view.provider} has a simulated payable of ${money(Math.round(Number(value) * 100))}. No payment was made.`);
-      onRecorded?.();
-    } catch (e) {
-      if (e instanceof DemoError && e.status === 400) setAmountError(message(e)); else setError(message(e));
-    } finally { setBusy(false); }
-  }
-  const view = result?.view;
-  return <div className="dispatch-provider-flow">
-    <GoabFormItem label="Your service" helpText="Choose the fictional provider you are acting as.">
-      <GoabDropdown name="provider-service" value={service} width="100%" onChange={d => { setService((d.value ?? "groceries") as Service); clearResult(); setNotice(""); }}>
-        {services.map(s => <GoabDropdownItem key={s.id} value={s.id} label={`${s.provider} · ${s.label}`} />)}
-      </GoabDropdown>
-    </GoabFormItem>
-    <Scanner onCode={value => check(value, "camera")} />
-    <div className="dispatch-code-entry">
-      <GoabFormItem label="Or enter the pass code" helpText="Printed under the QR code, for example DEMO-PINE-01-ACDE." error={codeError}>
-        <GoabInput name="pass-code" value={code} width="100%" autoComplete="off" error={!!codeError}
-          onChange={d => { setCode(d.value); setCodeError(""); }} onKeyPress={d => { if (d.key === "Enter") check(d.value, "code"); }} />
-      </GoabFormItem>
-      <GoabButton type="secondary" disabled={busy} onClick={() => check(code, "code")}>Check pass</GoabButton>
+function ProviderGuide() {
+  return <div className="dispatch-provider">
+    <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Where funded support is used">
+      <GoabTable width="100%">
+        <table>
+          <caption>Where funded support is used</caption>
+          <thead><tr><th>Support</th><th>Fictional partner</th><th>Where the pass is scanned</th></tr></thead>
+          <tbody>{services.map(s => <tr key={s.id}><td>{s.label}</td><td>{s.provider}</td><td>Lantern Pay checkout</td></tr>)}</tbody>
+        </table>
+      </GoabTable>
     </div>
-    <div role="status" aria-live="polite">{notice && <GoabCallout type="success" emphasis="medium" heading="Service recorded">{notice}</GoabCallout>}</div>
-    <div role="alert">{error && <GoabCallout type="emergency" emphasis="medium" heading="Pass not checked">{error}</GoabCallout>}</div>
-    {view && <GoabContainer accent="thin" padding="compact" heading={<h3 className="dispatch-container-heading">{view.serviceLabel}</h3>} actions={<GoabBadge type="success" content="Pass recognized" />}>
-      <p className="dispatch-small">Pass {view.code}. Only this service is visible: no name, needs, medical notes or home location.</p>
-      <dl className="dispatch-balance"><div><dt>Available now</dt><dd>{money(view.available)}</dd></div><div><dt>Allocated</dt><dd>{money(view.allocated)}</dd></div></dl>
-      {view.allocated === 0
-        ? <GoabCallout type="important" emphasis="low" heading="No support for this service">This demo pass does not include {view.serviceLabel.toLowerCase()}. Choose another service, or direct the holder to reception.</GoabCallout>
-        : view.available === 0
-          ? <GoabCallout type="important" emphasis="low" heading="Allowance used">Nothing is left for this service on this pass. Direct the holder to reception for other options.</GoabCallout>
-          : <div className="dispatch-record">
-            <GoabFormItem label="Service amount (CAD)" error={amountError}>
-              <GoabInput name="service-amount" value={amount} leadingContent="$" width="14ch" error={!!amountError} onChange={d => { setAmount(d.value); setAmountError(""); }} />
-            </GoabFormItem>
-            <GoabFormItem label="Holder confirmation" error={holderError}>
-              <GoabCheckbox name="holder-confirmed" checked={holder} error={!!holderError} text="The pass holder is present and agrees to this service (simulated)."
-                onChange={d => { setHolder(d.checked); setHolderError(""); }} />
-            </GoabFormItem>
-            <GoabButton disabled={busy} onClick={record}>Record demo service</GoabButton>
-          </div>}
-      <p className="dispatch-small">A real provider workflow needs authenticated staff, holder authorization and approved settlement. A simulated payable moves no money.</p>
-    </GoabContainer>}
+    <p className="dispatch-small">Check-in and pass checks happen at the Lantern Pass service desk. Funded support is charged at a Lantern Pay checkout, which asks for the household PIN, so the resident's balance and the program ledger update together. Partners see only the allowance for their category: no names, needs, medical notes or home location.</p>
+    <div className="dispatch-provider-handoffs">
+      <HandoffQr target="desk" title="Lantern Pass service desk" text="Check a pass, check in a household or replace a lost pass. Sign in as shown on that page."
+        alt="QR code that opens the Lantern Pass service desk" />
+      <HandoffQr target="cashier" title="Lantern Pay checkout" text="Scan the pass QR, enter the amount and have the household enter its PIN. Sign in with the passcode shown on the checkout sign-in."
+        alt="QR code that opens the Lantern Pay checkout" />
+    </div>
   </div>;
 }
 
@@ -319,17 +243,19 @@ export function Dispatch() {
   const [confirmed, setConfirmed] = useState(false);
   const [reviewError, setReviewError] = useState("");
   const [confirmError, setConfirmError] = useState("");
-  const [dispatchError, setDispatchError] = useState("");
+  const [dispatchError, setDispatchError] = useState<{ heading: string; text: string }>();
+  const [incompleteNote, setIncompleteNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [resetting, setResetting] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [residentToken, setResidentToken] = useState("");
-  const [providerCode, setProviderCode] = useState("");
-  const [providerKey, setProviderKey] = useState(0);
+  // Kept until the server answers, so a resent create finishes the same program instead of dispatching twice.
+  const createKey = useRef("");
 
-  const passes = program?.passes ?? [];
-  const issuedFor = (id: string) => passes.find(pass => pass.householdId === id);
+  const dispatched = program?.households ?? [];
+  const issuedFor = (id: string) => dispatched.find(h => h.rosterId === id);
+  const incomplete = dispatched.filter(h => h.state !== "ready");
   const households = generated ? areaHouseholds : [];
   const household = households.find(candidate => candidate.id === focused);
   const servicesFor = (h: Household) => choices[h.id] ?? recommended(h);
@@ -337,21 +263,26 @@ export function Dispatch() {
   const drafts = pending.map(h => ({ household: h, amounts: allocation(h, days, servicesFor(h)) }));
   const breakdown = Object.fromEntries(services.map(s => [s.id, drafts.reduce((sum, d) => sum + d.amounts[s.id], 0)])) as Record<Service, number>;
   const needsReview = households.filter(h => h.needs.length);
-  const selectedPass = passes.find(pass => pass.residentToken === residentToken) ?? passes.at(-1);
+  const selected = dispatched.find(h => h.residentToken === residentToken) ?? dispatched.at(-1);
+  const totals = program?.totals;
 
   const forgetProgram = useCallback(() => { saveProgram(""); setProgramId(""); setProgram(undefined); }, []);
+  const adopt = useCallback((result: Dispatched) => {
+    createKey.current = "";
+    saveProgram(result.programId); setProgramId(result.programId); setProgram(result.program);
+  }, []);
   const loadProgram = useCallback(async () => {
     if (!programId) return;
-    try { setProgram(await demoApi<ProgramView>("/program", { program: programId })); }
+    try { setProgram(await demoApi<ProgramView>("/program", { program: programId })); setError(""); }
     catch (e) {
       if (e instanceof DemoError && e.status === 404) {
         forgetProgram();
-        setError("The demo server restarted or this program ended, so its passes are no longer available. Dispatch again to continue.");
+        setError("The dispatch this browser was showing is not on record here. Start a new dispatch.");
       } else setError(message(e));
     }
   }, [programId, forgetProgram]);
   useEffect(() => { loadProgram(); }, [loadProgram]);
-  useInterval(loadProgram, passes.length > 0);
+  useInterval(loadProgram, dispatched.length > 0);
   useEffect(() => {
     if (!focusView.current) return;
     focusView.current = false;
@@ -373,7 +304,7 @@ export function Dispatch() {
   }, [tab, tabsKey]);
 
   function go(next: number) { setTab(next); setTabsKey(k => k + 1); focusView.current = true; }
-  function changePlan() { setReview(false); setConfirmed(false); setReviewError(""); setConfirmError(""); setDispatchError(""); setNotice(""); }
+  function changePlan() { setReview(false); setConfirmed(false); setReviewError(""); setConfirmError(""); setDispatchError(undefined); setNotice(""); }
   function updateArea(list: Household[], next: MapPoint[][]) {
     setBoundaries(next); setAreaHouseholds(list); setIncluded(list.map(h => h.id)); setFocused(list[0]?.id ?? ""); setGenerateError("");
     changePlan();
@@ -386,55 +317,70 @@ export function Dispatch() {
   }
   function startReview() {
     if (!pending.length) {
-      setReviewError(generated ? "Include at least one household that does not have a pass yet." : "Generate households from an area first.");
+      setReviewError(generated ? "Include at least one household that has not been dispatched yet." : "Generate households from an area first.");
       return;
     }
     if (drafts.some(d => total(d.amounts) === 0)) { setReviewError("Select at least one funded service for every included household."); return; }
-    setReviewError(""); setReview(true); setConfirmed(false); setConfirmError(""); setDispatchError("");
+    setReviewError(""); setReview(true); setConfirmed(false); setConfirmError(""); setDispatchError(undefined);
   }
   async function dispatch() {
-    setDispatchError("");
+    setDispatchError(undefined);
     if (!confirmed) { setConfirmError("Confirm you reviewed these synthetic allocations."); return; }
     setBusy(true);
+    const order = { days, delivery, households: drafts.map(d => ({ householdId: d.household.id, services: servicesFor(d.household) })) };
+    const ids = order.households.map(h => h.householdId);
+    const finish = (result: Dispatched) => {
+      adopt(result); setReview(false); setConfirmed(false);
+      const mine = result.program.households.filter(h => ids.includes(h.rosterId));
+      setResidentToken(mine[0]?.residentToken ?? "");
+      return mine;
+    };
     try {
-      let id = programId;
-      if (!id) {
-        id = (await demoApi<{ programId: string }>("/programs", { method: "POST", body: {} })).programId;
-        saveProgram(id); setProgramId(id);
-      }
-      const result = await demoApi<{ issued: number; program: ProgramView }>("/program/passes", {
-        method: "POST", program: id,
-        body: { days, delivery, households: drafts.map(d => ({ householdId: d.household.id, services: servicesFor(d.household) })) },
-      });
-      setProgram(result.program);
-      setResidentToken(result.program.passes.at(-result.issued)?.residentToken ?? "");
-      setReview(false); setConfirmed(false);
-      setNotice(`${result.issued} demo passes dispatched. No messages were sent. Open Resident to see a pass and its QR code, then scan it in Provider on this device or a phone.`);
+      const result = programId
+        ? await demoApi<Dispatched>("/program/passes", { method: "POST", program: programId, body: order })
+        : await demoApi<Dispatched>("/programs", { method: "POST", body: { ...order, requestId: createKey.current ||= requestKey() } });
+      const mine = finish(result);
+      setIncompleteNote("");
+      setNotice(`${mine.length} ${mine.length === 1 ? "household has" : "households have"} a Lantern Pass with support funded in Lantern Pay. No messages were sent. Open Resident to see a household's letter and pass QR.`);
     } catch (e) {
-      if (e instanceof DemoError && e.status === 404) {
+      if (e instanceof DemoError && e.status === 502 && e.data.program) {
+        finish(e.data as unknown as Dispatched);
+        setIncompleteNote(e.message);
+      } else if (e instanceof DemoError && e.status === 409 && programId) {
+        await loadProgram(); setReview(false); setConfirmed(false);
+        setDispatchError({ heading: "Already dispatched", text: "These households are already in this dispatch, so nothing was issued twice. Their current status is shown below." });
+      } else if (e instanceof DemoError && e.status === 404 && programId) {
         forgetProgram();
-        setDispatchError("The demo program had ended, so nothing was dispatched. Select Dispatch again to start a new program.");
-      } else setDispatchError(message(e));
+        setDispatchError({ heading: "Nothing was dispatched", text: "The dispatch this browser was showing is not on record here. Select Dispatch again to start a new one." });
+      } else if (e instanceof DemoError && e.status === 0) {
+        setDispatchError({ heading: "Dispatch not confirmed", text: "Lantern could not be reached, so this page cannot tell whether the dispatch finished. Select Dispatch again: a resent dispatch finishes the same one and never issues a second pass." });
+      } else setDispatchError({ heading: "Nothing was dispatched", text: message(e) });
     } finally { setBusy(false); }
   }
-  async function reset() {
-    setBusy(true);
-    try { if (programId) await demoApi("/program", { method: "DELETE", program: programId }); }
-    catch (e) {
-      if (!(e instanceof DemoError && e.status === 404)) { setError(message(e)); setBusy(false); setResetting(false); return; }
-    }
-    forgetProgram();
+  async function retry() {
+    if (!programId) return;
+    setBusy(true); setNotice("");
+    try {
+      adopt(await demoApi<Dispatched>("/program/retry", { method: "POST", program: programId }));
+      setIncompleteNote("");
+      setNotice("Every household in this dispatch now has a Lantern Pass with funded support. Nothing was issued or funded twice.");
+    } catch (e) {
+      if (e instanceof DemoError && e.status === 502 && e.data.program) adopt(e.data as unknown as Dispatched);
+      setIncompleteNote(message(e));
+    } finally { setBusy(false); }
+  }
+  function startNew() {
+    forgetProgram(); createKey.current = "";
     setGenerated(false); setAreaHouseholds(generateHouseholds(["pine"])); setBoundaries([zones[0].boundary]); setMapVersion(v => v + 1);
     setIncluded([]); setFocused(""); setChoices({}); setDays(3); setDelivery("digital"); changePlan(); setGenerateError("");
-    setResidentToken(""); setProviderCode(""); setProviderKey(k => k + 1); setError(""); setResetting(false); setBusy(false);
-    setNotice("Demo program ended. Its passes no longer work on any device. Other Lantern services were not changed.");
+    setResidentToken(""); setError(""); setIncompleteNote(""); setStarting(false);
+    if (dispatched.length) setNotice("Ready for a new dispatch. The previous dispatch stays on record, and its passes and funded support keep working.");
   }
-  function startOver() { if (passes.length) setResetting(true); else reset(); }
 
   const government = <>
     <div className="dispatch-view-intro">
       <h2 id="dispatch-view-heading" tabIndex={-1}>Government planning</h2>
-      <p className="dispatch-lead">Select the affected area, review household needs and allocate support before anyone reaches a desk.</p>
+      <p className="dispatch-lead">Select the affected area, review household needs and fund support before anyone reaches a desk.</p>
     </div>
     <div className="dispatch-planning">
       <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">1. Select the affected area</h3>} actions={<span className="dispatch-container-meta">Fictional Pine Valley</span>}>
@@ -444,19 +390,19 @@ export function Dispatch() {
           <span className="dispatch-meta">{areaHouseholds.length} households in selected area</span>
         </div>
         {generateError && <p className="dispatch-inline-error" role="alert">{generateError}</p>}
-        {generated && <p className="dispatch-small">Boundary edits refresh the roster and budget and cancel any pending review. Issued passes stay unchanged.</p>}
+        {generated && <p className="dispatch-small">Boundary edits refresh the roster and budget and cancel any pending review. Dispatched households stay unchanged.</p>}
       </GoabContainer>
       <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">Response budget</h3>}>
-        <p className="dispatch-small">Illustrative CAD planning amounts. Not policy, quotes or approved funding.</p>
+        <p className="dispatch-small">Illustrative CAD planning amounts for fictional households. Dispatch funds them as demo allowances in Lantern Pay; no real money moves.</p>
         <GoabFormItem label="Support period">
           <GoabDropdown name="support-days" value={String(days)} width="100%" onChange={d => { setDays(Number(d.value ?? 3)); changePlan(); }}>
-            {[1, 2, 3, 4, 5, 6, 7].map(day => <GoabDropdownItem key={day} value={String(day)} label={`${day} ${day === 1 ? "day / night" : "days / nights"}`} />)}
+            {[1, 2, 3, 4, 5, 6, 7].map(n => <GoabDropdownItem key={n} value={String(n)} label={`${n} ${n === 1 ? "day / night" : "days / nights"}`} />)}
           </GoabDropdown>
         </GoabFormItem>
         <GoabTable width="100%">
           <table className="dispatch-budget-table">
             <caption>Planned support for households selected and not yet dispatched</caption>
-            <thead><tr><th>Service</th><th className="goa-table-number-header">Planned</th></tr></thead>
+            <thead><tr><th>Support</th><th className="goa-table-number-header">Planned</th></tr></thead>
             <tbody>
               {services.map(s => <tr key={s.id}><td>{s.label}</td><td className="goa-table-number-column">{money(breakdown[s.id])}</td></tr>)}
               <tr className="cost-total"><th scope="row">Selected, not yet dispatched</th><td className="goa-table-number-column">{money(total(breakdown))}</td></tr>
@@ -466,7 +412,7 @@ export function Dispatch() {
         <p className="dispatch-meta">{pending.length} households · {pending.reduce((sum, h) => sum + h.people, 0)} residents</p>
         <GoabDetails heading="Planning assumptions">
           <ul>{services.map(s => <li key={s.id}>{s.label}: {s.basis}.</li>)}</ul>
-          <p>Transport and health are one-time reserves. No clinical treatment, supplier availability, taxes or contingency are priced. Unused allocations are not spending.</p>
+          <p>Transport and health support are one-time reserves. No clinical treatment, supplier availability, taxes or contingency are priced. Unused allowances are not spending.</p>
         </GoabDetails>
       </GoabContainer>
     </div>
@@ -482,13 +428,13 @@ export function Dispatch() {
                 <thead><tr><th>Include</th><th>Household</th><th className="goa-table-number-header">People</th><th>Support flags</th><th className="goa-table-number-header">Planned</th></tr></thead>
                 <tbody>{households.map(h => {
                   const issued = issuedFor(h.id);
-                  const planned = issued ? issued.services.reduce((sum, s) => sum + s.allocated, 0) : total(allocation(h, days, servicesFor(h)));
+                  const planned = issued ? issued.services.reduce((sum, s) => sum + s.planned, 0) : total(allocation(h, days, servicesFor(h)));
                   return <tr key={h.id} className={h.id === focused ? "focused" : ""}>
                     <td><GoabCheckbox name={`include-${h.id}`} ariaLabel={`Include ${h.id}`} checked={included.includes(h.id)} disabled={!!issued}
                       onChange={d => { setIncluded(ids => d.checked ? [...ids, h.id] : ids.filter(id => id !== h.id)); changePlan(); }} /></td>
                     <th scope="row">
                       <GoabButton type="tertiary" size="compact" onClick={() => setFocused(h.id)}>{h.firstName} · {h.id}</GoabButton>
-                      <small>{zones.find(z => z.id === h.zone)?.name}{issued ? " · Pass issued" : ""}{h.id === focused ? " · Editing support" : ""}</small>
+                      <small>{zones.find(z => z.id === h.zone)?.name}{issued ? " · Dispatched" : ""}{h.id === focused ? " · Editing support" : ""}</small>
                     </th>
                     <td className="goa-table-number-column">{h.people}<small>{h.pets} {h.pets === 1 ? "pet" : "pets"}</small></td>
                     <td><Flags household={h} /></td>
@@ -504,25 +450,23 @@ export function Dispatch() {
               <h4 id="household-heading">{household.firstName}'s support package</h4>
               <p className="dispatch-meta">{household.id} · {household.people} people · {household.pets} {household.pets === 1 ? "pet" : "pets"}</p>
               <Flags household={household} />
-              <p className="dispatch-small">Operational flags only. Clinical handoff details stay in the EMS view, not the budget or provider view.</p>
+              <p className="dispatch-small">Operational flags only. Clinical handoff details stay in the EMS view and never reach Lantern Pass, Lantern Pay or partners.</p>
               {issued
-                ? <GoabTable width="100%">
-                  <table>
-                    <caption>Support on demo pass {issued.code}</caption>
-                    <thead><tr><th>Service</th><th className="goa-table-number-header">Available</th></tr></thead>
-                    <tbody>{issued.services.map(b => <tr key={b.id}>
-                      <td>{b.label}<small>{b.provider} · fictional</small></td>
-                      <td className="goa-table-number-column">{money(b.available)}<small>of {money(b.allocated)}</small></td>
-                    </tr>)}</tbody>
-                  </table>
-                </GoabTable>
-                : <GoabFormItem label="Services for this household">
-                  <div className="dispatch-checks" role="group" aria-label={`Services for ${household.firstName}`}>
-                    {services.map(s => <GoabCheckbox key={s.id} name={`service-${household.id}-${s.id}`} text={s.label} description={`${s.provider} · fictional`}
+                ? <div className="dispatch-package">
+                  <p className="dispatch-meta" id="package-caption">{issued.shortCode ? `Available on pass ${issued.shortCode}` : "Support planned; pass not issued yet"}</p>
+                  <ul aria-labelledby="package-caption">{issued.services.map(b => <li key={b.id}>
+                    <span>{b.label}</span>
+                    <strong>{cad(b.available, unfunded(issued.state))}</strong>
+                    <small>{b.provider} · fictional partner · {b.allocated == null ? `${money(b.planned)} planned` : `${money(b.allocated)} funded`}</small>
+                  </li>)}</ul>
+                </div>
+                : <GoabFormItem label="Support for this household">
+                  <div className="dispatch-checks" role="group" aria-label={`Support for ${household.firstName}`}>
+                    {services.map(s => <GoabCheckbox key={s.id} name={`service-${household.id}-${s.id}`} text={s.label} description={`${s.provider} · fictional partner`}
                       checked={servicesFor(household).includes(s.id)}
                       onChange={d => {
-                        const selected = servicesFor(household);
-                        setChoices({ ...choices, [household.id]: d.checked ? [...selected, s.id] : selected.filter(id => id !== s.id) });
+                        const chosen = servicesFor(household);
+                        setChoices({ ...choices, [household.id]: d.checked ? [...chosen, s.id] : chosen.filter(id => id !== s.id) });
                         changePlan();
                       }} />)}
                   </div>
@@ -534,75 +478,87 @@ export function Dispatch() {
     </GoabContainer>
 
     <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">3. Dispatch the support, not another form</h3>}>
-      <p>Each selected household gets one demo pass with a scannable QR code. No contact details are collected and no notifications are sent.</p>
-      <GoabFormItem label="Demo handoff">
+      <p>Each selected household gets one Lantern Pass, and its support is funded in Lantern Pay. No contact details are collected and no messages are sent.</p>
+      <GoabFormItem label="Household handoff">
         <GoabRadioGroup name="delivery" value={delivery} onChange={d => { setDelivery(d.value as "digital" | "assisted"); changePlan(); }}>
-          <GoabRadioItem value="digital" label="Digital pass preview" description="Opens on screen or on another device. No message is sent." />
-          <GoabRadioItem value="assisted" label="Assisted / printed pass" description="Reception prints the pass with the household." />
+          <GoabRadioItem value="digital" label="Digital pass" description="The household opens its pass on a phone from the letter. No message is sent." />
+          <GoabRadioItem value="assisted" label="Assisted / printed letter" description="Reception prints the letter, with its QR code and PIN, with the household." />
         </GoabRadioGroup>
       </GoabFormItem>
       {!review
         ? <GoabButton onClick={startReview}>Review dispatch · {pending.length} households</GoabButton>
         : <div className="dispatch-review">
-          <h4>Confirm the simulated dispatch</h4>
-          <p>{pending.length} households · {money(total(breakdown))} in support · {days} {days === 1 ? "day / night" : "days / nights"} · {delivery === "assisted" ? "assisted / printed" : "digital preview"}</p>
+          <h4>Confirm the dispatch</h4>
+          <p>{pending.length} households · {money(total(breakdown))} in support · {days} {days === 1 ? "day / night" : "days / nights"} · {delivery === "assisted" ? "assisted / printed letter" : "digital pass"}</p>
           <GoabFormItem label="Review" error={confirmError}>
-            <GoabCheckbox name="dispatch-confirmed" checked={confirmed} error={!!confirmError} text="I reviewed these synthetic allocations. This creates demo passes only."
+            <GoabCheckbox name="dispatch-confirmed" checked={confirmed} error={!!confirmError} text="I reviewed these synthetic allocations. This issues Lantern Passes and funds Lantern Pay allowances for fictional households."
               onChange={d => { setConfirmed(d.checked); setConfirmError(""); }} />
           </GoabFormItem>
           <GoabButtonGroup alignment="start">
-            <GoabButton disabled={busy} onClick={dispatch}>Dispatch {pending.length} demo passes</GoabButton>
+            <GoabButton disabled={busy} onClick={dispatch}>{busy ? "Dispatching…" : `Dispatch ${pending.length} passes`}</GoabButton>
             <GoabButton type="secondary" onClick={() => { setReview(false); setConfirmError(""); }}>Back to review</GoabButton>
           </GoabButtonGroup>
         </div>}
       <div role="alert">
         {reviewError && <p className="dispatch-inline-error">{reviewError}</p>}
-        {dispatchError && <GoabCallout type="emergency" emphasis="medium" heading="Nothing was dispatched">{dispatchError}</GoabCallout>}
+        {dispatchError && <GoabCallout type="emergency" emphasis="medium" heading={dispatchError.heading}>{dispatchError.text}</GoabCallout>}
+        {incomplete.length > 0 && <GoabCallout type="important" emphasis="medium" heading="Dispatch not complete">
+          <p>{incomplete.length} of {dispatched.length} households are not ready yet. A household is ready only when it has a Lantern Pass and its support is funded in Lantern Pay.</p>
+          <ul className="dispatch-incomplete">{incomplete.map(h => <li key={h.rosterId}>
+            <strong>{h.firstName} · {h.rosterId}:</strong> {h.state === "pending" ? "no pass yet" : "pass issued, support not funded"}{h.error ? `. ${h.error.message}` : ""}
+          </li>)}</ul>
+          {incompleteNote && <p className="dispatch-small">{incompleteNote}</p>}
+          <GoabButton type="secondary" leadingIcon="refresh" disabled={busy} onClick={retry}>Retry incomplete households</GoabButton>
+        </GoabCallout>}
       </div>
     </GoabContainer>
 
     <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">Program visibility</h3>}
-      actions={passes.length ? <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={loadProgram}>Refresh</GoabButton> : undefined}>
-      <p>Service events show where a pass was used, not where a person is now. No GPS, continuous tracking or actual payment.</p>
+      actions={dispatched.length ? <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={loadProgram}>Refresh</GoabButton> : undefined}>
+      <p>Balances come from Lantern Pay and activity from Lantern Pass. A service event shows where a pass was used, not where a person is now. No GPS, continuous tracking or real money.</p>
+      {program?.sources.message && <GoabCallout type="important" emphasis="low" heading="Some figures are unavailable">{program.sources.message}</GoabCallout>}
       <dl className="dispatch-ledger">
-        <div><dt>Allocated to {passes.length} demo passes</dt><dd>{money(program?.totals.issued ?? 0)}</dd></div>
-        <div><dt>Recorded service use (simulated provider payable)</dt><dd>{money(program?.totals.spent ?? 0)}</dd></div>
-        <div><dt>Available support</dt><dd>{money(program?.totals.available ?? 0)}</dd></div>
+        <div><dt>Planned for {dispatched.length} households</dt><dd>{money(totals?.planned ?? 0)}</dd></div>
+        <div><dt>Funded in Lantern Pay</dt><dd>{cad(totals ? totals.allocated : 0)}</dd></div>
+        <div><dt>Used at partners</dt><dd>{cad(totals ? totals.spent : 0)}</dd></div>
+        <div><dt>Available to households</dt><dd>{cad(totals ? totals.available : 0)}</dd></div>
       </dl>
-      {!passes.length ? <p className="dispatch-small">No demo passes yet. After dispatch, provider scans on any device update this view.</p> : <>
+      {!dispatched.length ? <p className="dispatch-small">Nothing dispatched yet. After dispatch, checkouts on any device update this view.</p> : <>
         <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Support by service">
           <GoabTable width="100%">
             <table>
               <caption>Support by service</caption>
-              <thead><tr><th>Service</th><th className="goa-table-number-header">Allocated</th><th className="goa-table-number-header">Used</th><th className="goa-table-number-header">Available</th></tr></thead>
-              <tbody>{program!.totals.byService.filter(s => s.allocated > 0).map(s => <tr key={s.id}><td>{s.label}</td>
-                <td className="goa-table-number-column">{money(s.allocated)}</td><td className="goa-table-number-column">{money(s.spent)}</td><td className="goa-table-number-column">{money(s.available)}</td></tr>)}</tbody>
+              <thead><tr><th>Support</th><th className="goa-table-number-header">Planned</th><th className="goa-table-number-header">Funded</th><th className="goa-table-number-header">Used</th><th className="goa-table-number-header">Available</th></tr></thead>
+              <tbody>{totals!.byService.filter(s => s.planned > 0).map(s => <tr key={s.id}><td>{s.label}</td>
+                <td className="goa-table-number-column">{money(s.planned)}</td><td className="goa-table-number-column">{cad(s.allocated)}</td>
+                <td className="goa-table-number-column">{cad(s.spent)}</td><td className="goa-table-number-column">{cad(s.available)}</td></tr>)}</tbody>
             </table>
           </GoabTable>
         </div>
-        <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Issued demo passes">
+        <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Dispatched households">
           <GoabTable width="100%">
             <table>
-              <caption>Issued demo passes</caption>
-              <thead><tr><th>Household</th><th>Pass code</th><th>Handoff</th><th className="goa-table-number-header">Available</th><th>Resident view</th></tr></thead>
-              <tbody>{passes.map(pass => <tr key={pass.code}>
-                <td>{pass.firstName} · {pass.householdId}</td><td className="dispatch-code">{pass.code}</td>
-                <td>{pass.delivery === "assisted" ? "Assisted / printed" : "Digital preview"}</td>
-                <td className="goa-table-number-column">{money(pass.services.reduce((sum, s) => sum + s.available, 0))}</td>
-                <td><GoabButton type="tertiary" size="compact" onClick={() => { setResidentToken(pass.residentToken); go(3); }}>View pass</GoabButton></td>
+              <caption>Dispatched households</caption>
+              <thead><tr><th>Household</th><th>Pass</th><th>Status</th><th className="goa-table-number-header">Available</th><th>Letter</th></tr></thead>
+              <tbody>{dispatched.map(h => <tr key={h.residentToken}>
+                <td>{h.firstName} · {h.rosterId}<small>{h.delivery === "assisted" ? "Assisted / printed" : "Digital pass"}</small></td>
+                <td className="dispatch-code">{h.shortCode ?? "Not issued"}{h.replaced && <small>Replaced at a service desk</small>}</td>
+                <td><StateBadge household={h} /></td>
+                <td className="goa-table-number-column">{cad(sumOf(h.services, "available"), unfunded(h.state))}</td>
+                <td><GoabButton type="tertiary" size="compact" onClick={() => { setResidentToken(h.residentToken); go(3); }}>View letter</GoabButton></td>
               </tr>)}</tbody>
             </table>
           </GoabTable>
         </div>
-        {!program!.events.length ? <p className="dispatch-small">No service events yet. A provider scan records a service, lowers the pass balance and adds a simulated payable here.</p> :
-          <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Recorded service events">
+        {!program!.events.length ? <p className="dispatch-small">No service use yet. A Lantern Pay checkout charge lowers the household balance and appears here.</p> :
+          <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Recorded service use">
             <GoabTable width="100%">
               <table>
-                <caption>Recorded demo events · fictional providers · payable simulated, not settled</caption>
-                <thead><tr><th>Time</th><th>Pass reference</th><th>Service and provider</th><th className="goa-table-number-header">Provider payable</th></tr></thead>
-                <tbody>{[...program!.events].reverse().map((event, i) => <tr key={`${event.at}-${i}`}>
-                  <td>{time(event.at)}</td><td className="dispatch-code">{event.code}</td><td>{event.serviceLabel}<small>{event.provider}</small></td>
-                  <td className="goa-table-number-column">{money(event.amount)}</td>
+                <caption>Service use recorded in Lantern Pay · fictional partners · demo transactions</caption>
+                <thead><tr><th>When</th><th>Pass</th><th>Support and partner</th><th className="goa-table-number-header">Amount</th></tr></thead>
+                <tbody>{program!.events.map((event, i) => <tr key={`${event.at}-${i}`}>
+                  <td>{when(event.at)}</td><td className="dispatch-code">{event.shortCode ?? event.rosterId}</td><td>{event.serviceLabel}<small>{event.provider}</small></td>
+                  <td className="goa-table-number-column">{money(event.amount)}{event.status === "reversed" && <small>Reversed</small>}</td>
                 </tr>)}</tbody>
               </table>
             </GoabTable>
@@ -611,27 +567,34 @@ export function Dispatch() {
     </GoabContainer>
   </>;
 
+  const passFact = (h: Household) => {
+    const d = issuedFor(h.id);
+    if (!d) return "Not dispatched";
+    if (d.state === "pending") return "Dispatch incomplete: no pass yet";
+    return `Pass issued${d.state === "ready" ? "" : ", funding pending"}; no clinical clearance implied`;
+  };
   const ems = <>
     <div className="dispatch-view-intro">
       <h2 id="dispatch-view-heading" tabIndex={-1}>Support needs for EMS review</h2>
       <p className="dispatch-lead">Reported logistics and equipment needs, kept apart from funding. All details are fictional and unverified.</p>
     </div>
     <GoabCallout type="important" emphasis="medium" heading="Coordination prompts, not clinical triage">
-      These synthetic reports do not establish acuity, equipment readiness or a safe evacuation route. A trained professional must verify every detail. This demo does not contact EMS.
+      These synthetic reports do not establish acuity, equipment readiness or a safe evacuation route. A trained professional must verify every detail. This portal does not contact EMS, and these notes are never sent to Lantern Pass, Lantern Pay or partners.
     </GoabCallout>
     {!households.length
       ? <EmptyView heading="No area roster yet" action="Select an area" onAction={() => go(1)}>Generate an area roster in Government to preview its support handoffs.</EmptyView>
       : <>
         <h3>{needsReview.length} households with reported support needs</h3>
         <p className="dispatch-small">No diagnoses, medication doses or continuous locations are collected. Assembly points are fictional requested pickup locations, not confirmed whereabouts.</p>
-        <div className="dispatch-handoffs">{needsReview.map(h => <GoabContainer key={h.id} accent="thin" padding="compact"
-          heading={<h4 className="dispatch-container-heading">{h.id} · {h.people} {h.people === 1 ? "person" : "people"}</h4>} actions={<GoabBadge type="important" content="Verify" />}>
+        <div className="dispatch-handoffs">{needsReview.map(h => <GoabContainer key={h.id} accent="thin" padding="compact">
+          {/* Thin GoA containers hide their heading slot, so the card heading lives in the content. */}
+          <div className="dispatch-card-header"><h4 className="dispatch-card-heading">{h.id} · {h.people} {h.people === 1 ? "person" : "people"}</h4><GoabBadge type="important" content="Verify" /></div>
           <Flags household={h} />
           <p>{h.handoff}</p>
           <dl className="dispatch-facts">
             <div><dt>Requested pickup</dt><dd>{h.pickup}</dd></div>
             <div><dt>Communication</dt><dd>{h.language}</dd></div>
-            <div><dt>Pass</dt><dd>{issuedFor(h.id) ? "Demo pass issued; no clinical clearance implied" : "Not dispatched"}</dd></div>
+            <div><dt>Pass</dt><dd>{passFact(h)}</dd></div>
           </dl>
         </GoabContainer>)}</div>
       </>}
@@ -640,33 +603,26 @@ export function Dispatch() {
   const resident = <>
     <div className="dispatch-view-intro">
       <h2 id="dispatch-view-heading" tabIndex={-1}>Your household. One pass.</h2>
-      <p className="dispatch-lead">Support selected for the household, ready to show at a participating provider in this demo.</p>
+      <p className="dispatch-lead">The household's letter: one Lantern Pass with the support government funded. Open it on a phone, print it, or show it at a service desk or checkout.</p>
     </div>
-    {!selectedPass
-      ? <EmptyView heading="No demo passes yet" action="Open Government view" onAction={() => go(1)}>Select an area, review household support and dispatch demo passes in the Government view.</EmptyView>
+    {!selected
+      ? <EmptyView heading="Nothing dispatched yet" action="Open Government view" onAction={() => go(1)}>Select an area, review household support and dispatch in the Government view.</EmptyView>
       : <div className="dispatch-resident-layout">
-        <GoabFormItem label="Fictional household" helpText="Demo selector, not resident sign-in.">
-          <GoabDropdown key={passes.map(p => p.residentToken).join()} name="resident-pass" value={selectedPass.residentToken} width="100%" onChange={d => setResidentToken(d.value ?? "")}>
-            {passes.map(pass => <GoabDropdownItem key={pass.residentToken} value={pass.residentToken} label={`${pass.firstName} · ${pass.householdId}`} />)}
+        <GoabFormItem label="Fictional household" helpText="Preview selector for staff, not resident sign-in.">
+          <GoabDropdown key={dispatched.map(h => h.residentToken).join()} name="resident-pass" value={selected.residentToken} width="100%" onChange={d => setResidentToken(d.value ?? "")}>
+            {dispatched.map(h => <GoabDropdownItem key={h.residentToken} value={h.residentToken} label={`${h.firstName} · ${h.rosterId}`} />)}
           </GoabDropdown>
         </GoabFormItem>
-        <ResidentPass key={selectedPass.residentToken} token={selectedPass.residentToken} level={3}
-          onTry={code => { setProviderCode(code); setProviderKey(k => k + 1); go(4); }} />
+        <ResidentPass key={selected.residentToken} token={selected.residentToken} level={3} providers={() => go(4)} />
       </div>}
   </>;
 
   const provider = <>
     <div className="dispatch-view-intro">
       <h2 id="dispatch-view-heading" tabIndex={-1}>Provide a service. Scan one pass.</h2>
-      <p className="dispatch-lead">See only the allowance for your service. No household names, needs, medical notes or home locations.</p>
+      <p className="dispatch-lead">Partners scan the household's Lantern Pass QR in the existing Lantern Pass service desk and Lantern Pay checkout.</p>
     </div>
-    <div className="dispatch-provider-layout">
-      <div>
-        {!passes.length && <p className="dispatch-small">No passes in this program yet. Dispatch in Government first, or scan a demo pass created on another device.</p>}
-        <ProviderScanner key={providerKey} initialCode={providerCode} onRecorded={loadProgram} />
-      </div>
-      <aside aria-label="Provider phone handoff"><HandoffQr target="provider" /></aside>
-    </div>
+    <ProviderGuide />
   </>;
 
   return <div className="dispatch-app">
@@ -674,14 +630,14 @@ export function Dispatch() {
       <div className="dispatch-title">
         <div>
           <h1>Plan support. Dispatch one pass.</h1>
-          <p className="dispatch-lead">Government selects the area and the support. Each household gets one pass. Providers scan it, and the program sees the service delivered.</p>
+          <p className="dispatch-lead">Government selects the area and the support. Each household gets one Lantern Pass with support funded in Lantern Pay. Partners scan the same pass, and the program sees the service delivered.</p>
         </div>
-        <GoabButton type="secondary" disabled={busy} onClick={startOver}>Start a new dispatch</GoabButton>
+        <GoabButton type="secondary" disabled={busy} onClick={() => dispatched.length ? setStarting(true) : startNew()}>Start a new dispatch</GoabButton>
       </div>
       <ScopeNote />
       <div className="dispatch-notices">
         <div role="status" aria-live="polite">{notice && <GoabCallout type="success" emphasis="low">{notice}</GoabCallout>}</div>
-        <div role="alert">{error && <GoabCallout type="emergency" emphasis="low"><strong>Check the demo program.</strong> {error}</GoabCallout>}</div>
+        <div role="alert">{error && <GoabCallout type="emergency" emphasis="low"><strong>Check the dispatch.</strong> {error}</GoabCallout>}</div>
       </div>
       <div className="dispatch-tabs">
         {/* GoabTabs also forwards bubbling _change events from GoA form controls inside a panel; only tab details switch views. */}
@@ -693,12 +649,12 @@ export function Dispatch() {
       </div>
     </main>
     <DispatchFooter />
-    <GoabModal open={resetting} heading="End this demo program?" onClose={() => setResetting(false)}
+    <GoabModal open={starting} heading="Start a new dispatch?" onClose={() => setStarting(false)}
       actions={<GoabButtonGroup alignment="end">
-        <GoabButton type="secondary" onClick={() => setResetting(false)}>Keep program</GoabButton>
-        <GoabButton variant="destructive" disabled={busy} onClick={reset}>End demo program</GoabButton>
+        <GoabButton type="secondary" onClick={() => setStarting(false)}>Keep this dispatch</GoabButton>
+        <GoabButton onClick={startNew}>Start a new dispatch</GoabButton>
       </GoabButtonGroup>}>
-      <p>Its {passes.length} demo passes stop working on every device, and their service events are cleared. Lantern Pass and Pay are not affected.</p>
+      <p>This dispatch stays on record. Its {dispatched.length} passes and their funded support keep working in Lantern Pass and Lantern Pay. This screen then shows only the new dispatch.</p>
     </GoabModal>
   </div>;
 }
@@ -707,7 +663,7 @@ export function DispatchPassPage({ token }: { token: string }) {
   return <div className="dispatch-app">
     <main id="main" className="dispatch-main dispatch-narrow">
       <h1>Your household. One pass.</h1>
-      <p className="dispatch-lead">A fictional household's demo pass, opened from the dispatch portal.</p>
+      <p className="dispatch-lead">A fictional household's letter from the dispatch portal.</p>
       <ScopeNote />
       <ResidentPass token={token} level={2} />
     </main>
@@ -719,10 +675,9 @@ export function DispatchProviderPage() {
   return <div className="dispatch-app">
     <main id="main" className="dispatch-main dispatch-narrow">
       <h1>Provide a service. Scan one pass.</h1>
-      <p className="dispatch-lead">See only the allowance for your service. No household names, needs, medical notes or home locations.</p>
+      <p className="dispatch-lead">Partners scan the household's Lantern Pass QR in the existing Lantern Pass service desk and Lantern Pay checkout.</p>
       <ScopeNote />
-      <h2>Scan or enter a pass</h2>
-      <ProviderScanner />
+      <ProviderGuide />
     </main>
     <DispatchFooter />
   </div>;

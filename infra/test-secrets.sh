@@ -48,6 +48,27 @@ gate_env=$(azl() { fqdn_stub "$@"; }; lantern_gate_env group)
   fail "unexpected gate environment: $gate_env"
 gate_env=$(azl() { echo ""; }; lantern_gate_env group 2>/dev/null) && fail "missing ingress must fail"
 
+# Database URLs: postgres:// with a host and database name; longer than a passcode, still no quotes or spaces.
+db() {
+  local want=$1 got=0; shift
+  printf '%s\n' "$@" >"$work/file"
+  rm -f "$work/applied"
+  (LANTERN_SECRETS_FILE="$work/file"; lantern_ensure_database pay group app check) >"$work/out" 2>&1 || got=1
+  [[ $got == "$want" ]] || fail "expected database status $want for: $* ($(cat "$work/out"))"
+}
+on_app=""
+long_url="postgresql://lantern_pay:$(printf 'p%.0s' {1..140})@db.example.test:5432/lantern_pay?sslmode=require"
+db 0 "PAY_DATABASE_URL=$long_url"
+db 0 'PAY_DATABASE_URL=postgres://u:p@db.example.test/lantern_pay'
+db 1 'PAY_DATABASE_URL=postgresql://u:p@db.example.test:5432/'
+db 1 'PAY_DATABASE_URL=mysql://u:p@db.example.test/lantern_pay'
+db 1 'PAY_DATABASE_URL="postgres://u:p@db.example.test/lantern_pay"'
+db 1 'APP_DATABASE_URL=postgres://u:p@db.example.test/lantern_app'
+on_app="pay-database-url"
+db 0 '# stored already'
+unset PAY_DATABASE_URL
+[[ $(lantern_database_env pay) == "DATABASE_URL=secretref:pay-database-url" ]] || fail "unexpected database env: $(lantern_database_env pay)"
+
 # release: only after promotion, and it deactivates every other revision.
 mkdir "$work/bin" "$work/private"
 cat >"$work/bin/az" <<'STUB'

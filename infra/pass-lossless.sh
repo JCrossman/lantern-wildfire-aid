@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Lossless lantern-pass rollout. Holder state lives only on the running replica
+# Lossless lantern-pass rollout. A file-based release keeps holder state only on the running replica
 # (/srv/pass/.data/pass.json and wallet-registrations.json), so a new revision must
 # start from an exact, hash-verified copy. Only hashes and counts are printed.
+#
+# Moving to PostgreSQL uses the same steps: the candidate gets DATABASE_URL (secret pass-database-url, from
+# PASS_DATABASE_URL), imports the restored file pair once into an unwritten database, and never writes files.
+# stage, verify and promote then also check the database document against the snapshot, byte for byte, and that
+# nothing has written to it since the import (infra/pass-db-check.mts; needs network access to the server).
+# LANTERN_NO_DATABASE=1 stages a file-based release instead.
 #
 #   infra/pass-lossless.sh status
 #   infra/pass-lossless.sh prepare            # Multiple revision mode, traffic pinned to the serving revision
@@ -12,7 +18,8 @@
 #   infra/pass-lossless.sh restage            # restart candidate after a fresh snapshot + arm
 #   LANTERN_PAUSE_CONFIRMED=yes infra/pass-lossless.sh promote
 #   infra/pass-lossless.sh release            # deactivate every revision except the promoted one (ends rollback)
-#   infra/pass-lossless.sh disarm             # replace restore secrets so a later restart fails closed
+#   infra/pass-lossless.sh disarm             # replace restore secrets: a later restart fails closed, or with a
+#                                             # database loads it without importing
 #
 # Requires LANTERN_PRIVATE_DIR outside the repository. Never commit or share its contents.
 set -euo pipefail
@@ -65,6 +72,14 @@ rcheck() {
   return 1
 }
 expected() { [[ -s "$private/hashes.txt" ]] || die "no snapshot; run snapshot first"; cat "$private/hashes.txt"; }
+# db_check unwritten|imported: compare the Pass database with the private snapshot (prints counts and short hashes only).
+db_check() {
+  local url
+  url=$(lantern_secret_value PASS_DATABASE_URL) || return 1
+  [[ -n "$url" ]] || die "set PASS_DATABASE_URL (environment or LANTERN_SECRETS_FILE) to check the Pass database"
+  DATABASE_URL="$url" "$root/app/node_modules/.bin/tsx" "$root/infra/pass-db-check.mts" "$1" "$private"
+}
+uses_db() { [[ $(azl containerapp revision show -g "$group" -n "$app" --revision "$1" --query "length(properties.template.containers[0].env[?name=='DATABASE_URL'])" -o tsv) == 1 ]]; }
 mode() { azl containerapp show -g "$group" -n "$app" --query properties.configuration.activeRevisionsMode -o tsv; }
 traffic() { azl containerapp ingress traffic show -g "$group" -n "$app" -o json; }
 incumbent() {
@@ -155,6 +170,12 @@ stage)
   before=$(replicas "$inc")
   lantern_ensure_gate "$group" "$app" apply || die "access gate secrets unavailable"
   gate_env=$(lantern_gate_env "$group") || die "could not read the public origins for the access gate"
+  no_db=${LANTERN_NO_DATABASE:-0}
+  if [[ "$no_db" == 1 ]]; then echo "No database (file-based release)."
+  else
+    lantern_ensure_database pass "$group" "$app" apply || die "Pass database URL unavailable"
+    db_check unwritten || die "the Pass database would not import this snapshot"
+  fi
   [[ $(incumbent) == "$inc" && $(replicas "$inc") == "$before" ]] || die "serving revision or replica changed while setting secrets"
   suffix="c$(sed -E 's#.*:([0-9a-f]{7}).*#\1#' <<<"$image")-$(openssl rand -hex 5)"
   read -r -d '' boot <<'SH' || true
@@ -164,6 +185,8 @@ d=/srv/pass/.data
 mkdir -p "$d"
 restore() {
   if [ -e "$d/$2" ]; then return 0; fi
+  # With a database the files are only a one-time import; once disarmed, start from the database alone.
+  if [ -n "${DATABASE_URL:-}" ] && [ "$1" = "disarmed:" ]; then return 0; fi
   sum=${1%%:*}
   printf '%s' "${1#*:}" | base64 -d > "$d/.$2.gz"
   gzip -dc "$d/.$2.gz" > "$d/.$2.tmp"
@@ -174,20 +197,21 @@ restore() {
 restore "${LANTERN_RESTORE_STATE:?}" pass.json
 restore "${LANTERN_RESTORE_WALLET:?}" wallet-registrations.json
 unset LANTERN_RESTORE_STATE LANTERN_RESTORE_WALLET
-echo "lantern-pass: verified state restored"
+echo "lantern-pass: verified state restored${DATABASE_URL:+ (or held in the database)}"
 exec npm start
 SH
   body="$private/template.json"
   id=$(azl containerapp show -g "$group" -n "$app" --query id -o tsv)
   azl rest --method get --url "https://management.azure.com$id?api-version=$api" |
-    IMAGE="$image" SUFFIX="$suffix" BOOT="$boot" NO_DESK="$no_desk" GATE_ENV="$gate_env" node -e '
+    IMAGE="$image" SUFFIX="$suffix" BOOT="$boot" NO_DESK="$no_desk" NO_DB="$no_db" GATE_ENV="$gate_env" node -e '
       const strip = v => Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, strip(x)])) : v;
       const t = strip(JSON.parse(require("fs").readFileSync(0)).properties.template); const c = t.containers[0];
       c.image = process.env.IMAGE; c.command = ["/bin/sh"]; c.args = ["-c", process.env.BOOT];
       const gate = process.env.GATE_ENV.split("\n").filter(Boolean).map(l => { const i = l.indexOf("="), name = l.slice(0, i), v = l.slice(i + 1); return v.startsWith("secretref:") ? { name, secretRef: v.slice(10) } : { name, value: v }; });
-      c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_") && e.name !== "DESK_PASSCODE" && !gate.some(g => g.name === e.name));
+      c.env = (c.env || []).filter(e => !e.name.startsWith("LANTERN_RESTORE_") && e.name !== "DESK_PASSCODE" && e.name !== "DATABASE_URL" && !gate.some(g => g.name === e.name));
       c.env.push(...gate);
       if (process.env.NO_DESK !== "1") c.env.push({ name: "DESK_PASSCODE", secretRef: "desk-passcode" });
+      if (process.env.NO_DB !== "1") c.env.push({ name: "DATABASE_URL", secretRef: "pass-database-url" });
       c.env.push({ name: "LANTERN_RESTORE_STATE", secretRef: "pass-restore-state" }, { name: "LANTERN_RESTORE_WALLET", secretRef: "pass-restore-wallet" });
       t.revisionSuffix = process.env.SUFFIX;
       process.stdout.write(JSON.stringify({ properties: { template: t } }));' > "$body"
@@ -210,7 +234,9 @@ verify)
   echo "candidate:"; short <<<"$c"
   echo "incumbent:"; short <<<"$i"
   [[ "$c" == "$exp" ]] || die "candidate state differs from the snapshot"
-  rcheck "$cand" "wget -qO- http://127.0.0.1:$port/healthz" '"ok":true' || die "candidate healthz failed"
+  db=0; uses_db "$cand" && db=1
+  healthy='"ok":true'; [[ "$db" == 1 ]] && healthy='"storage":"postgres"'
+  rcheck "$cand" "wget -qO- http://127.0.0.1:$port/healthz" "$healthy" || die "candidate healthz failed (expected $healthy)"
   rcheck "$cand" "wget -qO- http://127.0.0.1:$port/api/wallet/availability" '"apple":true' || die "candidate Apple Wallet unavailable"
   canonical=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
   # Behind the access gate an unauthorised visit to the main host is sent to the app hub to enter the token.
@@ -223,6 +249,7 @@ verify)
   health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/healthz")
   [[ "$guard" == 421 && "$write" == 421 && "$health" == 200 ]] || die "candidate revision hostname is not blocked (/ $guard, write $write, healthz $health)"
   [[ $(hashes "$cand") == "$exp" ]] || die "candidate state changed during verification"
+  if [[ "$db" == 1 ]]; then db_check imported || die "candidate database differs from the snapshot or has writes since its import"; fi
   echo "Candidate healthy, apple:true, serves the canonical host$behind; its revision hostname returns / $guard, write $write, healthz $health."
   if [[ "$i" == "$exp" ]]; then echo "Incumbent unchanged since snapshot: promote can proceed under a pause."
   else echo "Incumbent has newer writes: under a pause run snapshot, arm, restage, verify."; fi
@@ -239,16 +266,20 @@ promote)
   inc=$(incumbent); cand=$(candidate); exp=$(expected)
   [[ $(hashes "$inc") == "$exp" ]] || die "incumbent changed since the snapshot; re-snapshot, arm, restage, verify"
   [[ $(hashes "$cand") == "$exp" ]] || die "candidate state differs from the snapshot"
+  db=0; uses_db "$cand" && db=1
+  if [[ "$db" == 1 ]]; then db_check imported || die "candidate database differs from the snapshot or has writes since its import"; fi
   azl containerapp ingress traffic set -g "$group" -n "$app" --revision-weight "$cand=100" "$inc=0" -o none
   echo "Traffic switched to $cand at $(date -u +%H:%M:%SZ); draining 45 s."
   sleep 45
   post_inc=$(hashes "$inc"); post_cand=$(hashes "$cand")
   [[ "$post_inc" == "$exp" ]] || die "a write reached $inc after the final check; it is not on the candidate. Keep the pause; operator decision required (no automatic rollback)."
-  [[ "$post_cand" == "$exp" ]] || die "candidate already has new writes; the pause was not held"
+  if [[ "$db" == 1 ]]; then db_check imported || die "candidate database already has new writes; the pause was not held"
+  else [[ "$post_cand" == "$exp" ]] || die "candidate already has new writes; the pause was not held"; fi
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)/")
   [[ "$code" == 200 ]] || die "canonical host returned $code after the switch; candidate is still unwritten, so traffic can be returned to $inc"
   echo "Promoted. Incumbent and candidate both equal the snapshot after drain; canonical host 200. $inc stays active at 0% until released."
   echo "Old revisions still answer on their own addresses with their old sign-in rules. Once satisfied, run release."
+  if [[ "$db" == 1 ]]; then echo "Returning traffic to $inc after writes reach the database would drop those writes; release ends that option."; fi
   ;;
 release)
   inc=$(incumbent); cand=$(candidate)

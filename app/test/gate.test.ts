@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../server/api.js";
+import { dispatchService } from "./fake-lantern.js";
 import { createGate, gateConfigFromEnv } from "../server/gate.js";
 import type { GateConfig } from "../server/gate.js";
 
@@ -253,7 +254,7 @@ describe("gate configuration", () => {
 
 describe("App behind the access gate", () => {
   it("guards pages, assets and APIs, keeps health checks open, and lets a dispatch QR skip the token once", async () => {
-    const app = createApp(undefined, { gate: createGate({ token: TOKEN, key: KEY, hub: HUB, origins: [HUB, PASS, PAY, PATHS] }) });
+    const app = createApp(undefined, { gate: createGate({ token: TOKEN, key: KEY, hub: HUB, origins: [HUB, PASS, PAY, PATHS] }), dispatch: { service: dispatchService().service } });
     const host = new URL(HUB).host;
     const get = (path: string) => request(app).get(path).set("Host", host).set("X-Forwarded-Proto", "https");
     const prompt = await get("/dispatch").expect(200);
@@ -267,14 +268,16 @@ describe("App behind the access gate", () => {
       .type("form").send({ token: TOKEN, return: `${HUB}/dispatch` }).expect(303);
     expect(signIn.headers.location).toBe(`${HUB}/dispatch`);
     const cookie = String(signIn.headers["set-cookie"]).split(";")[0];
-    await request(app).post("/api/dispatch/programs").set("Host", host).set("Cookie", cookie).expect(201);
+    const order = { days: 1, delivery: "digital", households: [{ householdId: "PINE-02", services: ["groceries"] }] };
+    const dispatched = await request(app).post("/api/dispatch/programs").set("Host", host).set("Cookie", cookie).send(order).expect(201);
+    const residentToken = dispatched.body.program.households[0].residentToken;
     const handoff = await request(app).post("/api/dispatch/handoff").set("Host", host).set("X-Forwarded-Proto", "https")
-      .set("Cookie", cookie).send({ target: "provider" }).expect(200);
+      .set("Cookie", cookie).send({ target: "letter", residentToken }).expect(200);
     const link = new URL(handoff.body.url);
-    expect(`${link.origin}${link.pathname}`).toBe(`${HUB}/dispatch/provider`);
+    expect(`${link.origin}${link.pathname}`).toBe(`${HUB}/dispatch/pass/${residentToken}`);
 
     const phone = await get(`${link.pathname}${link.search}`).expect(303);
-    expect(phone.headers.location).toBe("/dispatch/provider");
+    expect(phone.headers.location).toBe(`/dispatch/pass/${residentToken}`);
     expect(String(phone.headers["set-cookie"])).toMatch(/^lantern_access=/);
   });
 });

@@ -1,18 +1,26 @@
 import { test, expect } from '@playwright/test';
-import { expectNoOwnAxeViolations as noAxeViolations, setChecked } from './helpers.mjs';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { expectNoOwnAxeViolations as noAxeViolations, noAccess, passcode, phone, setChecked, url } from './helpers.mjs';
+import { offerCameraFrame } from './live-observation.mjs';
 
-const app = process.env.DISPATCH_PREVIEW_URL || 'http://127.0.0.1:4481';
+const app = process.env.DISPATCH_PREVIEW_URL || url.app;
 const shots = process.env.DISPATCH_SHOTS;
+// Dispatch writes new fictional households, passes and allowances. Locally that is fine; elsewhere it needs explicit consent.
+const local = [app, url.pass, url.pay].every(u => /^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(u));
+const mutating = local || process.env.LANTERN_QA_MUTATE === '1';
+// Path to a script that can stop and start the local services (`svc.sh stop|start app|pass|pay`).
+const services = process.env.DISPATCH_SERVICES;
 test.use({ hasTouch: true });
 
 const roster = page => page.getByRole('region', { name: 'Synthetic household roster' }).locator('tbody tr');
 const notice = page => page.locator('.dispatch-notices [role=status]');
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
+const ledger = (page, term) => page.locator('.dispatch-ledger > div').filter({ hasText: term }).locator('dd');
 const fitsWidth = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+const digits = async (page, value) => { for (const d of value) await page.getByRole('button', { name: d, exact: true }).click(); };
+// Nothing a partner or desk sees may reveal reported health needs, names or roster ids.
+const medical = /oxygen|concentrator|refrigerat|medication|wheelchair|walker|powered|mobility|EMS/;
+const sensitive = new RegExp(`${medical.source}|Maya|PINE-0`, 'i');
 
 async function mapPosition(page, [x, y]) {
   const map = page.getByRole('group', { name: 'Fictional affected-area map', exact: true });
@@ -33,13 +41,20 @@ async function dispatchPineCrossing(page) {
   await page.getByRole('button', { name: 'Generate synthetic households' }).click();
   await page.getByRole('button', { name: 'Review dispatch · 6 households' }).click();
   await setChecked(page.getByRole('checkbox', { name: /I reviewed these synthetic allocations/ }));
-  await page.getByRole('button', { name: 'Dispatch 6 demo passes', exact: true }).click();
-  await expect(notice(page)).toContainText('6 demo passes dispatched. No messages were sent.');
+  await page.getByRole('button', { name: 'Dispatch 6 passes', exact: true }).click();
 }
-async function useMoney(page, amount) {
-  await page.getByRole('textbox', { name: 'Service amount (CAD)' }).fill(amount);
-  await setChecked(page.getByRole('checkbox', { name: /pass holder is present/ }));
-  await page.getByRole('button', { name: 'Record demo service' }).click();
+// Opens a handoff QR's link (desk, checkout or the household's own pass) the way a second device would.
+async function handoffUrl(scope, title) {
+  const card = scope.locator('.dispatch-handoff').filter({ hasText: title });
+  await card.getByRole('button', { name: 'Show QR code' }).click();
+  await expect(card.locator('img.dispatch-qr')).toBeVisible();
+  return card.getByRole('link', { name: 'Open on this device' }).getAttribute('href');
+}
+async function programId(page) { return page.evaluate(() => localStorage.getItem('lantern-dispatch-program')); }
+async function program(page) {
+  const res = await page.request.get(`${app}/api/dispatch/program`, { headers: { 'x-dispatch-program': await programId(page) } });
+  expect(res.ok()).toBe(true);
+  return res.json();
 }
 
 for (const width of [1440, 390]) {
@@ -52,7 +67,7 @@ for (const width of [1440, 390]) {
     await expect(roster(page)).toHaveCount(1);
     await expect(page.locator('.cost-total')).toContainText('$1,025.00');
     await page.getByRole('button', { name: 'Review dispatch · 1 households' }).click();
-    await expect(page.getByRole('heading', { name: 'Confirm the simulated dispatch' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Confirm the dispatch' })).toBeVisible();
     // Widen the top-right corner: Samir's fixed point now falls inside, and the pending review closes.
     const start = await mapPosition(page, [150, 60]);
     const end = await mapPosition(page, [285, 60]);
@@ -63,7 +78,7 @@ for (const width of [1440, 390]) {
     await expect(roster(page)).toHaveCount(2);
     await expect(page.locator('.cost-total')).toContainText('$2,185.00');
     await expect(page.getByRole('button', { name: 'Review dispatch · 2 households' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Confirm the simulated dispatch' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Confirm the dispatch' })).toHaveCount(0);
     const boundary = await page.locator('.map-boundary').getAttribute('points');
     await tab(page, 'EMS').click();
     await expect(page.locator('.dispatch-handoffs goa-container')).toHaveCount(2);
@@ -108,158 +123,249 @@ for (const width of [1440, 390]) {
     await fitsWidth(page);
   });
 
-  test(`dispatch, resident pass and provider scan stay in step at ${width}px`, async ({ page }) => {
-    const external = [];
-    // GoA's design-system stylesheet loads its official fonts; any other off-site request would be a data or service call.
-    const goaFonts = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net)\//;
-    page.on('request', request => { const url = request.url(); if (!url.startsWith(app) && !url.startsWith('data:') && !goaFonts.test(url)) external.push(url); });
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${app}/dispatch`);
-    await expect(page.getByRole('heading', { name: 'Plan support. Dispatch one pass.' })).toBeVisible();
-    await page.getByRole('checkbox', { name: 'Riverbank', exact: true }).focus();
-    await page.keyboard.press('Space');
-    await page.getByRole('button', { name: 'Generate synthetic households' }).click();
-    await expect(roster(page)).toHaveCount(11);
-    await expect(notice(page)).toContainText('Generated 11 fictional households');
-    await setChecked(page.getByRole('checkbox', { name: 'Include RIVER-05' }), false);
-    await page.getByRole('button', { name: 'Maya · PINE-01' }).click();
-    await setChecked(page.locator('.dispatch-household').getByRole('checkbox', { name: /^Pet support/ }), false);
-    await setChecked(page.getByRole('radio', { name: 'Assisted / printed pass' }));
-    if (shots) {
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await page.screenshot({ path: `${shots}/dispatch-plan-${width}.png` });
-    }
-    await page.getByRole('button', { name: 'Review dispatch · 10 households' }).click();
-    await page.getByRole('button', { name: 'Dispatch 10 demo passes', exact: true }).click();
-    await expect(page.getByText('Confirm you reviewed these synthetic allocations.')).toBeVisible();
-    await setChecked(page.getByRole('checkbox', { name: /I reviewed these synthetic allocations/ }));
-    await page.getByRole('button', { name: 'Dispatch 10 demo passes', exact: true }).click();
-    await expect(notice(page)).toContainText('10 demo passes dispatched. No messages were sent.');
-    await expect(page.getByRole('button', { name: 'Review dispatch · 0 households' })).toBeVisible();
-    await expect(page.locator('.dispatch-ledger')).toContainText('Allocated to 10 demo passes');
-    if (shots) await page.screenshot({ path: `${shots}/dispatch-${width}.png`, fullPage: true });
-    await noAxeViolations(page);
-
-    await tab(page, 'EMS').click();
-    await expect(page.getByRole('heading', { name: 'Support needs for EMS review' })).toBeVisible();
-    await expect(page.getByText('Backup supply and power availability unverified.', { exact: false }).first()).toBeVisible();
-    await expect(page.locator('.dispatch-handoffs')).not.toContainText('$');
-    if (shots) await page.screenshot({ path: `${shots}/ems-${width}.png`, fullPage: true });
-    await noAxeViolations(page);
-
-    await tab(page, 'Resident').click();
-    const pass = page.locator('main .dispatch-pass');
-    await expect(pass).toContainText('DEMO-PINE-01-');
-    await expect(pass).toContainText('Assisted handoff selected');
-    await expect(pass).not.toContainText('Pet support');
-    await expect(pass).not.toContainText('oxygen');
-    await expect(pass).toContainText('$210.00');
-    await expect(pass.getByRole('img', { name: /QR code for demo pass DEMO-PINE-01-/ })).toBeVisible();
-    if (shots) await pass.screenshot({ path: `${shots}/resident-pass-${width}.png` });
-    await noAxeViolations(page);
-    await page.emulateMedia({ media: 'print' });
-    await expect(page.locator('.dispatch-print-root .dispatch-pass')).toBeVisible();
-    await expect(page.locator('goa-app-header')).toBeHidden();
-    await expect(page.locator('main')).toBeHidden();
-    await page.emulateMedia({ media: 'screen' });
-    await expect(page.locator('.dispatch-print-root')).toBeHidden();
-
-    await page.getByRole('button', { name: 'Try this pass at a provider' }).click();
-    await expect(page.getByRole('heading', { name: 'Provide a service. Scan one pass.' })).toBeFocused();
-    await page.getByRole('button', { name: 'Check pass' }).click();
-    const result = page.locator('.dispatch-provider-flow goa-container');
-    await expect(result).toContainText('$210.00');
-    await expect(page.locator('main')).not.toContainText('oxygen');
-    await expect(page.locator('main')).not.toContainText('Maya');
-    await useMoney(page, '9999');
-    await expect(page.getByText('Not recorded. Only $210.00 is available for this service.')).toBeVisible();
-    await useMoney(page, '43.18');
-    await expect(page.locator('.dispatch-provider-flow [role=status]')).toContainText('No payment was made');
-    await expect(result).toContainText('$166.82');
-    if (shots) await page.screenshot({ path: `${shots}/provider-${width}.png`, fullPage: true });
-    await noAxeViolations(page);
-
-    await tab(page, 'Government').click();
-    const events = page.getByRole('region', { name: 'Recorded service events' });
-    await expect(events.locator('tbody tr')).toHaveCount(1);
-    await expect(events).toContainText('Northfield Market');
-    await expect(page.locator('.dispatch-ledger')).toContainText('$43.18');
-    await page.reload();
-    await expect(page.locator('.dispatch-ledger')).toContainText('Allocated to 10 demo passes');
-    await expect(page.getByRole('region', { name: 'Recorded service events' }).locator('tbody tr')).toHaveCount(1);
-    await fitsWidth(page);
-    expect(external).toEqual([]);
-  });
 }
 
-test('a pass QR scanned by another device camera updates the resident and program views', async ({ browser, playwright }) => {
-  const gov = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-  await dispatchPineCrossing(gov);
-  await tab(gov, 'Resident').click();
-  const passUrl = await gov.getByRole('link', { name: 'Open this pass on its own page' }).getAttribute('href');
-  await gov.getByRole('button', { name: 'Show QR code' }).click();
-  await expect(gov.getByRole('img', { name: 'QR code that opens this pass on another device' })).toBeVisible();
-
-  // The resident opens the pass on a separate phone context: no shared browser storage.
-  const resident = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
-  await resident.goto(`${app}${passUrl}`);
-  const qr = resident.getByRole('img', { name: /QR code for demo pass DEMO-PINE-/ });
-  await expect(qr).toBeVisible();
-  const code = (await resident.locator('main .dispatch-pass-code strong').textContent()).trim();
-  await expect(resident.getByRole('row', { name: /Food & essentials/ })).toContainText('$210.00');
-  if (shots) await resident.screenshot({ path: `${shots}/pass-phone-390.png`, fullPage: true });
-
-  // Feed the rendered QR pixels into a fake camera for a third, provider device.
-  const dir = mkdtempSync(join(tmpdir(), 'lantern-qr-'));
-  writeFileSync(join(dir, 'qr.png'), await qr.screenshot());
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-loop', '1', '-i', join(dir, 'qr.png'), '-vf', 'scale=320:320,pad=640:480:(ow-iw)/2:(oh-ih)/2:white,format=yuv420p', '-t', '2', '-r', '10', join(dir, 'qr.y4m')]);
-  const cameraBrowser = await playwright.chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${join(dir, 'qr.y4m')}`] });
+test('a newly dispatched household uses one pass at the service desk and checkout, and every view agrees', async ({ browser }) => {
+  test.skip(!mutating, 'Dispatch issues passes and funds allowances: point it at a local stack or set LANTERN_QA_MUTATE=1.');
+  test.setTimeout(240_000);
+  const opened = [];
+  const device = async (options = {}) => { const ctx = await browser.newContext(options); opened.push(ctx); return ctx.newPage(); };
   try {
-    const provider = await (await cameraBrowser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, permissions: ['camera'] })).newPage();
-    await provider.goto(`${app}/dispatch/provider`);
-    await provider.getByRole('button', { name: 'Scan with camera' }).click();
-    const result = provider.locator('.dispatch-provider-flow goa-container');
-    await expect(result).toContainText(`Pass ${code}`, { timeout: 15_000 });
-    await expect(result).toContainText('$210.00');
-    await expect(provider.locator('main')).not.toContainText(/oxygen|Maya|pickup/i);
-    await useMoney(provider, '25.00');
-    await expect(provider.locator('.dispatch-provider-flow [role=status]')).toContainText('No payment was made');
-    await expect(result).toContainText('$185.00');
-    if (shots) await provider.screenshot({ path: `${shots}/provider-phone-390.png`, fullPage: true });
-    await noAxeViolations(provider);
-  } finally { await cameraBrowser.close(); }
+    const gov = await device({ viewport: { width: 1440, height: 900 } });
+    const external = [];
+    // The portal talks only to its own server, which reaches Pass and Pay. GoA's stylesheet loads its official fonts.
+    const goaFonts = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net)\//;
+    gov.on('request', r => { const u = r.url(); if (!u.startsWith(app) && !u.startsWith('data:') && !goaFonts.test(u)) external.push(u); });
+    await gov.goto(`${app}/dispatch`);
+    await expect(gov.getByRole('heading', { name: 'Plan support. Dispatch one pass.' })).toBeVisible();
+    await gov.getByRole('checkbox', { name: 'Riverbank', exact: true }).focus();
+    await gov.keyboard.press('Space');
+    await gov.getByRole('button', { name: 'Generate synthetic households' }).click();
+    await expect(roster(gov)).toHaveCount(11);
+    await expect(notice(gov)).toContainText('Generated 11 fictional households');
+    await setChecked(gov.getByRole('checkbox', { name: 'Include RIVER-05' }), false);
+    await gov.getByRole('button', { name: 'Maya · PINE-01' }).click();
+    await setChecked(gov.locator('.dispatch-household').getByRole('checkbox', { name: /^Pet support/ }), false);
+    await setChecked(gov.getByRole('radio', { name: 'Assisted / printed letter' }));
+    if (shots) { await gov.evaluate(() => window.scrollTo(0, 0)); await gov.screenshot({ path: `${shots}/dispatch-plan-1440.png` }); }
+    await gov.getByRole('button', { name: 'Review dispatch · 10 households' }).click();
+    await gov.getByRole('button', { name: 'Dispatch 10 passes', exact: true }).click();
+    await expect(gov.getByText('Confirm you reviewed these synthetic allocations.')).toBeVisible();
+    await setChecked(gov.getByRole('checkbox', { name: /I reviewed these synthetic allocations/ }));
+    await gov.getByRole('button', { name: 'Dispatch 10 passes', exact: true }).click();
+    await expect(notice(gov)).toContainText('10 households have a Lantern Pass with support funded in Lantern Pay. No messages were sent.', { timeout: 60_000 });
+    await expect(gov.getByRole('button', { name: 'Review dispatch · 0 households' })).toBeVisible();
+    const planned = await ledger(gov, 'Planned for 10 households').textContent();
+    await expect(ledger(gov, 'Funded in Lantern Pay')).toHaveText(planned);
+    await expect(ledger(gov, 'Used at partners')).toHaveText('$0.00');
+    const rows = gov.getByRole('region', { name: 'Dispatched households' }).locator('tbody tr');
+    await expect(rows).toHaveCount(10);
+    await expect(rows.filter({ hasText: 'Pass issued · funded' })).toHaveCount(10);
+    // Each household is a new Lantern Pass record, not a reused demo identity.
+    const before = await program(gov);
+    expect(new Set(before.households.map(h => h.householdId)).size).toBe(10);
+    expect(before.households.every(h => /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(h.shortCode))).toBe(true);
+    if (shots) await gov.screenshot({ path: `${shots}/dispatch-1440.png`, fullPage: true });
+    await noAxeViolations(gov);
 
-  await expect(resident.getByRole('row', { name: /Food & essentials/ })).toContainText('$185.00', { timeout: 12_000 });
-  await expect(resident.locator('.dispatch-events')).toContainText('Northfield Market');
-  if (shots) await resident.screenshot({ path: `${shots}/pass-phone-after-390.png`, fullPage: true });
-  await noAxeViolations(resident);
-  await tab(gov, 'Government').click();
-  await expect(gov.getByRole('region', { name: 'Recorded service events' })).toContainText(code, { timeout: 12_000 });
-  await expect(gov.locator('.dispatch-ledger')).toContainText('$25.00');
+    await tab(gov, 'EMS').click();
+    await expect(gov.getByRole('heading', { name: 'Support needs for EMS review' })).toBeVisible();
+    await expect(gov.getByText('Backup supply and power availability unverified.', { exact: false }).first()).toBeVisible();
+    await expect(gov.locator('.dispatch-handoffs')).not.toContainText('$');
+
+    await tab(gov, 'Resident').click();
+    const letter = gov.locator('main .dispatch-pass');
+    await expect(letter).toContainText("Maya's household support");
+    await expect(letter).toContainText('Assisted handoff');
+    await expect(letter).not.toContainText('Pet support');
+    await expect(letter).not.toContainText('oxygen');
+    const food = letter.getByRole('row', { name: /Food & essentials/ });
+    await expect(food).toContainText('$210.00');
+    const codes = letter.locator('.dispatch-pass-codes dd');
+    const shortCode = (await codes.nth(0).textContent()).trim();
+    const pin = (await codes.nth(1).textContent()).trim();
+    expect(pin).toMatch(/^\d{4}$/);
+    await expect(letter.getByRole('img', { name: `Lantern Pass QR code for pass ${shortCode}` })).toBeVisible();
+    if (shots) await letter.screenshot({ path: `${shots}/resident-letter-1440.png` });
+    await gov.emulateMedia({ media: 'print' });
+    await expect(gov.locator('.dispatch-print-root .dispatch-pass')).toBeVisible();
+    await expect(gov.locator('goa-app-header')).toBeHidden();
+    await gov.emulateMedia({ media: 'screen' });
+    const claim = await handoffUrl(gov.locator('main'), 'Open this pass in Lantern Pass on a phone');
+    expect(new URL(claim).origin).toBe(new URL(url.pass).origin);
+    await noAxeViolations(gov);
+
+    // The household's own phone: a separate browser with no access cookie and no shared storage.
+    const resident = await device({ ...phone, storageState: noAccess });
+    await resident.goto(claim);
+    await resident.waitForURL(/\/pass\/[^/]+$/);
+    const groceries = resident.getByTestId('balance-groceries');
+    await expect(groceries).toHaveText('$210.00');
+    const passQr = resident.getByRole('img', { name: 'Lantern Pass QR code. It contains only your private pass code.' });
+    await expect(passQr).toBeVisible();
+    const qr = await passQr.screenshot();
+    if (shots) await resident.screenshot({ path: `${shots}/pass-phone-390.png`, fullPage: true });
+
+    // The Provider tab hands staff devices to the existing desk and checkout.
+    await tab(gov, 'Provider').click();
+    const deskUrl = await handoffUrl(gov.locator('main'), 'Lantern Pass service desk');
+    const cashierUrl = await handoffUrl(gov.locator('main'), 'Lantern Pay checkout');
+
+    const desk = await device({ ...phone, storageState: noAccess });
+    await desk.goto(deskUrl);
+    await desk.getByLabel('Choose a role').selectOption('reception');
+    await desk.getByRole('button', { name: 'Use this role' }).click();
+    await offerCameraFrame(desk, qr);
+    await desk.getByRole('button', { name: 'Scan with camera' }).click();
+    const deskCode = desk.getByRole('textbox', { name: 'Pass code', exact: true });
+    await expect.poll(() => deskCode.inputValue(), { message: 'The desk camera must decode the phone-rendered pass QR' }).toMatch(/^LP1\./);
+    await desk.getByRole('button', { name: 'Check pass' }).click();
+    const deskResult = desk.locator('.desk-result');
+    await expect(deskResult).toContainText('This check is now visible to the holder.');
+    await expect(deskResult).not.toContainText(sensitive);
+    if (shots) { await deskResult.scrollIntoViewIfNeeded(); await desk.screenshot({ path: `${shots}/desk-phone-390.png` }); }
+
+    const cashier = await device({ ...phone, storageState: noAccess });
+    await cashier.goto(cashierUrl);
+    await offerCameraFrame(cashier, qr);
+    await cashier.getByTestId('merchant-cashier').fill('Alex');
+    await cashier.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));
+    await cashier.getByTestId('merchant-signin').click();
+    const available = cashier.getByTestId('merchant-available');
+    await expect(available, 'The checkout camera must decode the same pass QR').toHaveText('$210.00', { timeout: 20_000 });
+    // The cashier sees only the first name it hands the PIN pad to; never medical or roster details.
+    await expect(cashier.locator('body')).not.toContainText(medical);
+    await expect(cashier.locator('body')).not.toContainText(/PINE-0/);
+    await cashier.getByTestId('merchant-enter-total').click();
+    await digits(cashier, '4318');
+    await cashier.getByTestId('merchant-continue').click();
+    await digits(cashier, pin);
+    await cashier.getByTestId('merchant-confirm').click();
+    await expect(cashier.getByTestId('merchant-remaining')).toHaveText('$166.82');
+    await expect(cashier.getByTestId('merchant-receipt')).toHaveText(/^LP-/);
+    if (shots) await cashier.screenshot({ path: `${shots}/checkout-phone-390.png`, fullPage: true });
+    // More than the household has left is declined and moves nothing.
+    await cashier.getByTestId('merchant-next').click();
+    await expect(available).toHaveText('$166.82');
+    await cashier.getByTestId('merchant-enter-total').click();
+    await digits(cashier, '19000');
+    await cashier.getByTestId('merchant-continue').click();
+    await digits(cashier, pin);
+    await cashier.getByTestId('merchant-confirm').click();
+    await expect(cashier.getByTestId('decline-message')).toContainText('Up to $166.82 is available.');
+    // A code that is not a Lantern Pass is refused. The camera now sees nothing, so the cashier types it.
+    await cashier.evaluate(() => Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: async () => {
+        const blank = document.createElement('canvas');
+        blank.width = blank.height = 64;
+        const ctx = blank.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, 64, 64);
+        return blank.captureStream(1);
+      },
+    }));
+    await cashier.getByTestId('merchant-next').click();
+    await cashier.getByTestId('merchant-code').fill('ZZZZ-ZZZZ');
+    await cashier.getByTestId('merchant-check').click();
+    await expect(cashier.getByTestId('decline-message')).toBeVisible();
+    await expect(cashier.getByRole('heading', { name: 'Not approved' })).toBeVisible();
+
+    // The household's phone, its letter and the program ledger all show the same use.
+    await expect(groceries).toHaveText('$166.82', { timeout: 15_000 });
+    if (shots) await resident.screenshot({ path: `${shots}/pass-phone-after-390.png`, fullPage: true });
+    await tab(gov, 'Resident').click();
+    await expect(gov.locator('main .dispatch-pass').getByRole('row', { name: /Food & essentials/ })).toContainText('$166.82', { timeout: 15_000 });
+    await expect(gov.locator('main .dispatch-events li').first()).toBeVisible({ timeout: 15_000 });
+    await tab(gov, 'Government').click();
+    const events = gov.getByRole('region', { name: 'Recorded service use' });
+    await expect(events.locator('tbody tr')).toHaveCount(1, { timeout: 15_000 });
+    await expect(events).toContainText(shortCode);
+    await expect(events).toContainText('Northfield Market');
+    await expect(events).toContainText('$43.18');
+    await expect(ledger(gov, 'Used at partners')).toHaveText('$43.18');
+    if (shots) await gov.screenshot({ path: `${shots}/program-after-1440.png`, fullPage: true });
+    // A reload reads the same program back from the server: nothing was issued, funded or charged twice.
+    await gov.reload();
+    await expect(ledger(gov, 'Used at partners')).toHaveText('$43.18');
+    const after = await program(gov);
+    expect(after.households.map(h => h.householdId)).toEqual(before.households.map(h => h.householdId));
+    expect(after.totals.allocated).toBe(before.totals.allocated);
+    expect(after.totals.spent).toBe(4318);
+    expect(after.events).toHaveLength(1);
+    await fitsWidth(gov);
+    expect(external).toEqual([]);
+  } finally { for (const ctx of opened) await ctx.close(); }
 });
 
-test('empty views, unknown codes, stale programs and reset are recoverable', async ({ page, browser }) => {
-  await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('lantern-dispatch-program', 'ended-program-000000000000'); localStorage.setItem('unrelated-demo', 'keep'); } });
+test('stale programs, unknown passes and a new dispatch are recoverable', async ({ page, browser }) => {
+  test.skip(!mutating, 'Dispatch issues passes and funds allowances: point it at a local stack or set LANTERN_QA_MUTATE=1.');
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('lantern-dispatch-program', 'no-such-program-00000000');
+    localStorage.setItem('unrelated-demo', 'keep');
+  });
   await page.goto(`${app}/dispatch`);
-  await expect(page.getByRole('alert').filter({ hasText: 'The demo server restarted or this program ended' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'The dispatch this browser was showing is not on record here.' })).toBeVisible();
   await tab(page, 'Resident').click();
-  await expect(page.getByText('No demo passes yet')).toBeVisible();
-  await tab(page, 'Provider').click();
-  await page.getByRole('textbox', { name: 'Or enter the pass code' }).fill('DEMO-NOPE-99-ZZZZ');
-  await page.getByRole('button', { name: 'Check pass' }).click();
-  await expect(page.getByText('No demo pass matches this code.')).toBeVisible();
+  await expect(page.getByText('Nothing dispatched yet')).toBeVisible();
+  await page.goto(`${app}/dispatch/pass/no-such-pass-000000000000`);
+  await expect(page.getByRole('alert')).toContainText('Pass not found.');
 
   await dispatchPineCrossing(page);
-  await tab(page, 'Resident').click();
-  const passUrl = await page.getByRole('link', { name: 'Open this pass on its own page' }).getAttribute('href');
-  await page.getByRole('button', { name: 'Start a new dispatch' }).click();
-  await expect(page.getByRole('dialog', { name: 'End this demo program?' })).toBeVisible();
-  await expect(page.locator('goa-modal')).toContainText('Its 6 demo passes stop working on every device');
-  await page.getByRole('button', { name: 'End demo program' }).click();
-  await expect(notice(page)).toContainText('Demo program ended.');
-  await expect(page.getByText('No demo passes yet')).toBeVisible();
+  await expect(notice(page)).toContainText('6 households have a Lantern Pass', { timeout: 60_000 });
+  const { households } = await program(page);
+  const token = households[0].residentToken;
+  await page.getByRole('button', { name: 'Start a new dispatch' }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Start a new dispatch?' })).toBeVisible();
+  await expect(page.locator('goa-modal')).toContainText('Its 6 passes and their funded support keep working');
+  await page.locator('goa-modal').getByRole('button', { name: 'Start a new dispatch' }).click();
+  await expect(notice(page)).toContainText('Ready for a new dispatch. The previous dispatch stays on record');
+  expect(await programId(page)).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem('unrelated-demo'))).toBe('keep');
+  await tab(page, 'Resident').click();
+  await expect(page.getByText('Nothing dispatched yet')).toBeVisible();
+  // The earlier household's letter still works from another browser.
   const other = await (await browser.newContext()).newPage();
-  await other.goto(`${app}${passUrl}`);
-  await expect(other.getByRole('alert')).toContainText('This demo pass is not available');
+  await other.goto(`${app}/dispatch/pass/${token}`);
+  await expect(other.getByRole('img', { name: /^Lantern Pass QR code for pass / })).toBeVisible();
+  await expect(other.getByRole('row', { name: /Food & essentials/ })).toContainText('$');
+  await other.context().close();
+});
+
+test('a dispatch interrupted by Lantern Pay is reported incomplete, then retried without duplicates', async ({ page }) => {
+  test.skip(!local || !services, 'Stops Lantern Pay: set DISPATCH_SERVICES to the local service script.');
+  test.setTimeout(180_000);
+  await page.goto(`${app}/dispatch`);
+  await page.getByRole('button', { name: 'Generate synthetic households' }).click();
+  execFileSync(services, ['stop', 'pay']);
+  try {
+    await page.getByRole('button', { name: 'Review dispatch · 6 households' }).click();
+    await setChecked(page.getByRole('checkbox', { name: /I reviewed these synthetic allocations/ }));
+    await page.getByRole('button', { name: 'Dispatch 6 passes', exact: true }).click();
+    const callout = page.locator('goa-callout').filter({ hasText: 'households are not ready yet' });
+    await expect(callout).toContainText('6 of 6 households are not ready yet', { timeout: 60_000 });
+    await expect(callout).toContainText('pass issued, support not funded');
+    await expect(notice(page)).not.toContainText('have a Lantern Pass');
+    await expect(ledger(page, 'Funded in Lantern Pay')).not.toHaveText(await ledger(page, 'Planned for 6 households').textContent());
+    const partial = await program(page);
+    expect(partial.complete).toBe(false);
+    if (shots) await page.screenshot({ path: `${shots}/dispatch-incomplete-1440.png`, fullPage: true });
+    // Retrying while Pay is still down changes nothing and still says so.
+    await page.getByRole('button', { name: 'Retry incomplete households' }).click();
+    await expect(callout).toContainText('6 of 6 households are not ready yet');
+    execFileSync(services, ['start', 'pay']);
+    await page.getByRole('button', { name: 'Retry incomplete households' }).click();
+    await expect(notice(page)).toContainText('Every household in this dispatch now has a Lantern Pass with funded support. Nothing was issued or funded twice.', { timeout: 60_000 });
+    const done = await program(page);
+    expect(done.complete).toBe(true);
+    expect(done.households.map(h => h.householdId)).toEqual(partial.households.map(h => h.householdId));
+    expect(done.households.map(h => h.shortCode)).toEqual(partial.households.map(h => h.shortCode));
+    expect(done.totals.allocated).toBe(done.totals.planned);
+    // Retrying a complete dispatch is a no-op.
+    const again = await page.request.post(`${app}/api/dispatch/program/retry`, { headers: { 'x-dispatch-program': await programId(page) } });
+    expect(again.ok()).toBe(true);
+    expect((await again.json()).program.totals.allocated).toBe(done.totals.planned);
+  } finally { execFileSync(services, ['start', 'pay']); }
 });

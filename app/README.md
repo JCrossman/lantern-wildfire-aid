@@ -2,22 +2,35 @@
 
 Simulated wildfire mutual aid. Not a Government of Alberta service. No real bookings, medical advice or contact exchange.
 
-## Local dispatch walkthrough
+## Local connected dispatch
 
-Start Vite with `npm ci --prefix app && npm run dev:ui --prefix app`, then open its printed URL at `/dispatch`. No API server, Azure credentials, Pass or Pay connection is needed for this route or `/about`.
+Dispatch issues real Lantern Pass records and funds Lantern Pay allowances, so it needs all three services. The connected Pass and Pay releases are on their own branches; the `pass/` and `pay/` folders on this branch do not have the dispatch endpoints.
 
-1. In Government, choose **Draw boundary**, click/tap corners and **Finish boundary** (or use keyboard-accessible presets), then generate the synthetic roster. Fixed fictional coordinates determine inclusion, including border points. Drag corners or focus one and use arrows (Shift for larger steps); Delete removes a corner. Edits refresh the roster and budget and cancel pending confirmation without changing issued passes. Empty, incomplete or self-crossing boundaries cannot dispatch support.
+1. Check out both beside this worktree and install everything (Node 24, npm):
+
+   ```sh
+   git worktree add ../lantern-pass origin/jcrossman-microsoft-lantern-pass-gate
+   git worktree add ../lantern-pay origin/jcrossman-microsoft-lantern-pay-gate
+   for d in app ../lantern-pass/pass ../lantern-pay/pay; do (cd "$d" && npm ci && npm run build); done
+   ```
+
+2. Give all three the same `SERVICE_SECRET` (any random string) and `APP_URL=http://localhost:4001`, `PASS_URL=http://localhost:4002`, `PAY_URL=http://localhost:4003`. For records that survive restarts, create the PostgreSQL databases `lantern_app`, `lantern_pass` and `lantern_pay` and give each service its own `DATABASE_URL` (add `?sslmode=disable` for a local server). Without one, development keeps App and Pay records in memory and Pass in a local file.
+3. Start `PORT=4002 npm start` in `../lantern-pass/pass`, `PORT=4003 PASS_MOCK=off npm start` in `../lantern-pay/pay` and `PORT=4001 npm start` in `app/`, then open `http://localhost:4001/dispatch` (or `/about` for the explainer). Pay's local cashier passcode is `2468`.
+
+## Dispatch walkthrough
+
+1. In Government, choose **Draw boundary**, click/tap corners and **Finish boundary** (or use keyboard-accessible presets), then **Generate synthetic households**. Fixed fictional coordinates determine inclusion, including border points. Drag corners or focus one and use arrows (Shift for larger steps); Delete removes a corner. Edits refresh the roster and budget and cancel pending confirmation without changing issued passes. Empty, incomplete or self-crossing boundaries cannot dispatch support.
 2. Review household support flags. Select a row to tailor its services; check which households to include. Choose 1–7 days and inspect the CAD budget assumptions.
 3. Switch to EMS for concise, unverified equipment and assistance handoffs. This view does not dispatch EMS, diagnose or confirm resources.
-4. Choose digital or assisted/print handoff, review the dispatch and confirm. Demo passes are created locally; no message is sent.
-5. Open Resident. Show the service balances, print a demo pass, or continue with **Try this pass at a provider**.
-6. In Provider, simulate a scan, enter a service amount and simulate holder confirmation. Overspending is rejected. Government and Resident views reflect the same service event and reduced balance.
+4. Choose digital or assisted/print handoff, review and confirm. Each household gets a Lantern Pass and one Lantern Pay allowance per service: lodging, food, transport, health reserve (pharmacy) or pet support. A household counts as ready only when both are done. If Pass or Pay fails part-way, the dispatch says so, and **Retry incomplete households** finishes only what is missing, without a second pass, funding or charge. No message is sent.
+5. Open Resident. The letter shows the pass QR, PIN and balances from Lantern Pay. Print it, or scan its phone QR to open the same pass in Lantern Pass and add it to Apple or Google Wallet.
+6. Open Provider. Its QR codes open the Lantern Pass service desk and the Lantern Pay checkout. At checkout, scan the pass QR, enter an amount and have the household enter its PIN. A wrong PIN, an unknown code or a charge above the balance is refused. Resident and Government then show the lower balance and the service event.
 
-The provider sees no medical flags or pickup notes. Event locations name fictional providers, not current resident locations. Payables are simulated, not settled. Local-storage errors are visible; refresh restores passes/events when storage is available, but unsubmitted planning selections are not saved. Reset only clears this dispatch demo. Role switching is not authentication. The entire dataset is synthetic and browser-visible.
+The pass QR is the household's ordinary Lantern Pass code; it carries no names or medical details, and Pass, Pay and partners never receive the EMS notes. Event locations name fictional providers, not where a resident is now. Payables are simulated, not settled. **Start a new dispatch** keeps the previous one on record: its passes keep working. Role switching is not authentication. The entire dataset is synthetic.
 
-The dispatch and explainer routes are currently English-only; existing English/French intake, directory and Pass behavior remains. Their local codes are not compatible with separate Pass/Pay records. Real resident data, outreach, identity, clinical and payment integrations remain future work.
+The dispatch and explainer routes are currently English-only; existing English/French intake, directory and Pass behavior remains. Real resident data, outreach, identity, clinical and payment integrations remain future work.
 
-Unit coverage is in `test/dispatch.test.ts`. With the UI running on port 4481, run `npm ci --prefix e2e && npm test --prefix e2e -- dispatch.spec.mjs`. Set `DISPATCH_PREVIEW_URL` for another local port.
+Unit coverage is in `test/dispatch.test.ts` and `test/dispatch-api.test.ts` (against fake Pass and Pay services). The browser journey in `e2e/tests/dispatch.spec.mjs` runs against the three live local services: from `e2e/`, after `npm ci`, run `APP_URL=http://localhost:4001 PASS_URL=http://localhost:4002 PAY_URL=http://localhost:4003 DISPATCH_PREVIEW_URL=http://localhost:4001 MERCHANT_PASSCODE=2468 npx playwright test dispatch.spec.mjs`. To also run the partial-failure test, set `DISPATCH_SERVICES` to a script that takes `start|stop app|pass|pay` and restarts those local services.
 
 ## Run
 
@@ -35,7 +48,7 @@ Open `http://localhost:4001/` for the English/French conversational intake and `
 
 ## Configuration
 
-Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `SERVICE_SECRET`, `SEED_DIR`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_CLIENT_ID`, optional `AZURE_OPENAI_API_KEY`, `COORDINATOR_PASSCODE` (required in production, at least 12 characters), `INTAKE_LIMIT_PER_ADDRESS` (30 per 10 minutes), `AI_CALLS_PER_HOUR` (300; beyond it intake uses local rules). At 2,000 records the oldest unconfirmed draft is dropped to make room.
+Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `SERVICE_SECRET`, `DATABASE_URL` (PostgreSQL for dispatch records; required in production), `SEED_DIR`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_CLIENT_ID`, optional `AZURE_OPENAI_API_KEY`, `COORDINATOR_PASSCODE` (required in production, at least 12 characters), `INTAKE_LIMIT_PER_ADDRESS` (30 per 10 minutes), `AI_CALLS_PER_HOUR` (300; beyond it intake uses local rules). At 2,000 records the oldest unconfirmed draft is dropped to make room.
 
 For the hosted fictional demo, the user-approved coordinator code is intentionally public: `lantern-demo`. It is displayed on `/board`, and the paths directory points there; configure the same value through the App's Container Apps secret, not a server-side default. It provides no confidentiality or real staff identity verification. Pass and Pay keep their own unchanged sign-in flows.
 
@@ -62,7 +75,7 @@ The script assembles a service-directory container context with `story/data` and
 - One need may request multiple services. Offers reserve capacity per service; suggestions never exceed that service's people or pet capacity. Accepted reservations survive later urgent arrivals. Declining releases capacity.
 - Both household and host consent must be recorded by the demo coordinator before a match is confirmed. An assisted-handoff override does **not** bypass consent or access constraints. No phone/address is stored, so the demo never reveals actual contact information.
 - Exact normalized reposts and high-similarity text with equal structured constraints collapse across channels. Known distinct households/first names stay separate. Counters are measured, not hardcoded to the narrative target; suggestions and confirmed matches are separate.
-- Server state is in-memory, single-replica and deliberately disposable on restart/reset. No production persistence or real identity authentication. The browser uses per-tab sessionStorage for the redacted conversation and holder token, so page reloads retain them when storage is available. Starting a new conversation clears that state; server restarts still discard its record.
+- Intake and matching state is in-memory, single-replica and deliberately disposable on restart/reset; dispatch records are kept in PostgreSQL instead. No production persistence or real identity authentication. The browser uses per-tab sessionStorage for the redacted conversation and holder token, so page reloads retain them when storage is available. Starting a new conversation clears that state; server restarts still discard its record.
 
 ## Scenario evaluation
 

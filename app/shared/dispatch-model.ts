@@ -1,6 +1,4 @@
 export type MapPoint = { x: number; y: number };
-/** Dispatch QR payloads carry only this prefix and a random scan token, never names or needs. */
-export const SCAN_PREFIX = "LD1.";
 export const PROGRAM_HEADER = "x-dispatch-program";
 export const mapSize = { width: 620, height: 440 };
 const points = (pairs: number[][]): MapPoint[] => pairs.map(([x, y]) => ({ x, y }));
@@ -13,14 +11,18 @@ export const zones = [
     locations: points([[144, 325], [255, 354], [366, 328], [459, 359]]) },
 ] as const;
 export type ZoneId = typeof zones[number]["id"];
+// Each service is one funded Lantern Pay allowance category, spent at that category's fictional partner.
+// Health support is a pharmacy allowance; clinical needs never leave this App.
 export const services = [
-  { id: "lodging", label: "Lodging", basis: "$180 / household / night", provider: "Pine Lodge" },
-  { id: "groceries", label: "Food & essentials", basis: "$35 / person / day", provider: "Northfield Market" },
-  { id: "transport", label: "Transport", basis: "$80 / household; $160 with mobility support", provider: "Community Transport" },
-  { id: "health", label: "Health support reserve", basis: "$120 / household selected for health support", provider: "Riverbend Pharmacy" },
-  { id: "pets", label: "Pet support", basis: "$25 / pet / day", provider: "Pine Pet Centre" },
+  { id: "lodging", label: "Lodging", basis: "$180 / household / night", provider: "Pine Lodge", category: "lodging" },
+  { id: "groceries", label: "Food & essentials", basis: "$35 / person / day", provider: "Northfield Market", category: "groceries" },
+  { id: "transport", label: "Transport", basis: "$80 / household; $160 with mobility support", provider: "Ridewell Community Transport", category: "transport" },
+  { id: "health", label: "Health support reserve", basis: "$120 / household selected for health support, spent at a pharmacy", provider: "Riverbend Pharmacy", category: "pharmacy" },
+  { id: "pets", label: "Pet support", basis: "$25 / pet / day", provider: "Pine Pet Centre", category: "pets" },
 ] as const;
 export type Service = typeof services[number]["id"];
+export type FundedCategory = typeof services[number]["category"];
+export const serviceForCategory = (category: string) => services.find(s => s.category === category);
 export const needLabels = {
   oxygen: "Oxygen tank / equipment",
   power: "Powered medical device",

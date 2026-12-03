@@ -9,23 +9,23 @@ const steps = [
   },
   {
     title: "The household receives support, not another application",
-    body: "A household-specific pass carries the selected services and allowances. The goal is proactive, consented delivery through an approved channel. Today, the demo shows a pass with a scannable QR code on screen or on another device, or as an assisted, printed pass. It sends no SMS or email.",
+    body: "Dispatch issues each household one Lantern Pass and funds its selected support as allowances in Lantern Pay. The goal is proactive, consented delivery through an approved channel. Today, the household opens its pass on a phone from a QR code, can add it to a phone wallet, or receives a printed letter through an assisted handoff. No SMS or email is sent.",
   },
   {
     title: "Providers scan one pass for their service",
-    body: "A grocery till sees its allowance, not a medical history. An accessible lodging desk needs the room requirements, not every benefit. Health information belongs only in an authorized clinical workflow. In the demo, a provider scans the QR with a phone camera or types the pass code, then records a holder-confirmed service.",
+    body: "A grocery checkout sees its allowance, not a medical history. Health information belongs only in an authorized clinical workflow. In the demo, the same pass QR works at the Lantern Pass service desk for pass checks and check-in, and at the Lantern Pay checkout, where the household enters its PIN to use funded support.",
   },
   {
     title: "Government sees use and reconciles the support",
-    body: "A recorded service reduces the available allowance and creates a simulated provider payable. The event names the provider and time, not the resident's current location. Real provider payment would require agreements and approved settlement rails. No money moves here.",
+    body: "A checkout charge lowers the household's balance in Lantern Pay and appears in the government program view. The event names the partner and time, not the resident's current location. Real provider payment would require agreements and approved settlement rails. These are demo transactions; no money moves.",
   },
 ];
 
 const boundaries: [string, string][] = [
   ["Drawable, editable fictional boundaries; coordinate-based selection of 15 synthetic households", "Authorized geospatial resident lookup and maintained needs data"],
-  ["Household service selection, 1–7 day budget and reviewed demo pass issue", "Eligibility decisions, consented outreach and verified identity"],
+  ["Household support selection, a 1–7 day budget, and dispatch that issues a Lantern Pass and funds Lantern Pay allowances, retrying without duplicates", "Eligibility decisions, consented outreach and verified identity"],
   ["EMS perspective with reported equipment and assistance needs", "Authenticated clinical handoff, dispatch and live resource availability"],
-  ["Pass QR codes scanned by camera or typed code on any device, category balances and simulated provider payables, held in demo-server memory", "Production scanner integration, fraud controls and provider settlement"],
+  ["One pass QR scanned at the Lantern Pass service desk and the Lantern Pay checkout, with balances and the program ledger kept in a database across restarts", "Production scanner hardware, fraud controls and provider settlement"],
 ];
 
 export function Explainer() {
@@ -47,12 +47,14 @@ export function Explainer() {
       </ol>
 
       <div className="lantern-explainer-pair">
-        <GoabContainer accent="thin" heading={<h2 className="dispatch-container-heading">One family, more than one kind of help</h2>}>
+        <GoabContainer accent="thin">
+          <h2 className="dispatch-card-heading">One family, more than one kind of help</h2>
           <p>In the fictional Pine Valley demo, Maya's household needs oxygen equipment support, power and evacuation assistance. Their pass can also carry food, lodging and pet support. An EMS view holds concise, unverified handoff prompts. It does not diagnose, clear a route or dispatch an ambulance.</p>
           <p>Accessible lodging is one example within this support plan. The existing Lantern intake and matching board remain available for people who ask for help, offer help, or need their plan corrected.</p>
         </GoabContainer>
-        <GoabContainer accent="thin" heading={<h2 className="dispatch-container-heading">No phone must not mean no help</h2>}>
-          <p>A demo pass can be printed, and reception can assist with the handoff. The separate Pass prototype also supports guest access. Real operations would need an accessible, staffed fallback for people outside available records, without a phone, or unable to use a pass.</p>
+        <GoabContainer accent="thin">
+          <h2 className="dispatch-card-heading">No phone must not mean no help</h2>
+          <p>A dispatched pass prints as a letter with its QR code and PIN, and reception can assist with the handoff. People outside a dispatch can start with a Lantern Pass guest pass, and reception can add other support. Real operations would need an accessible, staffed fallback for people outside available records, without a phone, or unable to use a pass.</p>
         </GoabContainer>
       </div>
 
@@ -66,7 +68,7 @@ export function Explainer() {
           </table>
         </GoabTable>
       </div>
-      <p className="dispatch-small">The separate Pass and Pay prototypes use their own seeded records. Dispatch passes do not work in those apps. Demo role switching is not authorization. All rates, places and people are illustrative.</p>
+      <p className="dispatch-small">A dispatched pass is the same Lantern Pass record used by the service desk, the phone wallet and the Lantern Pay checkout. Demo role switching is not authorization. All rates, places and people are illustrative.</p>
     </main>
     <section className="dispatch-footer" aria-label="Demonstration scope"><p>Prototype only. Not a Government of Alberta service. Service scan events are not continuous tracking. No real records, messages, payments or emergency response.</p></section>
   </div>;

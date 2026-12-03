@@ -7,7 +7,7 @@ import { held } from "./matcher.js";
 import { composeReply, redirectReply, type UiLang } from "./conversation.js";
 import { detectLanguage, offTopicReply, parseIntake, type AIConfig } from "./parser.js";
 import { redact } from "./privacy.js";
-import { createDispatchRouter, createDispatchStore } from "./dispatch.js";
+import { createDispatchRouter, createDispatchService, type DispatchService } from "./dispatch.js";
 import { appendAccessGrant, type Gate } from "./gate.js";
 import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { loadSeed, RecordLimitError, Store } from "./store.js";
@@ -25,8 +25,8 @@ interface Config {
   intakeLimit?: number;
   /** AI parsing calls allowed per hour across all clients; beyond it intake uses the local rules. */
   aiCallsPerHour?: number;
-  /** In-memory synthetic dispatch demo; publicUrl and handoff shape QR links opened on another device. */
-  dispatch?: { store?: ReturnType<typeof createDispatchStore>; publicUrl?: string; handoff?: (url: string) => string };
+  /** Emergency dispatch to Lantern Pass and Pay; publicUrl and handoff shape QR links opened on another device. */
+  dispatch?: { service?: DispatchService; publicUrl?: string; handoff?: (url: string) => string };
   /** Site-wide access gate; it runs before every page, asset and API route. */
   gate?: Gate;
 }
@@ -43,6 +43,8 @@ const validSecret = (value: string | undefined, secret: string | undefined) =>
 export function createApp(initialStore = new Store(), config: Config = {}) {
   let store = initialStore;
   const app = express();
+  // Without a configured service, dispatch keeps its records in memory and talks to whatever Pass and Pay are configured.
+  const dispatch = config.dispatch?.service ?? createDispatchService({ connections: { passUrl: config.passUrl, payUrl: config.payUrl, serviceSecret: config.serviceSecret } });
   const sessions = new Map<string, number>();
   const loginFailures = createLimiter({ limit: LOGIN_FAILURE_LIMIT, windowMs: LOGIN_WINDOW_MS });
   const intakes = createLimiter({ limit: config.intakeLimit ?? INTAKE_LIMIT_PER_ADDRESS, windowMs: INTAKE_WINDOW_MS });
@@ -87,7 +89,10 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     intakes.hit(key);
     next();
   };
-  app.get("/healthz", (_req, res) => res.json({ ok: true, service: "lantern-app" }));
+  app.get("/healthz", (_req, res) => {
+    const records = dispatch.storage();
+    res.json({ ok: true, service: "lantern-app", dispatch_records: records.kind, dispatch_records_healthy: records.healthy });
+  });
   app.get("/favicon.ico", (_req, res) => res.status(204).end());
   app.get("/api/config", (_req, res) => res.json({
     ai_mode: config.ai?.endpoint && (config.ai?.key || config.ai?.clientId) && config.ai?.deployment ? "azure" : "rules",
@@ -217,7 +222,7 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   app.post("/api/ingest/seed", staff, reset);
   app.post("/api/admin/reset", service, reset);
   const handoff = config.dispatch?.handoff ?? (gate ? (url: string) => appendAccessGrant(url, gate.issueGrant(url, HANDOFF_GRANT_SECONDS)) : undefined);
-  app.use("/api/dispatch", createDispatchRouter({ ...config.dispatch, handoff }));
+  app.use("/api/dispatch", createDispatchRouter({ publicUrl: config.dispatch?.publicUrl, service: dispatch, handoff }));
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint not found." }));
   const staticDir = fileURLToPath(new URL("../dist/client", import.meta.url));
   app.use(express.static(staticDir));

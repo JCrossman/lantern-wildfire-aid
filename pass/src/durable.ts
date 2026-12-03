@@ -95,11 +95,12 @@ export class PgDocStore implements DocStore {
     this.pool.on("error", (e) => console.error(`[durable] idle client error: ${e.message}`));
   }
   async init() {
+    // json, not jsonb: documents round-trip byte for byte, keeping the key order that recency (e.g. Wallet devices) relies on.
     await this.pool.query(
       `CREATE TABLE IF NOT EXISTS lantern_documents (
          key text PRIMARY KEY,
          version bigint NOT NULL,
-         doc jsonb NOT NULL,
+         doc json NOT NULL,
          meta jsonb NOT NULL DEFAULT '{}'::jsonb,
          updated_at timestamptz NOT NULL DEFAULT now()
        )`,
@@ -121,11 +122,11 @@ export class PgDocStore implements DocStore {
     const r =
       expectVersion === 0
         ? await this.pool.query(
-            "INSERT INTO lantern_documents (key, version, doc, meta) VALUES ($1, 1, $2::jsonb, $3::jsonb) ON CONFLICT (key) DO NOTHING RETURNING version",
+            "INSERT INTO lantern_documents (key, version, doc, meta) VALUES ($1, 1, $2::json, $3::jsonb) ON CONFLICT (key) DO NOTHING RETURNING version",
             [key, json, m],
           )
         : await this.pool.query(
-            "UPDATE lantern_documents SET version = version + 1, doc = $2::jsonb, meta = $3::jsonb, updated_at = now() WHERE key = $1 AND version = $4 RETURNING version",
+            "UPDATE lantern_documents SET version = version + 1, doc = $2::json, meta = $3::jsonb, updated_at = now() WHERE key = $1 AND version = $4 RETURNING version",
             [key, json, m, expectVersion],
           );
     if (!r.rowCount) throw new VersionConflict(key, expectVersion);

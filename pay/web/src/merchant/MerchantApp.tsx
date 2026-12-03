@@ -116,7 +116,7 @@ function Login({ onDone }: { onDone: () => void }) {
     <form onSubmit={submit} className="lp-stack" noValidate>
       <h1>Cashier sign in</h1>
       <p>Government allocates support to a household; the resident brings one Lantern pass. Scan it here to use the allowance for your service, with the holder's PIN. You see the relevant balance, not their medical or household needs.</p>
-      <p>A recorded purchase creates a simulated payable to your store and a program activity event. It is not a real payment or continuous resident tracking. This companion app has its own demo records; dispatch portal demo passes are not accepted here.</p>
+      <p>A recorded purchase creates a simulated payable to your store and a program activity event. It is not a real payment or continuous resident tracking. Passes issued by the government dispatch portal work here, as do earlier demo passes.</p>
       <GoabFormItem label="Store">
         <GoabDropdown name="merchant" value={merchant} onChange={(d) => setMerchant(String(d.value ?? ""))} width="100%" testId="merchant-store">
           {merchants.map((m) => <GoabDropdownItem key={m.merchant_id} value={m.merchant_id} label={`${m.name}, ${m.store} (${categoryLabel[m.category] ?? m.category})`} />)}

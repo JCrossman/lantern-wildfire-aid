@@ -303,14 +303,19 @@ export function createGate(config: GateConfig): Gate {
       return sendJson(req, res, form, form === 415 ? "Send the access form." : "The access form could not be read.");
     }
     const target = safeReturn(form.get("return"), info);
-    const address = header(req, "x-forwarded-for")?.split(",")[0].trim() || req.socket?.remoteAddress || "unknown";
-    const wait = Math.max(failuresByAddress.retryAfter(address), failuresOverall.retryAfter("all"));
-    if (wait > 0) {
+    // The ingress proxy appends the caller's address; earlier entries are whatever the caller sent.
+    const address = header(req, "x-forwarded-for")?.split(",").pop()?.trim() || req.socket?.remoteAddress || "unknown";
+    const tooMany = (wait: number) => {
       res.setHeader("Retry-After", String(wait));
       return sendForm(req, res, 429, target, "Too many attempts. Try again later.");
-    }
+    };
+    const addressWait = failuresByAddress.retryAfter(address);
+    if (addressWait > 0) return tooMany(addressWait);
     const supplied = normalizeToken(form.get("token") ?? "");
     if (!supplied || !sameSecret(supplied, token)) {
+      // The overall limit slows guessing spread across many addresses without locking out the right token.
+      const overallWait = failuresOverall.retryAfter("all");
+      if (overallWait > 0) return tooMany(overallWait);
       if (supplied) {
         failuresByAddress.hit(address);
         failuresOverall.hit("all");

@@ -216,13 +216,22 @@ describe("access gate credentials", () => {
 
   it("limits failed attempts per address", async () => {
     const { site, advance } = setup();
-    for (let i = 0; i < 10; i++) await site(HUB).signIn("wrong-token", undefined, "203.0.113.5, 10.0.0.1").expect(401);
+    // Addresses a caller puts before the one the proxy appends do not reset the count.
+    for (let i = 0; i < 10; i++) await site(HUB).signIn("wrong-token", undefined, `10.9.${i}.1, 203.0.113.5`).expect(401);
     const limited = await site(HUB).signIn(TOKEN, undefined, "203.0.113.5").expect(429);
     expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
     expect(setCookies(limited)).toEqual([]);
     await site(HUB).signIn(TOKEN, undefined, "203.0.113.6").expect(303);
     advance(15 * 60_000);
     await site(HUB).signIn(TOKEN, undefined, "203.0.113.5").expect(303);
+  });
+
+  it("slows guessing from many addresses without locking out the right token", async () => {
+    const { site } = setup();
+    for (let i = 0; i < 300; i++) await site(HUB).signIn("wrong-token", undefined, `198.18.${i >> 8}.${i & 255}`).expect(401);
+    const limited = await site(HUB).signIn("wrong-token", undefined, "203.0.113.7").expect(429);
+    expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
+    await site(HUB).signIn(TOKEN, undefined, "203.0.113.8").expect(303);
   });
 });
 

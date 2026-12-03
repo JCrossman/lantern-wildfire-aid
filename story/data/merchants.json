@@ -86,5 +86,38 @@
     "lat": 53.5811,
     "lng": -116.4339,
     "cashiers": ["Dan"]
+  },
+  {
+    "merchant_id": "m_pinelodge_1",
+    "name": "Pine Lodge",
+    "category": "lodging",
+    "store": "Front desk, Edmonton West",
+    "region": "edmonton",
+    "status": "active",
+    "lat": 53.5321,
+    "lng": -113.6011,
+    "cashiers": ["Amara", "Luc"]
+  },
+  {
+    "merchant_id": "m_ridewell_1",
+    "name": "Ridewell Community Transport",
+    "category": "transport",
+    "store": "Dispatch desk, Edmonton",
+    "region": "edmonton",
+    "status": "active",
+    "lat": 53.5461,
+    "lng": -113.4938,
+    "cashiers": ["Tomas", "Ines"]
+  },
+  {
+    "merchant_id": "m_pinepet_1",
+    "name": "Pine Pet Centre",
+    "category": "pets",
+    "store": "Store #1, Edmonton North",
+    "region": "edmonton",
+    "status": "active",
+    "lat": 53.5923,
+    "lng": -113.5187,
+    "cashiers": ["Noor", "Dale"]
   }
 ]

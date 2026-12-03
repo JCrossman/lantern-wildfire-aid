@@ -1,4 +1,4 @@
-export type Category = "groceries" | "pharmacy" | "fuel";
+export type Category = "groceries" | "pharmacy" | "fuel" | "lodging" | "transport" | "pets";
 
 export interface Allowance {
   allowance_id: string;
@@ -12,6 +12,8 @@ export interface Allowance {
   valid_to: string;
   issued_by: string;
   status: "active" | "paused" | "revoked" | "expired";
+  /** Emergency dispatch program that created this allowance, when there is one. */
+  program_id?: string;
 }
 
 export interface Merchant {

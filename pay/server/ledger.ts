@@ -16,26 +16,69 @@ import type {
 
 export interface LedgerConfig {
   perTxnCapCents: number;
+  /** Per-purchase caps that differ from perTxnCapCents (a hotel night costs more than groceries). */
+  categoryCaps: Partial<Record<Category, number>>;
   voidWindowMs: number;
   velocityWindowMs: number;
   declineWindowMs: number;
   declineFlagThreshold: number;
   contextTtlMs: number;
   now: () => Date;
+  /**
+   * Where notifications to Pass (resident activity, Wallet refresh) are sent. Durable mode
+   * defers them until the ledger change has committed; the default runs them immediately.
+   */
+  effectSink: (fn: () => void) => void;
 }
 
 export const MAX_TOPUP_CENTS = 1_000_00;
+export const MAX_DISPATCH_CENTS = 5_000_00;
 export const DUPLICATE_WINDOW_MS = 60 * 1000;
+export const DISPATCH_VALID_DAYS = 30;
 
 export const DEFAULT_CONFIG: LedgerConfig = {
   perTxnCapCents: 15000,
+  categoryCaps: { lodging: 100000, transport: 25000 },
   voidWindowMs: 10 * 60 * 1000,
   velocityWindowMs: 10 * 60 * 1000,
   declineWindowMs: 30 * 60 * 1000,
   declineFlagThreshold: 3,
   contextTtlMs: 15 * 60 * 1000,
   now: () => new Date(),
+  effectSink: (fn) => fn(),
 };
+
+/** Ledger fields that must survive a restart, as plain JSON. */
+export interface LedgerState {
+  format: "lantern-pay-ledger/1";
+  allowances: Allowance[];
+  merchants: Merchant[];
+  redemptions: Redemption[];
+  batches: SettlementBatch[];
+  flags: Flag[];
+  journal: JournalEntry[];
+  journal_seq: number;
+  fundings: Funding[];
+  fund_idem: [string, { fingerprint: string; result: FundResult }][];
+  contexts: ScanContext[];
+  idem: [string, ChargeResult][];
+  declines: { household_id: string; merchant_id: string; at: number }[];
+  first_names: [string, string][];
+  batch_seq: number;
+}
+
+export interface DispatchAllocation {
+  category: Category;
+  amount_cents: number;
+}
+
+export interface DispatchFundRequest {
+  program_id: string;
+  household_id: string;
+  allocations: DispatchAllocation[];
+  officer?: string;
+  reason?: string;
+}
 
 export interface MerchantActor {
   merchant_id: string;
@@ -97,6 +140,7 @@ export interface Funding {
   idempotency_key: string;
   created_allowance: boolean;
   at: string;
+  program_id?: string;
 }
 
 export interface FundRequest {
@@ -117,7 +161,8 @@ export interface FundResult {
   allowance: { allowance_id: string; category: Category; amount_cents: number; remaining_cents: number; status: Allowance["status"] };
 }
 
-export const CATEGORIES: Category[] = ["groceries", "pharmacy", "fuel"];
+export const CATEGORIES: Category[] = ["groceries", "pharmacy", "fuel", "lodging", "transport", "pets"];
+export const CATEGORY_ERROR = "Choose groceries, pharmacy, fuel, lodging, transport or pet support.";
 
 export class LedgerError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -164,6 +209,7 @@ export class Ledger {
   private declines: { household_id: string; merchant_id: string; at: number }[] = [];
   private firstNames = new Map<string, string>();
   private batchSeq = 0;
+  private journalSeq = 0;
 
   constructor(private pass: PassClient, cfg: Partial<LedgerConfig> = {}) {
     this.cfg = { ...DEFAULT_CONFIG, ...cfg };
@@ -178,7 +224,75 @@ export class Ledger {
   }
 
   private log(type: string, data: unknown) {
-    this.journal.push({ seq: this.journal.length + 1, at: this.nowIso(), type, data });
+    this.journalSeq += 1;
+    this.journal.push({ seq: this.journalSeq, at: this.nowIso(), type, data });
+  }
+
+  /** Per-purchase cap for a category. */
+  cap(category: Category): number {
+    return this.cfg.categoryCaps[category] ?? this.cfg.perTxnCapCents;
+  }
+
+  /** Everything that must survive a restart. Short-lived scan state and caches are pruned. */
+  exportState(): LedgerState {
+    const now = this.nowMs();
+    const idem = [...this.idem.entries()].slice(-5000);
+    return {
+      format: "lantern-pay-ledger/1",
+      allowances: [...this.allowances.values()],
+      merchants: [...this.merchants.values()],
+      // An "authorized" hold is an in-flight charge awaiting the PIN check; it moves no money and
+      // is recorded once it captures or declines.
+      redemptions: this.redemptions.filter((r) => r.status !== "authorized"),
+      batches: this.batches,
+      flags: this.flags,
+      journal: this.journal.slice(-2000),
+      journal_seq: this.journalSeq,
+      fundings: this.fundings,
+      fund_idem: [...this.fundIdem.entries()],
+      contexts: [...this.contexts.values()].filter((c) => now - c.created_at <= this.cfg.contextTtlMs),
+      idem,
+      declines: this.declines.filter((d) => now - d.at <= this.cfg.declineWindowMs),
+      first_names: [...this.firstNames.entries()],
+      batch_seq: this.batchSeq,
+    };
+  }
+
+  importState(s: LedgerState) {
+    if (s?.format !== "lantern-pay-ledger/1") throw new Error("unrecognised ledger state format");
+    const copy = structuredClone(s);
+    this.allowances = new Map(copy.allowances.map((a) => [a.allowance_id, a]));
+    this.merchants = new Map(copy.merchants.map((m) => [m.merchant_id, m]));
+    this.redemptions = copy.redemptions;
+    this.byRedemptionId = new Map(copy.redemptions.map((r) => [r.redemption_id, r]));
+    this.batches = copy.batches;
+    this.flags = copy.flags;
+    this.journal = copy.journal;
+    this.journalSeq = copy.journal_seq;
+    this.fundings = copy.fundings;
+    this.fundIdem = new Map(copy.fund_idem);
+    this.contexts = new Map(copy.contexts.map((c) => [c.id, c]));
+    this.idem = new Map(copy.idem);
+    this.inflight.clear();
+    this.declines = copy.declines;
+    this.firstNames = new Map(copy.first_names);
+    this.batchSeq = copy.batch_seq;
+  }
+
+  /** Add merchants that exist in the seed but not yet in the ledger (new partner categories). */
+  ensureMerchants(merchants: Merchant[]): string[] {
+    const added: string[] = [];
+    for (const m of merchants) {
+      if (this.merchants.has(m.merchant_id)) continue;
+      this.merchants.set(m.merchant_id, { ...m });
+      added.push(m.merchant_id);
+    }
+    if (added.length) this.log("merchants_added", { merchant_ids: added });
+    return added;
+  }
+
+  private effect(fn: () => Promise<unknown>) {
+    this.cfg.effectSink(() => void fn().catch(() => {}));
   }
 
   load(seed: Seed) {
@@ -197,6 +311,7 @@ export class Ledger {
     this.declines = [];
     this.firstNames.clear();
     this.batchSeq = 0;
+    this.journalSeq = 0;
     for (const h of seed.households) this.firstNames.set(h.household_id, h.first_name);
     for (const m of seed.merchants) this.merchants.set(m.merchant_id, { ...m });
     for (const a of seed.allowances) {
@@ -366,7 +481,7 @@ export class Ledger {
     if (a.category !== m.category) return { ok: false, info: declineInfo("wrong_category", { category: m.category }) };
     const problem = this.allowanceProblem(a);
     if (problem) return { ok: false, info: declineInfo(problem, { category: m.category }) };
-    const cap = this.cfg.perTxnCapCents;
+    const cap = this.cap(a.category);
     if (a.remaining_cents <= 0) return { ok: false, info: declineInfo("insufficient", { available_cents: 0 }) };
     if (useAvailable) {
       return { ok: true, covered: Math.min(total, a.remaining_cents, cap), a };
@@ -464,9 +579,9 @@ export class Ledger {
   }
 
   private sideEffects(household_id: string, what: string, m: Merchant) {
-    // Best effort; never blocks or fails the sale.
-    void this.pass.activity(household_id, `${m.name}, ${m.store}`, what).catch(() => {});
-    void this.pass.walletRefresh(household_id).catch(() => {});
+    // Best effort; never blocks or fails the sale, and only runs once the sale is recorded.
+    this.effect(() => this.pass.activity(household_id, `${m.name}, ${m.store}`, what));
+    this.effect(() => this.pass.walletRefresh(household_id));
   }
 
   // ---------------------------------------------------------------- void
@@ -734,7 +849,7 @@ export class Ledger {
     if (!isCents(req.amount_cents) || req.amount_cents < 100 || req.amount_cents > MAX_TOPUP_CENTS) {
       throw new LedgerError(400, "bad_amount", `Enter an amount from $1.00 to ${fmt(MAX_TOPUP_CENTS)}.`);
     }
-    if (!CATEGORIES.includes(req.category)) throw new LedgerError(400, "bad_category", "Choose groceries, pharmacy or fuel.");
+    if (!CATEGORIES.includes(req.category)) throw new LedgerError(400, "bad_category", CATEGORY_ERROR);
     if (typeof req.household_id !== "string" || !req.household_id) throw new LedgerError(400, "bad_household", "Look up a pass first.");
     const officer = String(req.officer ?? "").slice(0, 80) || "Program officer";
     const reason = String(req.reason ?? "").trim().slice(0, 200) || "Evacuation support top-up";
@@ -799,9 +914,141 @@ export class Ledger {
     this.events.emit("feed", this.fundingFeedItem(funding));
     this.events.emit("change", { type: "funding", allowance_id: a.allowance_id, pass_ref: funding.pass_ref });
     const what = `The program office added ${fmt(req.amount_cents)} to your ${req.category} allowance (simulated). Available now: ${fmt(a.remaining_cents)}.`;
-    void this.pass.activity(req.household_id, "Program office (simulated)", what, "government").catch(() => {});
-    void this.pass.walletRefresh(req.household_id).catch(() => {});
+    this.effect(() => this.pass.activity(req.household_id, "Program office (simulated)", what, "government"));
+    this.effect(() => this.pass.walletRefresh(req.household_id));
     return result;
+  }
+
+  /**
+   * Fund the allowances an emergency dispatch set for one household, in one synchronous step.
+   * Idempotent per program, household and category: a retry replays the original funding, and a
+   * retry with a different amount is refused rather than silently changing the money.
+   */
+  dispatchFund(req: DispatchFundRequest) {
+    const id = /^[A-Za-z0-9_.:-]{3,80}$/;
+    if (typeof req.program_id !== "string" || !id.test(req.program_id)) throw new LedgerError(400, "bad_program", "program_id is required");
+    if (typeof req.household_id !== "string" || !id.test(req.household_id)) throw new LedgerError(400, "bad_household", "household_id is required");
+    if (!Array.isArray(req.allocations) || req.allocations.length === 0 || req.allocations.length > CATEGORIES.length) {
+      throw new LedgerError(400, "bad_allocations", "Send one to six allocations.");
+    }
+    const seen = new Set<Category>();
+    for (const a of req.allocations) {
+      if (!CATEGORIES.includes(a?.category)) throw new LedgerError(400, "bad_category", CATEGORY_ERROR);
+      if (seen.has(a.category)) throw new LedgerError(400, "duplicate_category", `Only one ${a.category} allocation per household.`);
+      seen.add(a.category);
+      if (!isCents(a.amount_cents) || a.amount_cents < 100 || a.amount_cents > MAX_DISPATCH_CENTS) {
+        throw new LedgerError(400, "bad_amount", `Each allocation must be from $1.00 to ${fmt(MAX_DISPATCH_CENTS)}.`);
+      }
+    }
+    const keyOf = (c: Category) => `dispatch:${req.program_id}:${req.household_id}:${c}`;
+    for (const a of req.allocations) {
+      const prior = this.fundIdem.get(keyOf(a.category));
+      if (prior && prior.fingerprint !== `${req.household_id}|${a.category}|${a.amount_cents}`) {
+        throw new LedgerError(409, "idempotency_conflict", `This household's ${a.category} allocation was already funded with a different amount.`);
+      }
+    }
+    const officer = String(req.officer ?? "").slice(0, 80) || "Emergency dispatch";
+    const reason = String(req.reason ?? "").trim().slice(0, 200) || `Emergency dispatch ${req.program_id}`;
+    const now = this.nowMs();
+    const out: (FundResult["allowance"] & { funding_id: string; replayed: boolean })[] = [];
+    const fresh: Funding[] = [];
+    // Synchronous from here: every allocation lands together or none do.
+    for (const alloc of req.allocations) {
+      const key = keyOf(alloc.category);
+      const fingerprint = `${req.household_id}|${alloc.category}|${alloc.amount_cents}`;
+      const prior = this.fundIdem.get(key);
+      if (prior) {
+        const a = this.allowances.get(prior.result.allowance.allowance_id);
+        out.push({ ...prior.result.allowance, remaining_cents: a?.remaining_cents ?? 0, status: a?.status ?? prior.result.allowance.status, funding_id: prior.result.funding.funding_id, replayed: true });
+        continue;
+      }
+      let a = [...this.allowances.values()].find(
+        (x) => x.household_id === req.household_id && x.category === alloc.category && x.status === "active" && !this.allowanceProblem(x),
+      );
+      const created = !a;
+      if (!a) {
+        a = {
+          allowance_id: newId("al"),
+          household_id: req.household_id,
+          category: alloc.category,
+          amount_cents: 0,
+          remaining_cents: 0,
+          voided_cents: 0,
+          valid_from: new Date(now - 60_000).toISOString(),
+          valid_to: new Date(now + DISPATCH_VALID_DAYS * 24 * 3600 * 1000).toISOString(),
+          issued_by: "Emergency dispatch (simulated)",
+          status: "active",
+          program_id: req.program_id,
+        };
+        this.allowances.set(a.allowance_id, a);
+      }
+      a.amount_cents += alloc.amount_cents;
+      a.remaining_cents += alloc.amount_cents;
+      const funding: Funding = {
+        funding_id: newId("fund"),
+        allowance_id: a.allowance_id,
+        household_id: req.household_id,
+        pass_ref: passRef(req.household_id),
+        category: alloc.category,
+        amount_cents: alloc.amount_cents,
+        officer,
+        reason,
+        idempotency_key: key,
+        created_allowance: created,
+        at: new Date(now).toISOString(),
+        program_id: req.program_id,
+      };
+      this.fundings.push(funding);
+      fresh.push(funding);
+      const allowance = { allowance_id: a.allowance_id, category: a.category, amount_cents: a.amount_cents, remaining_cents: a.remaining_cents, status: a.status };
+      this.fundIdem.set(key, { fingerprint, result: { status: "funded", replayed: false, funding, allowance } });
+      out.push({ ...allowance, funding_id: funding.funding_id, replayed: false });
+    }
+    if (fresh.length) {
+      this.log("dispatch_funded", { program_id: req.program_id, pass_ref: passRef(req.household_id), fundings: fresh.map((f) => f.funding_id) });
+      for (const f of fresh) this.events.emit("feed", this.fundingFeedItem(f));
+      this.events.emit("change", { type: "funding", pass_ref: passRef(req.household_id) });
+      const list = fresh.map((f) => `${f.category} ${fmt(f.amount_cents)}`).join(", ");
+      const what = `Emergency support was added to your pass (simulated): ${list}.`;
+      this.effect(() => this.pass.activity(req.household_id, "Emergency dispatch (simulated)", what, "government"));
+      this.effect(() => this.pass.walletRefresh(req.household_id));
+    }
+    return { status: "funded" as const, household_id: req.household_id, pass_ref: passRef(req.household_id), replayed: fresh.length === 0, allocations: out };
+  }
+
+  /** Balances and service use for dispatched households, for the program ledger in App. */
+  dispatchLedger(household_ids: string[]) {
+    const wanted = new Set(household_ids);
+    const byHousehold = new Map<string, { allowances: ReturnType<Ledger["passView"]>["allowances"]; uses: FeedItem[] }>();
+    for (const h of wanted) byHousehold.set(h, { allowances: [], uses: [] });
+    for (const a of this.allowances.values()) {
+      const entry = byHousehold.get(a.household_id);
+      if (!entry) continue;
+      entry.allowances.push({
+        allowance_id: a.allowance_id,
+        category: a.category,
+        amount_cents: a.amount_cents,
+        remaining_cents: a.remaining_cents,
+        redeemed_cents: this.redeemedFor(a.allowance_id),
+        voided_cents: a.voided_cents ?? 0,
+        status: a.status,
+        valid_to: a.valid_to,
+      });
+    }
+    const allowanceHousehold = new Map([...this.allowances.values()].filter((a) => wanted.has(a.household_id)).map((a) => [a.allowance_id, a.household_id]));
+    for (const r of this.redemptions) {
+      const h = allowanceHousehold.get(r.allowance_id);
+      if (!h || (r.status !== "captured" && r.status !== "voided")) continue;
+      byHousehold.get(h)!.uses.push(this.feedItem(r));
+    }
+    return {
+      households: [...byHousehold.entries()].map(([household_id, v]) => ({
+        household_id,
+        pass_ref: passRef(household_id),
+        allowances: v.allowances,
+        uses: v.uses.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+      })),
+    };
   }
 
   /** Government lookup by pass code (QR or short code). Returns null when the pass is unknown. */
@@ -868,7 +1115,7 @@ export class Ledger {
       a.status = "revoked";
       this.log("allowance_revoked", { allowance_id, voided_cents: a.voided_cents });
       this.events.emit("change", { type: "allowance", allowance_id, status: a.status });
-      void this.pass.walletRefresh(a.household_id).catch(() => {});
+      this.effect(() => this.pass.walletRefresh(a.household_id));
     }
     return { allowance_id, status: a.status, voided_cents: a.voided_cents, pass_ref: passRef(a.household_id) };
   }

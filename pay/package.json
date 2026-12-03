@@ -20,7 +20,8 @@
   "dependencies": {
     "@lantern/ui-kit": "file:../ui-kit",
     "cookie-parser": "^1.4.7",
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@abgov/react-components": "^8.2.0",
@@ -30,6 +31,7 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@types/supertest": "^7.2.1",

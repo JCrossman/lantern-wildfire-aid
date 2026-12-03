@@ -36,5 +36,12 @@ export function parseDollars(v: string): number | null {
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-CA", { hour: "numeric", minute: "2-digit" });
 
-export const categoryLabel: Record<string, string> = { groceries: "Groceries", pharmacy: "Pharmacy", fuel: "Fuel" };
+export const categoryLabel: Record<string, string> = {
+  groceries: "Groceries",
+  pharmacy: "Pharmacy",
+  fuel: "Fuel",
+  lodging: "Lodging",
+  transport: "Transport",
+  pets: "Pet support",
+};
 

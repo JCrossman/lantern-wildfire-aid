@@ -336,6 +336,9 @@ function Funds({ version }: { version: number }) {
                 <GoabDropdownItem value="groceries" label="Groceries" />
                 <GoabDropdownItem value="pharmacy" label="Pharmacy" />
                 <GoabDropdownItem value="fuel" label="Fuel" />
+                <GoabDropdownItem value="lodging" label="Lodging" />
+                <GoabDropdownItem value="transport" label="Transport" />
+                <GoabDropdownItem value="pets" label="Pet support" />
               </GoabDropdown>
             </GoabFormItem>
             <GoabFormItem label="Amount to add" helpText="From $1.00 to $1,000.00 per top-up." error={amountErr || undefined}>

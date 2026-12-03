@@ -3,8 +3,9 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { durableMiddleware, sha256, type Persister } from "./durable.js";
 import type { Gate } from "./gate.js";
-import { CATEGORIES, Ledger, LedgerError, type ChargeRequest } from "./ledger.js";
+import { CATEGORIES, CATEGORY_ERROR, Ledger, LedgerError, type ChargeRequest, type LedgerState } from "./ledger.js";
 import type { Category } from "./types.js";
 import type { MockPassService } from "./passClient.js";
 import { loadSeed, PAY_ROOT } from "./seed.js";
@@ -20,10 +21,53 @@ export interface AppOptions {
   staticDir?: string;
   /** Shared access gate; it runs before every page, asset and API route. */
   gate?: Gate;
+  /** Sign-in sessions; persisted with the ledger in durable mode. */
+  sessions?: SessionStore;
+  /** Durable mode: every API response waits for its ledger change to commit. */
+  persister?: Persister<PayState>;
 }
 
 type MerchantSession = { role: "merchant"; merchant_id: string; cashier: string };
 type GovSession = { role: "gov"; officer: string };
+type StoredSession = (MerchantSession | GovSession) & { at: number };
+
+/** Everything Pay persists: the ledger plus signed-in cashier and officer sessions. */
+export interface PayState {
+  ledger: LedgerState;
+  sessions: [string, StoredSession][];
+}
+
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+/** Sessions keyed by a hash of the cookie value, so stored state never holds a usable token. */
+export class SessionStore {
+  private map = new Map<string, StoredSession>();
+  constructor(private now: () => number = () => Date.now()) {}
+  create(s: MerchantSession | GovSession): string {
+    const token = randomBytes(24).toString("base64url");
+    this.map.set(sha256(token), { ...s, at: this.now() });
+    return token;
+  }
+  get(token: string | undefined): MerchantSession | GovSession | undefined {
+    if (!token) return undefined;
+    const s = this.map.get(sha256(token));
+    if (!s || this.now() - s.at > SESSION_TTL_MS) return undefined;
+    return s;
+  }
+  delete(token: string | undefined) {
+    if (token) this.map.delete(sha256(token));
+  }
+  clear() {
+    this.map.clear();
+  }
+  export(): [string, StoredSession][] {
+    const now = this.now();
+    return [...this.map.entries()].filter(([, s]) => now - s.at <= SESSION_TTL_MS);
+  }
+  import(entries: [string, StoredSession][]) {
+    this.map = new Map(entries ?? []);
+  }
+}
 type GovLookup = { id: string; token: string; household_id: string; first_name: string; at: number };
 
 export const M_COOKIE = "lp_merchant";
@@ -52,14 +96,15 @@ export function createApp(opts: AppOptions) {
   const { ledger, mock } = opts;
   const merchantPasscode = opts.merchantPasscode ?? "2468";
   const govPasscode = opts.govPasscode ?? "1357";
-  const sessions = new Map<string, MerchantSession | GovSession>();
+  const sessions = opts.sessions ?? new SessionStore();
   const lookups = new Map<string, GovLookup>();
   const LOOKUP_TTL = 60 * 60 * 1000;
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   if (opts.gate) app.use(opts.gate.middleware);
-  app.use(express.json({ limit: "16kb" }));
+  if (opts.persister) app.use(durableMiddleware(opts.persister as Persister<unknown>));
+  app.use(express.json({ limit: "64kb" }));
   app.use(cookieParser());
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -72,19 +117,17 @@ export function createApp(opts: AppOptions) {
   const cookieOpts = { httpOnly: true, sameSite: "strict" as const, secure: opts.secureCookies ?? false, path: "/", maxAge: 12 * 60 * 60 * 1000 };
 
   function newSession(s: MerchantSession | GovSession) {
-    const token = randomBytes(24).toString("base64url");
-    sessions.set(token, s);
-    return token;
+    return sessions.create(s);
   }
 
   function merchantOnly(req: Request, res: Response, next: NextFunction) {
-    const s = sessions.get(req.cookies?.[M_COOKIE] ?? "");
+    const s = sessions.get(req.cookies?.[M_COOKIE]);
     if (!s || s.role !== "merchant") return res.status(401).json({ error: "merchant_login_required", message: "Please sign in as a cashier." });
     res.locals.m = s;
     next();
   }
   function govOnly(req: Request, res: Response, next: NextFunction) {
-    const s = sessions.get(req.cookies?.[G_COOKIE] ?? "");
+    const s = sessions.get(req.cookies?.[G_COOKIE]);
     if (!s || s.role !== "gov") return res.status(401).json({ error: "gov_login_required", message: "Please sign in as a program officer." });
     res.locals.g = s;
     res.locals.gtoken = req.cookies?.[G_COOKIE];
@@ -100,14 +143,45 @@ export function createApp(opts: AppOptions) {
 
   // -------------------------------------------------------------- health / admin
   app.get("/healthz", (_req, res) => {
-    res.json({ ok: true, service: "lantern-pay", invariant_ok: ledger.totals().invariant_ok });
+    res.json({
+      ok: true,
+      service: "lantern-pay",
+      invariant_ok: ledger.totals().invariant_ok,
+      storage: opts.persister ? (opts.persister.healthy ? "durable" : "unavailable") : "memory",
+    });
   });
   app.post("/api/admin/reset", serviceOnly, (_req, res) => {
+    if (opts.persister) {
+      return res.status(409).json({ error: "reset_disabled", message: "This ledger is durable; resetting it would delete issued allowances and transactions." });
+    }
     sessions.clear();
     const sources = reseed(opts);
     res.json({ ok: true, sources: Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, v.includes("seed-stub") ? "stub" : "story/data"])), ...ledger.totals() });
   });
   app.use("/api/internal", serviceOnly);
+  // Emergency dispatch (App): fund a newly issued household's allowances, idempotently.
+  app.post("/api/internal/dispatch/fund", (req, res, next) => {
+    try {
+      const b = req.body ?? {};
+      res.json(
+        ledger.dispatchFund({
+          program_id: b.program_id,
+          household_id: b.household_id,
+          allocations: Array.isArray(b.allocations) ? b.allocations.map((a: { category?: unknown; amount_cents?: unknown }) => ({ category: a?.category, amount_cents: a?.amount_cents })) : b.allocations,
+          officer: typeof b.officer === "string" ? b.officer : undefined,
+          reason: typeof b.reason === "string" ? b.reason : undefined,
+        }),
+      );
+    } catch (e) {
+      next(e);
+    }
+  });
+  // Program ledger: balances and service use for a set of dispatched households.
+  app.post("/api/internal/dispatch/ledger", (req, res) => {
+    const ids = Array.isArray(req.body?.household_ids) ? req.body.household_ids.filter((x: unknown): x is string => typeof x === "string").slice(0, 1000) : [];
+    res.setHeader("cache-control", "no-store");
+    res.json(ledger.dispatchLedger(ids));
+  });
   app.use("/api/ledger", serviceOnly);
   app.get("/api/ledger/households/:id/allowances", (req, res) => {
     res.json(ledger.householdView(String(req.params.id)));
@@ -130,7 +204,7 @@ export function createApp(opts: AppOptions) {
     res.json({ merchant_id: m.merchant_id, name: m.name, store: m.store, category: m.category, cashier });
   });
   app.post("/api/merchant/logout", (req, res) => {
-    sessions.delete(req.cookies?.[M_COOKIE] ?? "");
+    sessions.delete(req.cookies?.[M_COOKIE]);
     res.clearCookie(M_COOKIE, { path: "/" });
     res.json({ ok: true });
   });
@@ -138,7 +212,7 @@ export function createApp(opts: AppOptions) {
   app.get("/api/merchant/me", (_req, res) => {
     const s = res.locals.m as MerchantSession;
     const m = ledger.merchant(s.merchant_id);
-    res.json({ merchant_id: m.merchant_id, name: m.name, store: m.store, category: m.category, status: m.status, cashier: s.cashier, cap_cents: ledger.cfg.perTxnCapCents });
+    res.json({ merchant_id: m.merchant_id, name: m.name, store: m.store, category: m.category, status: m.status, cashier: s.cashier, cap_cents: ledger.cap(m.category) });
   });
   app.post("/api/merchant/scan", async (req, res, next) => {
     try {
@@ -199,7 +273,7 @@ export function createApp(opts: AppOptions) {
     res.json({ officer });
   });
   app.post("/api/gov/logout", (req, res) => {
-    sessions.delete(req.cookies?.[G_COOKIE] ?? "");
+    sessions.delete(req.cookies?.[G_COOKIE]);
     res.clearCookie(G_COOKIE, { path: "/" });
     res.json({ ok: true });
   });
@@ -276,7 +350,7 @@ export function createApp(opts: AppOptions) {
       } else {
         household_id = lookupFor(req, res).household_id;
       }
-      if (!CATEGORIES.includes(category)) throw new LedgerError(400, "bad_category", "Choose groceries, pharmacy or fuel.");
+      if (!CATEGORIES.includes(category)) throw new LedgerError(400, "bad_category", CATEGORY_ERROR);
       const result = ledger.fund({
         household_id,
         category,

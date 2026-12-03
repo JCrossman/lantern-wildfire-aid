@@ -19,6 +19,9 @@ const CATEGORY_WORD: Record<Category, string> = {
   groceries: "groceries",
   pharmacy: "pharmacy items",
   fuel: "fuel",
+  lodging: "lodging",
+  transport: "transport",
+  pets: "pet supplies and care",
 };
 
 /**

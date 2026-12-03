@@ -37,6 +37,7 @@ Set environment variables outside version control; never commit `.env` files, ke
 | `SERVICE_SECRET` | Required for service-to-service and reset calls. Missing configuration fails closed. |
 | `SEED_DIR` | `../story/data` relative to the service root |
 | `DATA_FILE` | `.data/pass.json` under the service root |
+| `DATABASE_URL` | Optional locally, used in deployment: PostgreSQL connection string. When set, PostgreSQL is the only source of truth (see below). |
 | `DEMO_AUTH_ENABLED` | `true`; set `false` to disable simulated citizen and staff sign-in |
 | `OIDC_REDIRECT_URIS` | Optional comma-separated exact allowlist; built-in callback is `/oidc/callback` |
 
@@ -44,9 +45,9 @@ Session cookies are HTTP-only, same-site and expire after 12 hours. Cross-origin
 
 With `NODE_ENV=production` and `PASS_URL` configured, requests must use that URL's exact `Host` header; other hosts receive HTTP 421 before any route or body parsing. `X-Forwarded-Host` cannot bypass this guard. Only `GET /healthz` and `GET /api/wallet/availability` allow alternate hosts, so a zero-traffic revision can be checked without exposing its write routes through its revision hostname.
 
-The state file is atomically replaced with private permissions. It stores salted scrypt PIN hashes, opaque passes, lockout state, claims and activity, not clear-text PINs. Three failed attempts lock all PIN entry paths for that household for 10 minutes. Issuing a replacement pass revokes every previous code without clearing already-recorded claims.
+Saved state, in the file or in PostgreSQL, stores salted scrypt PIN hashes, opaque passes, lockout state, claims and activity, not clear-text PINs. Three failed attempts lock all PIN entry paths for that household for 10 minutes. Issuing a replacement pass revokes every previous code without clearing already-recorded claims.
 
-Use **one process / one replica** for this JSON-backed hackathon service. A mounted durable volume is required to survive container replacement; without one, redeployment resets the demonstration. Sessions and OIDC codes are in memory. This is not a production distributed datastore.
+Without `DATABASE_URL` the state file is atomically replaced with private permissions; a container replacement without a mounted volume loses it. With `DATABASE_URL`, households, passes, PINs, claims, Wallet registrations and resident sessions are kept as one versioned `json` document in the `lantern_documents` table (`json`, not `jsonb`, so Wallet registration order is preserved). On first start against an empty database, an existing `DATA_FILE` and Wallet registrations file are imported once; files are never written again. A write that finds a newer version reloads and fails with a retryable `503` instead of overwriting, and API requests first reload any newer version. Nothing expires or reseeds passes, and `GET /healthz` reports `storage`. Sign-in codes, OIDC codes and Wallet install transfers stay in memory. Use **one process / one replica**.
 
 ## Pages and endpoints
 
@@ -58,7 +59,8 @@ The shared contract is in [`docs/contract.md`](../docs/contract.md).
 - `/desk` and `/scan`: simulated role sign-in, bundled `jsQR` camera reader, manual fallback and role-scoped claims. Camera pixels stay in the browser; no video/photo uploads.
 - `/oidc/authorize`, `/oidc/token`, `/oidc/userinfo`: OIDC-shaped simulation with one-time short-lived authorization codes, not an actual identity provider.
 - `GET /healthz`: service readiness.
-- `POST /api/admin/reset`: re-read seeds and invalidate passes/sessions; service secret required.
+- `POST /api/admin/reset`: re-read seeds and invalidate passes/sessions; service secret required. Answers `409` while PostgreSQL storage is in use.
+- `/claim`: opens a dispatched household's pass from its letter. The one-time link secret is in the URL fragment; the page posts it to `POST /api/claim {secret}`, which starts the household session and is then removed from the address bar.
 
 Additional UI endpoints:
 
@@ -110,6 +112,10 @@ Google Wallet needs `WALLET_GOOGLE_ENABLED=true`, a numeric `WALLET_GOOGLE_ISSUE
 The badges in `src/web/wallet-badges/` are Apple's and Google's official artwork, used unmodified under their brand guidelines; see `NOTICE.md` there. Pages carry the trademark credit lines.
 
 Deployments for this flow must preserve the existing Pass state file and Wallet registration file losslessly. Do not reconstruct households, reset/reissue passes, or replay Pay transactions as a migration. Browser sessions may require sign-in again; the existing checkout QR, PIN, claims and balances must remain unchanged.
+
+## Emergency dispatch
+
+The dispatch portal (`lantern-app`) creates real households here through two service-secret endpoints described in [`docs/contract.md`](../docs/contract.md#dispatch-additive). Each dispatched household gets an ordinary pass: the same QR, short code, PIN lockout, desk checks, Wallet options and printed access as any other. Dispatch sends no medical details; only non-medical accessibility needs reach Pass. A dispatched pass is valid for 30 days.
 
 ## Government of Alberta design
 

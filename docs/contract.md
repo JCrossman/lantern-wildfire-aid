@@ -14,7 +14,7 @@ Env vars every service reads (none is committed; local dev uses `.env`, which is
 
 Service-to-service auth: header `x-lantern-service-secret: <SERVICE_SECRET>`. Anything under `/api/internal/*` and `/api/ledger/*` requires it. Human-facing endpoints require the role session described below.
 
-All services: Node 20+ (Node 24 is fine), TypeScript, `GET /healthz` → `200 {"ok":true,"service":"<name>"}`, `POST /api/admin/reset` (requires `x-lantern-service-secret`) re-seeds from `SEED_DIR`, JSON in/out, money is **integer cents only** (never floats), timestamps are ISO-8601 UTC, ids are opaque strings.
+All services: Node 20+ (Node 24 is fine), TypeScript, `GET /healthz` → `200 {"ok":true,"service":"<name>"}`, `POST /api/admin/reset` (requires `x-lantern-service-secret`) re-seeds from `SEED_DIR` (`409` while a service keeps durable PostgreSQL records), JSON in/out, money is **integer cents only** (never floats), timestamps are ISO-8601 UTC, ids are opaque strings.
 
 ## Look and feel (all UIs)
 Government of Alberta Design System, via the **GoA Design System MCP** (`npx -y @abgov/design-system-mcp`) and skills (`npx skills add GovAlta/ui-components --skill using-goa-design-system`, `content-design`, `component-search`). Fallback: `https://design.alberta.ca/llms.txt` and `/components/{slug}.md`. React + Vite + `@abgov/react-components`. **Public form** layout for citizen pages; **Workspace** layout for desk, merchant, gov and coordinator pages. WCAG 2.2 AA, mobile-first, grade-6 plain language. See `docs/GOA-DESIGN.md`.
@@ -90,6 +90,12 @@ Service-to-service (header `x-lantern-service-secret`)
 * `POST /api/printed/unlock {code,pin}` shares the household's PIN lockout and creates a read-only session. No public route returns household details before PIN verification.
 * `POST /api/pass` requires household ownership or the reception role. A no-account guest can instead send `{tier:"guest",first_name,pin}` to create a new opaque household with food/information only. Only reception or an authenticated internal service may issue `desk_verified`.
 * `GET /api/auth/session`, `POST /api/auth/logout`, `GET /api/wallet/availability` support browser session and independent native-platform state. Native downloads use household authorization; Apple device-update endpoints retain their own pass-token authentication.
+
+### Dispatch (additive)
+Service-secret endpoints that let the `lantern-app` dispatch portal create real households and passes, and follow them.
+* `POST /api/internal/dispatch/households {household_id, program_id, program_name, first_name, lang:"en"|"fr", size:1–20, pets:0–10, region_from, services[], accessibility[], pin:"dddd", claim_secret}` creates the household and its `signed_in` pass once. `services` are Pass entitlements (`lodging`, `groceries`, `transport`, `pharmacy`, `pets`); `accessibility` is non-medical only. `claim_secret` is 43 base64url characters; only its hash is stored. Returns `201 {status:"issued", replayed:false, household_id, pass:{id, code, short_code, expires_at, tier, status}}`; an identical retry returns `200` with `replayed:true` and the same pass. The same `household_id` with different details returns `409 {error, code:"idempotency_conflict"}`.
+* `POST /api/internal/dispatch/status {household_ids}` (1–1000) → per household `{found, program_id, pass:{status, tier, short_code, expires_at, replaced}, support[], events[]}` (last 25 activity entries). No PIN, code or medical data.
+* `POST /api/claim {secret}` (browser, from `/claim#<secret>`) starts the household session for an active dispatched pass, otherwise `410`.
 
 ## API: `lantern-app` (Session A)
 * `POST /api/intake {text, lang?, channel}` → parsed record (see "Parsed record") + `{understood_card, confidence, needs_human_review, safety_flag}`.

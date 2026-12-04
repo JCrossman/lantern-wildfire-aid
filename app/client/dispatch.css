@@ -113,8 +113,10 @@
 .lantern-explainer-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--goa-space-l, 1.5rem); }
 
 /* Paths start links (rendered by main.tsx). */
-.story-primary { display: inline-flex; align-items: center; min-height: 48px; padding: 12px 20px; background: #0070c4; border-radius: 4px; color: #fff; text-decoration: none; font-weight: 600; }
-.story-primary:hover { background: #004f84; color: #fff; }
+.story-primary { display: inline-flex; align-items: center; min-height: 48px; padding: 12px 20px; background: var(--goa-button-primary-color-bg, #006dcc); border-radius: 4px; color: var(--goa-button-primary-color-text, #fff); text-decoration: none; font-weight: 600; }
+/* GoA's global a:visited link colour outranks a bare class; without this a visited button paints blue on blue. */
+.story-primary:visited { color: var(--goa-button-primary-color-text, #fff); }
+.story-primary:hover { background: var(--goa-button-primary-hover-color-bg, #045092); color: var(--goa-button-primary-hover-color-text, #fff); }
 .paths-start { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; margin: 28px 0 20px; }
 
 /* Fictional affected-area map. */

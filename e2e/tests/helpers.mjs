@@ -128,3 +128,41 @@ export async function expectNoOwnAxeViolations(page) {
   if (upstream.size) test.info().annotations.push({ type: 'goa-upstream-axe', description: [...upstream].sort().join('; ') });
   expect(own).toEqual([]);
 }
+
+// Measures what is actually painted: the strongest contrast between an element's dominant fill and any pixel inside it.
+// Browsers hide :visited colours from getComputedStyle, so a rendered check is the only way to catch visited-link styling.
+export async function renderedLabelContrast(locator, inset = 6) {
+  const png = await locator.screenshot({ animations: 'disabled', caret: 'hide' });
+  const scratch = await locator.page().context().newPage();
+  try {
+    return await scratch.evaluate(async ({ b64, inset }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${b64}`;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(inset, inset, image.width - 2 * inset, image.height - 2 * inset);
+      const luminance = rgb => rgb.map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const counts = new Map();
+      for (let i = 0; i < data.length; i += 4) {
+        const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      const rgbOf = key => [key >> 16 & 255, key >> 8 & 255, key & 255];
+      const hex = key => `#${key.toString(16).padStart(6, '0')}`;
+      const background = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+      const base = luminance(rgbOf(background));
+      let label = background, contrast = 1;
+      for (const key of counts.keys()) {
+        const l = luminance(rgbOf(key));
+        const ratio = (Math.max(l, base) + 0.05) / (Math.min(l, base) + 0.05);
+        if (ratio > contrast) { contrast = ratio; label = key; }
+      }
+      return { contrast, background: hex(background), label: hex(label) };
+    }, { b64: png.toString('base64'), inset });
+  } finally {
+    await scratch.close();
+  }
+}

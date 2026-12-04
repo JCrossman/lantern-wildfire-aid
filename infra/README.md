@@ -5,11 +5,31 @@
 | Needs and offers | https://lantern-app.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 4001 | 1 |
 | Pass and desk | https://lantern-pass.calmsea-3906c787.canadacentral.azurecontainerapps.io | 4002 | 1 |
 | Merchant and government | https://lantern-pay.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 4003 | 1 |
-| Paths directory (stateless) | https://lantern-paths.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 80 | 1 |
+| Paths directory (stateless) | https://lantern-paths.wittywater-928fe7f0.canadacentral.azurecontainerapps.io | 8080 | 1 |
 
 Use synthetic data only. All three new apps and the dedicated registry, model account and Lantern identities live in `rg-lantern-hackathon` in Canada Central. Pass uses the existing `cae-homeward` environment for private Wallet vault access. The other two apps use `cae-poc-factory`. The dedicated Basic registry has admin login disabled; the apps use a managed identity with registry-scoped `AcrPull`. Each service runs at most one replica because the demo stores are not shared across instances. Revisions and restarts can reset in-memory data.
 
-The paths directory is a separate Container App with no demo data or API. Its image contains a static Vite build and links to the live app, Pass and Pay. Rebuild it with `VITE_LANTERN_DIRECTORY_ONLY=true` and `VITE_LANTERN_APP_URL`, `VITE_LANTERN_PASS_URL`, and `VITE_LANTERN_PAY_URL` set to the intended origins (without trailing slashes). Build to a separate output directory so the regular app preview is not overwritten; place `infra/templates/Dockerfile.paths` there as `Dockerfile` before building the image. Update only `lantern-paths`, never the three stateful services, to publish directory changes.
+The paths directory is a separate Container App with no demo data or application API. Its image serves a static Vite build through a non-root Node 24 server on port 8080, not NGINX, and links to the live app, Pass and Pay. `/healthz` is public; directory pages and assets require the access gate.
+
+### Paths build context
+
+Rebuild with `VITE_LANTERN_DIRECTORY_ONLY=true` and `VITE_LANTERN_APP_URL`, `VITE_LANTERN_PASS_URL`, and `VITE_LANTERN_PAY_URL` set to the intended origins (without trailing slashes). Build to a separate output directory so the regular app preview is not overwritten. From the repository root, after installing the app's locked dependencies and exporting those URL variables:
+
+```sh
+paths_context=$(mktemp -d "${TMPDIR:-/tmp}/lantern-paths-build.XXXXXXXX")
+VITE_LANTERN_DIRECTORY_ONLY=true npm --prefix app run build -- --outDir "$paths_context"
+cp infra/templates/Dockerfile.paths "$paths_context/Dockerfile"
+cp infra/paths/server.ts "$paths_context/server.ts"
+cp app/server/gate.ts "$paths_context/gate.ts"
+```
+
+The complete build context is `index.html`, `assets/`, `Dockerfile`, `server.ts`, and `gate.ts`. Submit **that directory**, not the repository or `app/`, to the image builder. Node runs the TypeScript directly with type stripping; no server dependencies or credentials belong in the context. Keep all three source files from the same source revision. Remove the temporary build context after the build.
+
+Production startup requires `LANTERN_ACCESS_TOKEN` and `LANTERN_GATE_KEY` (at least 32 characters) through existing secret references. Preserve `LANTERN_GATE_HUB`, the comma-separated `LANTERN_GATE_ORIGINS`, and any `SERVICE_SECRET` reference: these retain hub sign-in, signed host-bound grants/cookies, and the trusted service bypass. Do not copy secret values into the image or build arguments. `PORT` defaults to 8080 and `PATHS_ROOT` to `/srv/paths`. Existing ingress must target 8080, not the former static-server port 80. The source server, gate and Dockerfile are restored unchanged from deployed source commit `a7564e450ef1210b89cc763dd057284512de41c3`; the other services' gate wiring is not part of this reconciliation.
+
+Run `node --test infra/paths/server.test.mjs` with Node 24 or newer to exercise the staged context, access gate and static server locally. With Docker available, `PATHS_TEST_DOCKER=1 node --test infra/paths/server.test.mjs` builds the actual template with fixture assets and runs the same HTTP checks in the non-root Node 24 image. These checks do not contact Azure.
+
+`deploy.sh` does not package or deploy Paths. Any separately authorized publication must update only `lantern-paths`, never the three stateful services. Reconciling this build source neither deploys an image nor establishes clearance of external findings.
 
 ## Ship a service
 

@@ -69,6 +69,23 @@ Each service stores one versioned document in its `lantern_documents` table. A w
 
 The first time Pay starts against an empty database it seeds the fictional ledger from `story/data` once and adds any partners missing from it. An in-memory Pay release cannot export its ledger, so before cutting over, capture its government summary, allowances, feed and `export.csv`, and cut over only when they equal that seed (no activity since its last start). Otherwise stop and decide what to keep before deploying.
 
+### Daily database start
+
+The subscription's cost automation stops PostgreSQL around 07:05 UTC. `database-start.bicep` adds a Consumption Logic App, `lantern-database-daily-start`, at **07:15 UTC daily** in the Lantern resource group. This leaves the subscription-wide shutdown automation and its principal unchanged. There is still an outage between shutdown and startup completing; this schedule is recovery, not continuous availability.
+
+The workflow has its own system-assigned identity. Its custom role grants only server `read` and `start/action`, assigned only to `pg-lantern-9bd21`; it cannot stop, modify or delete the server, or read database records. It starts only a `Stopped` server, waits through `Stopping`/`Starting`, and is a no-op when already `Ready`. It polls for at most 30 minutes and fails explicitly if readiness is not reached. HTTP failures remain failed runs; start requests are not blindly retried.
+
+Deploy separately from application releases, in incremental mode, with a future first run at 07:15 UTC:
+
+```sh
+az deployment group create --subscription "$AZURE_SUBSCRIPTION_ID" \
+  --resource-group rg-lantern-hackathon --name lantern-database-daily-start \
+  --mode Incremental --template-file infra/database-start.bicep \
+  --parameters firstRunUtc='<YYYY-MM-DD>T07:15:00Z'
+```
+
+Inspect the Logic App's trigger and run history in Azure. Verify the database state and a read-only dispatch program view as well as `/healthz`: the health endpoints alone did not detect the Dec 4 database stop. To pause this schedule, disable this Logic App; do not edit the subscription cost-control job. No application deployment, database credential, firewall change or saved-record migration is required.
+
 ## Lossless Pass rollout
 
 A file-based `lantern-pass` release (before PostgreSQL) keeps issued passes, PINs, claims and Apple Wallet registrations in `/srv/pass/.data/pass.json` and `wallet-registrations.json` on its single running replica. A new revision starts empty and reseeds, so a plain image update loses every holder's pass. Sessions, sign-in codes and install transfers live in memory and are always lost: holders sign in again.

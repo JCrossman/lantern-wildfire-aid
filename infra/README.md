@@ -75,16 +75,17 @@ The subscription's cost automation stops PostgreSQL around 07:05 UTC. `database-
 
 The workflow has its own system-assigned identity. Its custom role grants only server `read` and `start/action`, assigned only to `pg-lantern-9bd21`; it cannot stop, modify or delete the server, or read database records. It starts only a `Stopped` server, waits through `Stopping`/`Starting`, and is a no-op when already `Ready`. It polls for at most 30 minutes and fails explicitly if readiness is not reached. HTTP failures remain failed runs; start requests are not blindly retried.
 
-Deploy separately from application releases, in incremental mode, with a future first run at 07:15 UTC:
+Deploy separately from application releases, in incremental mode. Deployment performs an initial readiness check immediately (no change to an already-ready server), then follows the fixed UTC schedule:
 
 ```sh
 az deployment group create --subscription "$AZURE_SUBSCRIPTION_ID" \
   --resource-group rg-lantern-hackathon --name lantern-database-daily-start \
-  --mode Incremental --template-file infra/database-start.bicep \
-  --parameters firstRunUtc='<YYYY-MM-DD>T07:15:00Z'
+  --mode Incremental --template-file infra/database-start.bicep
 ```
 
 Inspect the Logic App's trigger and run history in Azure. Verify the database state and a read-only dispatch program view as well as `/healthz`: the health endpoints alone did not detect the Dec 4 database stop. To pause this schedule, disable this Logic App; do not edit the subscription cost-control job. No application deployment, database credential, firewall change or saved-record migration is required.
+
+Always inspect the trigger's `nextExecutionTime` after deployment or a manual run. A [future daily start time needs at least 24 hours' lead time](https://learn.microsoft.com/azure/connectors/connectors-native-recurrence#add-the-recurrence-trigger), or Logic Apps can skip the first day. This workflow deliberately omits `startTime` and specifies the hour, minute and UTC zone instead, so a release less than a day before 07:15 does not defer recovery by an extra day.
 
 ## Lossless Pass rollout
 

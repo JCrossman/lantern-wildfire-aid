@@ -1,9 +1,6 @@
 param serverName string = 'pg-lantern-9bd21'
 param location string = 'canadacentral'
 
-@description('First scheduled run in UTC (ISO 8601 ending in Z). Choose a future 07:15 UTC.')
-param firstRunUtc string
-
 resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' existing = {
   name: serverName
 }
@@ -44,12 +41,12 @@ resource starter 'Microsoft.Logic/workflows@2019-05-01' = {
       '$schema': 'https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#'
       contentVersion: '1.0.0.0'
       triggers: {
-        Daily_0715_UTC: {
+        Daily_start_0715_UTC: {
           type: 'Recurrence'
           recurrence: {
             frequency: 'Day'
             interval: 1
-            startTime: firstRunUtc
+            timeZone: 'UTC'
             schedule: { hours: [7], minutes: [15] }
           }
           runtimeConfiguration: { concurrency: { runs: 1 } }

@@ -9,15 +9,9 @@
 # nothing has written to it since the import (infra/pass-db-check.mts; needs network access to the server).
 # LANTERN_NO_DATABASE=1 stages a file-based release instead.
 #
-# Once the serving revision reads DATABASE_URL, the database is the only source of truth and there are no files
-# to move: snapshot records the Pass document's version and hash (db-state.json), stage requires disarmed restore
-# secrets, and stage, verify and promote check the document has not changed since (pass-db-check.mts same).
-# Both revisions share the database, so returning traffic to the incumbent loses nothing.
-#
 #   infra/pass-lossless.sh status
 #   infra/pass-lossless.sh prepare            # Multiple revision mode, traffic pinned to the serving revision
 #   infra/pass-lossless.sh snapshot           # private copy of the serving revision's state, hash-bracketed
-#                                             # (database incumbent: its document's version and hash)
 #   infra/pass-lossless.sh arm                # snapshot -> two Lantern-only restore secrets
 #   infra/pass-lossless.sh stage IMAGE        # candidate revision at 0% traffic, restores from the secrets
 #   infra/pass-lossless.sh verify             # candidate and incumbent hashes equal the snapshot
@@ -78,19 +72,13 @@ rcheck() {
   return 1
 }
 expected() { [[ -s "$private/hashes.txt" ]] || die "no snapshot; run snapshot first"; cat "$private/hashes.txt"; }
-# db_check unwritten|imported|record|same: compare the Pass database with the private snapshot (prints counts and short hashes only).
+# db_check unwritten|imported: compare the Pass database with the private snapshot (prints counts and short hashes only).
 db_check() {
   local url
   url=$(lantern_secret_value PASS_DATABASE_URL) || return 1
   [[ -n "$url" ]] || die "set PASS_DATABASE_URL (environment or LANTERN_SECRETS_FILE) to check the Pass database"
   DATABASE_URL="$url" "$root/app/node_modules/.bin/tsx" "$root/infra/pass-db-check.mts" "$1" "$private"
 }
-# The database-only restart path: both restore secrets hold "disarmed:" (checked without printing values).
-disarmed() {
-  azl containerapp secret list -g "$group" -n "$app" --show-values -o json |
-    node -e 'const s=Object.fromEntries(JSON.parse(require("fs").readFileSync(0)).map(x=>[x.name,x.value]));process.exit(s["pass-restore-state"]==="disarmed:"&&s["pass-restore-wallet"]==="disarmed:"?0:1)'
-}
-recorded() { [[ -s "$private/db-state.json" ]] || die "no database record; run snapshot first"; }
 uses_db() { [[ $(azl containerapp revision show -g "$group" -n "$app" --revision "$1" --query "length(properties.template.containers[0].env[?name=='DATABASE_URL'])" -o tsv) == 1 ]]; }
 mode() { azl containerapp show -g "$group" -n "$app" --query properties.configuration.activeRevisionsMode -o tsv; }
 traffic() { azl containerapp ingress traffic show -g "$group" -n "$app" -o json; }
@@ -125,11 +113,6 @@ prepare)
   ;;
 snapshot)
   inc=$(incumbent)
-  if uses_db "$inc"; then
-    db_check record || die "could not record the Pass database"
-    echo "Recorded the database $inc serves from; it is the source of truth, so no files are copied."
-    exit 0
-  fi
   h1=$(hashes "$inc")
   for f in "${files[@]}"; do
     rexec "$inc" "base64 $dir/$f" | grep -E '^[A-Za-z0-9+/=]+$' | base64 -d > "$private/$f.new"
@@ -147,7 +130,6 @@ snapshot)
 arm|disarm)
   [[ $(mode) == Multiple ]] || die "run prepare first; a secret change in Single mode could replace the serving revision"
   inc=$(incumbent)
-  [[ "$cmd" == arm ]] && uses_db "$inc" && die "$inc serves from the database; a database release needs the restore secrets disarmed, not armed"
   before=$(replicas "$inc")
   if [[ "$cmd" == arm ]]; then
     expected >/dev/null
@@ -178,15 +160,8 @@ stage)
   image=${2:?Usage: stage IMAGE}
   [[ $(mode) == Multiple ]] || die "run prepare first"
   inc=$(incumbent)
-  dbinc=0; uses_db "$inc" && dbinc=1
-  if [[ "$dbinc" == 1 ]]; then
-    recorded
-    [[ "${LANTERN_NO_DATABASE:-0}" != 1 ]] || die "$inc serves from the database; a file-based candidate would start without its records"
-    disarmed || die "the restore secrets must both be disarmed for a database release; run disarm"
-  else
-    expected >/dev/null
-    azl containerapp secret list -g "$group" -n "$app" --query '[].name' -o tsv | grep -qx pass-restore-state || die "run arm first"
-  fi
+  expected >/dev/null
+  azl containerapp secret list -g "$group" -n "$app" --query '[].name' -o tsv | grep -qx pass-restore-state || die "run arm first"
   # Releases with passcodes refuse to start without one. Multiple mode: storing it leaves the incumbent alone.
   # LANTERN_NO_DESK_PASSCODE=1 is only for releases that still use one-click simulated desk sign-in.
   no_desk=${LANTERN_NO_DESK_PASSCODE:-0}
@@ -199,8 +174,7 @@ stage)
   if [[ "$no_db" == 1 ]]; then echo "No database (file-based release)."
   else
     lantern_ensure_database pass "$group" "$app" apply || die "Pass database URL unavailable"
-    if [[ "$dbinc" == 1 ]]; then db_check same || die "the Pass database changed since the snapshot; writes are not paused"
-    else db_check unwritten || die "the Pass database would not import this snapshot"; fi
+    db_check unwritten || die "the Pass database would not import this snapshot"
   fi
   [[ $(incumbent) == "$inc" && $(replicas "$inc") == "$before" ]] || die "serving revision or replica changed while setting secrets"
   suffix="c$(sed -E 's#.*:([0-9a-f]{7}).*#\1#' <<<"$image")-$(openssl rand -hex 5)"
@@ -254,22 +228,14 @@ SH
   echo "Candidate $cand: ${state:-unknown}; traffic still 100% on $inc."
   ;;
 verify)
-  inc=$(incumbent); cand=$(candidate)
-  dbinc=0; uses_db "$inc" && dbinc=1
+  inc=$(incumbent); cand=$(candidate); exp=$(expected)
+  c=$(hashes "$cand"); i=$(hashes "$inc")
+  echo "snapshot:";  short <<<"$exp"
+  echo "candidate:"; short <<<"$c"
+  echo "incumbent:"; short <<<"$i"
+  [[ "$c" == "$exp" ]] || die "candidate state differs from the snapshot"
   db=0; uses_db "$cand" && db=1
-  if [[ "$dbinc" == 1 ]]; then
-    recorded
-    [[ "$db" == 1 ]] || die "candidate has no DATABASE_URL"
-    disarmed || die "the restore secrets are no longer disarmed"
-  else
-    exp=$(expected)
-    c=$(hashes "$cand"); i=$(hashes "$inc")
-    echo "snapshot:";  short <<<"$exp"
-    echo "candidate:"; short <<<"$c"
-    echo "incumbent:"; short <<<"$i"
-    [[ "$c" == "$exp" ]] || die "candidate state differs from the snapshot"
-  fi
-  healthy='"ok":true'; [[ "$db" == 1 ]] && healthy='"ok":true,"service":"lantern-pass","storage":"postgres"'
+  healthy='"ok":true'; [[ "$db" == 1 ]] && healthy='"storage":"postgres"'
   rcheck "$cand" "wget -qO- http://127.0.0.1:$port/healthz" "$healthy" || die "candidate healthz failed (expected $healthy)"
   rcheck "$cand" "wget -qO- http://127.0.0.1:$port/api/wallet/availability" '"apple":true' || die "candidate Apple Wallet unavailable"
   canonical=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
@@ -282,12 +248,6 @@ verify)
   write=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -H 'Content-Type: application/json' -d '{}' "https://$fqdn/api/internal/activity")
   health=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/healthz")
   [[ "$guard" == 421 && "$write" == 421 && "$health" == 200 ]] || die "candidate revision hostname is not blocked (/ $guard, write $write, healthz $health)"
-  if [[ "$dbinc" == 1 ]]; then
-    db_check same || die "the Pass database changed since the snapshot; writes are not paused"
-    echo "Candidate healthy on postgres, apple:true, serves the canonical host$behind; its revision hostname returns / $guard, write $write, healthz $health."
-    echo "Database unchanged since the snapshot: promote can proceed under a pause."
-    exit 0
-  fi
   [[ $(hashes "$cand") == "$exp" ]] || die "candidate state changed during verification"
   if [[ "$db" == 1 ]]; then db_check imported || die "candidate database differs from the snapshot or has writes since its import"; fi
   echo "Candidate healthy, apple:true, serves the canonical host$behind; its revision hostname returns / $guard, write $write, healthz $health."
@@ -303,23 +263,7 @@ restage)
   ;;
 promote)
   [[ "${LANTERN_PAUSE_CONFIRMED:-}" == yes ]] || die "set LANTERN_PAUSE_CONFIRMED=yes only after the coordinator confirms every Pass, Pay, desk and Wallet writer is paused"
-  inc=$(incumbent); cand=$(candidate)
-  canonical=$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)
-  if uses_db "$inc"; then
-    recorded
-    uses_db "$cand" || die "candidate has no DATABASE_URL"
-    db_check same || die "the Pass database changed since the snapshot; re-run snapshot and verify under the pause"
-    azl containerapp ingress traffic set -g "$group" -n "$app" --revision-weight "$cand=100" "$inc=0" -o none
-    echo "Traffic switched to $cand at $(date -u +%H:%M:%SZ); draining 45 s."
-    sleep 45
-    db_check same || die "the Pass database has writes since the snapshot, so the pause was not held. Both revisions share the database, so none were lost; operator decision required."
-    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$canonical/")
-    [[ "$code" == 200 ]] || die "canonical host returned $code after the switch; both revisions share the database, so traffic can be returned to $inc"
-    echo "Promoted. Database unchanged through the drain; canonical host 200. $inc stays active at 0% until released."
-    echo "Both revisions share the database: returning traffic to $inc keeps every write. Once satisfied, run release."
-    exit 0
-  fi
-  exp=$(expected)
+  inc=$(incumbent); cand=$(candidate); exp=$(expected)
   [[ $(hashes "$inc") == "$exp" ]] || die "incumbent changed since the snapshot; re-snapshot, arm, restage, verify"
   [[ $(hashes "$cand") == "$exp" ]] || die "candidate state differs from the snapshot"
   db=0; uses_db "$cand" && db=1
@@ -331,7 +275,7 @@ promote)
   [[ "$post_inc" == "$exp" ]] || die "a write reached $inc after the final check; it is not on the candidate. Keep the pause; operator decision required (no automatic rollback)."
   if [[ "$db" == 1 ]]; then db_check imported || die "candidate database already has new writes; the pause was not held"
   else [[ "$post_cand" == "$exp" ]] || die "candidate already has new writes; the pause was not held"; fi
-  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$canonical/")
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$(azl containerapp show -g "$group" -n "$app" --query properties.configuration.ingress.fqdn -o tsv)/")
   [[ "$code" == 200 ]] || die "canonical host returned $code after the switch; candidate is still unwritten, so traffic can be returned to $inc"
   echo "Promoted. Incumbent and candidate both equal the snapshot after drain; canonical host 200. $inc stays active at 0% until released."
   echo "Old revisions still answer on their own addresses with their old sign-in rules. Once satisfied, run release."

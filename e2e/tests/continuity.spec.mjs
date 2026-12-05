@@ -11,12 +11,11 @@ const snapshot = async (page, name) => {
 };
 const sections = ['1. Select the affected area', 'Response budget', '2. Review households and support', 'Program visibility', '3. Dispatch the support, not another form'];
 const expectGovernmentOrder = async page => {
-  const all = page.locator('main h3.dispatch-container-heading');
-  await expect(all).toHaveText(sections);
-  // GoA containers lay out after their components upgrade, so measure once every heading is visible.
-  for (const heading of await all.all()) await expect(heading).toBeVisible();
-  await expect.poll(() => all.evaluateAll(hs => {
-    const [review, visibility, dispatch] = hs.slice(2).map(h => h.getBoundingClientRect().top);
+  const headings = page.locator('main h3.dispatch-container-heading');
+  await expect(headings).toHaveText(sections);
+  for (const heading of await headings.all()) await expect(heading).toBeVisible();
+  await expect.poll(() => headings.evaluateAll(all => {
+    const [review, visibility, dispatch] = all.slice(2).map(h => h.getBoundingClientRect().top);
     return review < visibility && visibility < dispatch;
   }), { message: 'Review, then Program visibility, then Dispatch, top to bottom' }).toBe(true);
 };
@@ -63,6 +62,9 @@ for (const width of [1440, 390]) {
         const visibility = [...document.querySelectorAll('main h3.dispatch-container-heading')].find(h => h.textContent.trim() === 'Program visibility');
         return !!(visibility.compareDocumentPosition(document.getElementById('dispatch-next-heading')) & Node.DOCUMENT_POSITION_FOLLOWING);
       })).toBe(true);
+      await page.getByRole('button', { name: 'View letter', exact: true }).last().focus();
+      await page.keyboard.press('Tab');
+      await expect(next).toBeFocused();
       await snapshot(page, `next-after-dispatch-${width}`);
       await orderSnapshot(page, `order-after-dispatch-${width}`);
       const programId = await page.evaluate(() => localStorage.getItem('lantern-dispatch-program'));
@@ -76,21 +78,6 @@ for (const width of [1440, 390]) {
       const code = (await letter.locator('.dispatch-pass-codes dd').nth(0).innerText()).trim();
       const pin = (await letter.locator('.dispatch-pass-codes dd').nth(1).innerText()).trim();
       expect(code).toBe(household.shortCode);
-      // Phone first: the household's own setup code leads the letter; the partner scan code is labelled as such.
-      const phoneStart = page.locator('main .dispatch-phone');
-      await expect(phoneStart.getByRole('heading', { name: 'Open this pass in Lantern Pass on a phone', exact: true })).toBeVisible();
-      await expect(phoneStart).toContainText('Apple Wallet or Google Wallet');
-      await expect(phoneStart.getByRole('img', { name: /^Phone setup QR code/ })).toBeVisible();
-      const phoneLink = phoneStart.getByRole('link', { name: 'Open on this device', exact: true });
-      expect(new URL(await phoneLink.getAttribute('href')).origin).toBe(new URL(url.pass).origin);
-      await expect(letter.locator('.dispatch-partner-qr figcaption')).toHaveText('For partners to scan');
-      await expect(letter.getByRole('img', { name: `Lantern Pass QR code for pass ${code}`, exact: true })).toBeVisible();
-      await expect(letter).toContainText('Pharmacy, lodging, grocery store or service-desk staff scan this code');
-      expect(await page.evaluate(() => {
-        const phone = document.querySelector('main .dispatch-phone'), pass = document.querySelector('main .dispatch-pass');
-        return !!(phone.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING) && phone.getBoundingClientRect().bottom <= pass.getBoundingClientRect().top;
-      })).toBe(true);
-      await snapshot(page, `letter-top-${width}`);
       const checkoutLink = page.getByRole('link', { name: 'Next: try this pass at checkout', exact: true });
       await expect(checkoutLink).toBeVisible();
       const handoff = new URL(await checkoutLink.getAttribute('href'));
@@ -169,11 +156,9 @@ test('unready, expired and unavailable households never get an invalid next step
   await expect(page.getByRole('heading', { name: 'This pass has expired', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Next: try this pass at checkout' })).toHaveCount(0);
   await expect(page.locator('main .dispatch-pass .dispatch-qr')).toHaveCount(0);
-  await expect(page.locator('main .dispatch-phone')).toHaveCount(0);
   status = 'unknown'; source = 'unavailable';
   await page.reload();
   await page.getByRole('tab', { name: 'Resident', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'This pass cannot be used right now', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Next: try this pass at checkout' })).toHaveCount(0);
-  await expect(page.locator('main .dispatch-phone')).toHaveCount(0);
 });

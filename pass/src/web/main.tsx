@@ -137,9 +137,10 @@ function GoogleWalletBadge() {
   const lang = useContext(LanguageContext);
   return <img className="google-wallet-badge" src={lang === "fr" ? googleBadgeFr : googleBadgeEn} alt={lang === "fr" ? "Ajouter à Google Wallet" : "Add to Google Wallet"} />;
 }
-/** Every Wallet that is on is offered on every device: the pass may be going to a different phone than the one in hand. */
+/** Which Wallet badges this device should see. A phone sees only its own Wallet; a computer sees every Wallet that is on. */
 function visibleWallets(wallet: { apple: boolean; google: boolean }) {
-  return { apple: wallet.apple, google: wallet.google };
+  const google = wallet.google && !isIos();
+  return { apple: wallet.apple && !(isAndroid() && google), google };
 }
 type HandoffStatus = "waiting" | "opened" | "downloaded" | "expired" | "replaced" | "cancelled";
 const autoRenewals = 4;
@@ -216,12 +217,12 @@ function WalletHandoff({ householdId, platform, onClose }: { householdId: string
       {(failed || ["expired", "replaced", "cancelled"].includes(status)) && <GoabButton type="secondary" onClick={() => { renewals.current = 0; void create(); }}>{t("Show a new code", "Afficher un nouveau code")}</GoabButton>}
       {status === "opened" || status === "downloaded" ? <p className="small">{t("Not you? Close your pass below and ask reception for a new one.", "Ce n'est pas vous? Fermez votre laissez-passer ci-dessous et demandez-en un nouveau à l'accueil.")}</p> : null}
       {google
-        ? <p className="small">{t("Signed in to Google on this device?", "Connecté à Google sur cet appareil?")} <a href={`/api/wallet/google/${encodeURIComponent(householdId)}?redirect=1`} target="_blank" rel="noopener noreferrer">{t("Save to your Google Account (opens in a new tab)", "Enregistrer dans votre compte Google (nouvel onglet)")}</a></p>
+        ? <p className="small">{t("Signed in to Google on this computer?", "Connecté à Google sur cet ordinateur?")} <a href={`/api/wallet/google/${encodeURIComponent(householdId)}?redirect=1`} target="_blank" rel="noopener noreferrer">{t("Save to your Google Account (opens in a new tab)", "Enregistrer dans votre compte Google (nouvel onglet)")}</a></p>
         : <p className="small">{t("Using a Mac with Wallet?", "Sur un Mac avec Portefeuille?")} <a href={`/api/wallet/apple/${encodeURIComponent(householdId)}.pkpass`}>{t("Download the pass file", "Télécharger le fichier du laissez-passer")}</a></p>}
     </div>
   </GoabModal>;
 }
-/** Wallet badges. On its own kind of phone a badge adds the pass directly; anywhere else it shows a code to scan with that phone. */
+/** Wallet badges. On its own phone each badge adds the pass directly; on a computer it shows a code to scan with the phone. */
 function WalletActions({ householdId, readOnly, wallet }: { householdId: string; readOnly: boolean; wallet: { apple: boolean; google: boolean } }) {
   const t = useWords();
   const [open, setOpen] = useState<WalletPlatform | null>(null);
@@ -239,11 +240,11 @@ function WalletActions({ householdId, readOnly, wallet }: { householdId: string;
         ? <a className="google-wallet-action" href={`/api/wallet/google/${encodeURIComponent(householdId)}?redirect=1`}><GoogleWalletBadge /></a>
         : <button type="button" className="google-wallet-action" aria-haspopup="dialog" onClick={() => setOpen("google")}><GoogleWalletBadge /></button>)}
     </div>
-    {(scan || shown.google) && <p className="small handoff-hint">{scan && (
-      shown.apple && !appleDirect && shown.google && !googleDirect ? t("Select Apple Wallet or Google Wallet, then scan the code with that phone's camera.", "Sélectionnez Portefeuille ou Google Wallet, puis scannez le code avec l'appareil photo de ce téléphone.") :
-      shown.google && !googleDirect ? t("Adding it to an Android phone? Select Google Wallet, then scan the code with that phone's camera.", "Pour un téléphone Android? Sélectionnez Google Wallet, puis scannez le code avec l'appareil photo de ce téléphone.") :
-      t("Adding it to an iPhone? Select Apple Wallet, then scan the code with the iPhone Camera.", "Pour un iPhone? Sélectionnez Portefeuille, puis scannez le code avec l'appareil photo de l'iPhone.")
-    )}{scan && shown.google && " "}{shown.google && t("Google Wallet is in test mode for this prototype, so some Google accounts may not be able to save the pass. Your web pass and printed pass always work.", "Google Wallet est en mode test pour ce prototype : certains comptes Google pourraient ne pas enregistrer le laissez-passer. Vos versions Web et imprimée fonctionnent toujours.")}</p>}
+    {scan && <p className="small handoff-hint">{
+      shown.apple && shown.google ? t("On a computer? Select Apple Wallet or Google Wallet, then scan the code with your phone camera.", "Sur un ordinateur? Sélectionnez Portefeuille ou Google Wallet, puis scannez le code avec l'appareil photo de votre téléphone.") :
+      shown.google ? t("On a computer? Select the Google Wallet button, then scan the code with your Android phone camera.", "Sur un ordinateur? Sélectionnez le bouton Google Wallet, puis scannez le code avec l'appareil photo de votre téléphone Android.") :
+      t("On a computer? Select the Apple Wallet button, then scan the code with your iPhone Camera.", "Sur un ordinateur? Sélectionnez le bouton Portefeuille, puis scannez le code avec l'appareil photo de votre iPhone.")
+    }</p>}
     {open && <WalletHandoff key={open} householdId={householdId} platform={open} onClose={() => setOpen(null)} />}
   </>;
 }
@@ -365,9 +366,9 @@ function YourPass({ householdId }: { householdId: string }) {
         {data.qr_svg && <img width="240" height="240" src={`data:image/svg+xml,${encodeURIComponent(data.qr_svg)}`} alt={t("Lantern Pass QR code. It contains only your private pass code.", "Code QR du laissez-passer. Il ne contient que votre code privé.")} />}
         <p className="short-code">{data.pass.short_code}</p>
         <p className="small">{t("For staff scanners at desks and checkout. No personal details are stored in it.", "Pour les lecteurs du personnel aux comptoirs et à la caisse. Il ne contient aucun renseignement personnel.")}</p>
-        {shown.apple && shown.google ? <p className="small">{t("To put your pass on a phone, use Apple Wallet on an iPhone or Google Wallet on Android.", "Pour mettre votre laissez-passer sur un téléphone, utilisez Portefeuille sur iPhone ou Google Wallet sur Android.")}</p>
-          : shown.google ? <p className="small">{t("To put your pass on an Android phone, use the Google Wallet button.", "Pour mettre votre laissez-passer sur un téléphone Android, utilisez le bouton Google Wallet.")}</p>
-          : shown.apple && <p className="small">{t("To put your pass on an iPhone, use the Apple Wallet button.", "Pour mettre votre laissez-passer sur un iPhone, utilisez le bouton Portefeuille.")}</p>}
+        {shown.apple && shown.google ? <p className="small">{t("To put your pass on your phone, use the Apple Wallet or Google Wallet button.", "Pour mettre votre laissez-passer sur votre téléphone, utilisez le bouton Portefeuille ou Google Wallet.")}</p>
+          : shown.google ? <p className="small">{t("To put your pass on your Android phone, use the Google Wallet button.", "Pour mettre votre laissez-passer sur votre téléphone Android, utilisez le bouton Google Wallet.")}</p>
+          : shown.apple && <p className="small">{t("To put your pass on your iPhone, use the Apple Wallet button.", "Pour mettre votre laissez-passer sur votre iPhone, utilisez le bouton Portefeuille.")}</p>}
       </div>
       <div className="pass-actions">
         <h2>{t("Show this at the desk or checkout", "Présentez ceci au comptoir ou à la caisse")}</h2>

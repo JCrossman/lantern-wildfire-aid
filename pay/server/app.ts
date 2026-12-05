@@ -19,6 +19,8 @@ export interface AppOptions {
   govPasscode?: string;
   secureCookies?: boolean;
   staticDir?: string;
+  /** Trusted App destination, never supplied by a checkout URL. */
+  dispatchUrl?: string;
   /** Shared access gate; it runs before every page, asset and API route. */
   gate?: Gate;
   /** Sign-in sessions; persisted with the ledger in durable mode. */
@@ -196,6 +198,9 @@ export function createApp(opts: AppOptions) {
   });
 
   // -------------------------------------------------------------- merchant
+  app.get("/api/dispatch/journey", (_req, res) => {
+    res.json({ returnUrl: opts.dispatchUrl ?? null });
+  });
   app.get("/api/merchant/merchants", (_req, res) => {
     res.json({
       merchants: [...ledger.merchants.values()].map((m) => ({ merchant_id: m.merchant_id, name: m.name, store: m.store, category: m.category })),

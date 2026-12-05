@@ -67,6 +67,7 @@ const app = createApp({
   govPasscode: process.env.GOV_PASSCODE,
   secureCookies: process.env.NODE_ENV === "production",
   gate: gateConfig ? createGate(gateConfig) : undefined,
+  dispatchUrl: gateConfig?.hub || process.env.APP_URL ? new URL("/dispatch", gateConfig?.hub || process.env.APP_URL).href : undefined,
   sessions,
   persister,
 });

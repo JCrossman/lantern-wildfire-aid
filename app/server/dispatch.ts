@@ -108,7 +108,12 @@ const issueSchema = z.object({
   households: z.array(z.object({ householdId: z.string().max(20), services: z.array(z.enum(serviceIds)).min(1, "Choose at least one funded service for every selected household.").max(serviceIds.length) }))
     .min(1, "Select at least one household.").max(allHouseholds.length),
 });
-const handoffSchema = z.object({ target: z.enum(["claim", "letter", "desk", "cashier"]), residentToken: z.string().max(60).optional() });
+const handoffSchema = z.object({
+  target: z.enum(["claim", "letter", "desk", "cashier", "checkout"]),
+  residentToken: z.string().max(60).optional(),
+  service: z.enum(serviceIds).optional(),
+  continuation: z.string().regex(tokenPattern).optional(),
+});
 
 function accessibilityFor(h: Household) {
   const needs = new Set(h.needs);
@@ -433,11 +438,22 @@ export function createDispatchRouter({ service = createDispatchService(), public
   router.post("/handoff", async (req, res) => {
     const parsed = handoffSchema.safeParse(req.body);
     if (!parsed.success) { invalid(res, parsed.error); return; }
-    const { target, residentToken } = parsed.data;
+    const { target, residentToken, service: chosenService, continuation } = parsed.data;
     const base = (publicUrl ?? `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
     const { passUrl, payUrl } = service.connections;
     let url: string;
-    if (target === "claim") url = await service.claimUrl(residentToken);
+    if (target === "checkout") {
+      if (!residentToken || !chosenService || !continuation) throw new DispatchError(400, "Choose a household and funded support before opening checkout.");
+      const resident = await service.resident(residentToken);
+      if (resident.sources.pass !== "ok" || resident.sources.pay !== "ok") throw new DispatchError(503, "The pass and balance could not be confirmed. Try again before opening checkout.");
+      if (resident.state !== "ready" || resident.pass?.status !== "active" || resident.pass.replaced) throw new DispatchError(409, "This household does not have an active, funded pass. Return to Government to check its dispatch.");
+      const funds = resident.services.find(s => s.id === chosenService);
+      if (!funds || funds.status !== "active" || !funds.validTo || Date.parse(funds.validTo) <= now() || (funds.available ?? 0) <= 0) throw new DispatchError(409, "That support is not available to spend. Choose another funded service.");
+      if (!payUrl) throw new DispatchError(503, "Lantern Pay is not connected.");
+      // Only a pass code, service category and browser-local bookmark cross to Pay. Never send a PIN or program credential.
+      const fragment = new URLSearchParams({ dispatch_code: resident.pass.shortCode, category: categoryOf(chosenService), continuation });
+      url = `${payUrl.replace(/\/$/, "")}/#${fragment}`;
+    } else if (target === "claim") url = await service.claimUrl(residentToken);
     else if (target === "letter") {
       if (!(await service.residentExists(residentToken))) throw new DispatchError(404, "This household pass link is not recognised.");
       url = `${base}/dispatch/pass/${residentToken}`;

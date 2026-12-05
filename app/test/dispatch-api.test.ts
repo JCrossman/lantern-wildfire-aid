@@ -222,4 +222,41 @@ describe("emergency dispatch through Lantern Pass and Pay", () => {
     const limited = await request(app).post("/api/dispatch/programs").send(one).expect(429);
     expect(limited.headers["retry-after"]).toBeDefined();
   }, 30_000);
+
+  it("hands the selected funded pass to checkout without its PIN or program credential, and refuses unusable support", async () => {
+    const { app, lantern } = setup();
+    const created = (await request(app).post("/api/dispatch/programs").send(order).expect(201)).body;
+    const m = household(created.program, "PINE-01");
+    const body = { target: "checkout", residentToken: m.residentToken, service: "groceries", continuation: "browser_bookmark_12345678" };
+    const send = (changes = {}) => request(app).post("/api/dispatch/handoff").send({ ...body, ...changes });
+    const result = (await send().expect(200)).body;
+    const url = new URL(result.url), fragment = new URLSearchParams(url.hash.slice(1));
+    expect(url.origin).toBe(PAY_URL);
+    expect(url.searchParams.get("lantern_access")).toBe("grant-1");
+    expect(Object.fromEntries(fragment)).toEqual({ dispatch_code: m.shortCode, category: "groceries", continuation: body.continuation });
+    expect(decodeSvg(result.qrSvg)).toBe(result.url);
+    expect(result.url).not.toContain(created.programId);
+    expect(result.url).not.toContain(m.residentToken);
+    expect(fragment.has("pin")).toBe(false);
+    await send({ service: "pets" }).expect(409);
+    await send({ continuation: "bad" }).expect(400);
+    const allowance = lantern.funded.get(m.householdId)!.allowances.find(a => a.category === "groceries")!;
+    allowance.remaining_cents = 0;
+    await send().expect(409);
+    allowance.remaining_cents = 1000;
+    allowance.valid_to = "2020-01-01";
+    await send().expect(409);
+    allowance.valid_to = "2027-01-31";
+    for (const status of ["expired", "revoked", "replaced"]) {
+      lantern.passes.get(m.householdId)!.pass.status = status;
+      await send().expect(409);
+    }
+    lantern.passes.get(m.householdId)!.pass.status = "active";
+    lantern.down.payReads = true;
+    await send().expect(503);
+    lantern.down.payReads = false;
+    lantern.down.pay = true;
+    const partial = (await request(app).post("/api/dispatch/programs").send(order).expect(502)).body;
+    await send({ residentToken: partial.program.households[0].residentToken }).expect(503);
+  });
 });

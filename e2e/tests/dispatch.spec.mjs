@@ -154,7 +154,7 @@ test('a newly dispatched household uses one pass at the service desk and checkou
     await setChecked(gov.getByRole('checkbox', { name: /I reviewed these synthetic allocations/ }));
     await gov.getByRole('button', { name: 'Dispatch 10 passes', exact: true }).click();
     await expect(notice(gov)).toContainText('10 households have a Lantern Pass with support funded in Lantern Pay. No messages were sent.', { timeout: 60_000 });
-    await expect(gov.getByRole('button', { name: 'Review dispatch · 0 households' })).toBeVisible();
+    await expect(gov.getByRole('button', { name: "Next: open Maya's pass" })).toBeVisible();
     const planned = await ledger(gov, 'Planned for 10 households').textContent();
     await expect(ledger(gov, 'Funded in Lantern Pay')).toHaveText(planned);
     await expect(ledger(gov, 'Used at partners')).toHaveText('$0.00');

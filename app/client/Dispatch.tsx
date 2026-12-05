@@ -44,6 +44,21 @@ const sumOf = (rows: ServiceBalance[], key: "planned" | "allocated" | "spent" | 
 const unfunded = (state: ProgramHousehold["state"]) => state === "ready" ? "Unavailable" : "Not funded yet";
 
 const PROGRAM_KEY = "lantern-dispatch-program";
+const JOURNEY_KEY = "lantern-dispatch-continuation-";
+function returnedJourney() {
+  const query = new URLSearchParams(location.search);
+  const key = query.get("continuation");
+  if (!key || !/^[A-Za-z0-9_-]{20,40}$/.test(key)) return undefined;
+  try {
+    const saved = JSON.parse(localStorage.getItem(JOURNEY_KEY + key) ?? "null");
+    if (typeof saved?.programId === "string" && typeof saved?.residentToken === "string") {
+      return { programId: saved.programId as string, residentToken: saved.residentToken as string, impact: query.get("journey") === "impact" };
+    }
+  } catch { /* The return view explains a missing browser bookmark. */ }
+  return undefined;
+}
+const spendable = (s: ServiceBalance) => s.status === "active" && !!s.validTo && Date.parse(s.validTo) > Date.now() && (s.available ?? 0) > 0;
+const activeResident = (pass: ResidentView) => pass.state === "ready" && pass.pass?.status === "active" && !pass.pass.replaced && pass.sources.pass === "ok" && pass.sources.pay === "ok";
 const readProgram = () => { try { return localStorage.getItem(PROGRAM_KEY) ?? ""; } catch { return ""; } };
 const saveProgram = (id: string) => {
   // The program lives on the server; this only remembers which one this browser is showing.
@@ -116,14 +131,16 @@ function HandoffQr({ target, residentToken, title, text, alt }: { target: Handof
 
 function PassCard({ pass, headingId, level }: { pass: ResidentView; headingId?: string; level: 2 | 3 }) {
   const Heading = level === 2 ? "h2" : "h3";
-  const live = pass.pass && !pass.pass.replaced && pass.qrSvg;
+  const live = pass.pass?.status === "active" && !pass.pass.replaced && pass.qrSvg;
   return <article className="dispatch-pass" aria-labelledby={headingId}>
     <header><span className="dispatch-pass-brand">Lantern Pass</span><GoabBadge type="information" content="Fictional household" /></header>
     <Heading id={headingId}>{pass.firstName}'s household support</Heading>
     {!pass.pass
       ? <GoabCallout type="important" emphasis="low" heading="Pass not issued yet">Dispatch for this household is not complete. Government staff can retry it without issuing a second pass.</GoabCallout>
-      : !live
+      : pass.pass.replaced
         ? <GoabCallout type="information" emphasis="low" heading="This pass was replaced">A service desk issued this household a replacement pass, so this letter's QR code no longer works. Use the replacement.</GoabCallout>
+        : !live
+          ? <GoabCallout type="important" emphasis="low" heading={pass.pass.status === "expired" ? "This pass has expired" : "This pass cannot be used right now"}>Do not use this QR at checkout. Return to Government to check the household, or start a new synthetic dispatch to try the journey.</GoabCallout>
         : <div className="dispatch-pass-scan">
           <img className="dispatch-qr" src={svgSource(pass.qrSvg!)} width={232} height={232} alt={`Lantern Pass QR code for pass ${pass.pass.shortCode}`} />
           <div>
@@ -150,7 +167,43 @@ function PassCard({ pass, headingId, level }: { pass: ResidentView; headingId?: 
   </article>;
 }
 
-export function ResidentPass({ token, level = 2, providers }: { token: string; level?: 2 | 3; providers?: () => void }) {
+function CheckoutNext({ pass, token, programId }: { pass: ResidentView; token: string; programId: string }) {
+  const available = pass.services.filter(spendable);
+  const [chosen, setChosen] = useState<Service>();
+  const service = available.find(s => s.id === chosen) ?? available.find(s => s.id === "groceries") ?? available[0];
+  const [continuation] = useState(requestKey);
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const usable = activeResident(pass) && !!service;
+  const prepare = useCallback(async () => {
+    if (!usable || !service) { setUrl(""); return; }
+    try {
+      const result = await demoApi<{ url: string }>("/handoff", { method: "POST", body: { target: "checkout", residentToken: token, service: service.id, continuation } });
+      setUrl(result.url); setError("");
+    } catch (e) { setUrl(""); setError(message(e)); }
+  }, [usable, service?.id, token, continuation]);
+  useEffect(() => { setUrl(""); void prepare(); }, [prepare]);
+  useInterval(prepare, usable, 60_000);
+  return <section className="dispatch-next dispatch-no-print" aria-labelledby="checkout-next-heading">
+    <h3 id="checkout-next-heading">Next: use {pass.firstName}'s pass</h3>
+    {!usable ? <p>{pass.state !== "ready" ? "Funding is not complete yet. Return to Government and retry the incomplete household." : "There is no confirmed, active support available to spend. Check the pass and balances above before continuing."}</p> : <>
+      <p>Try a small demo purchase. Checkout opens in a new tab with this pass and a matching store already selected. Keep this letter open for the household PIN.</p>
+      {available.length > 1 && <GoabFormItem label="Support to try">
+        <GoabDropdown name="journey-service" value={service.id} width="100%" onChange={d => { setUrl(""); setChosen(available.find(s => s.id === d.value)?.id); }}>
+          {available.map(s => <GoabDropdownItem key={s.id} value={s.id} label={`${s.label} · ${cad(s.available)} available`} />)}
+        </GoabDropdown>
+      </GoabFormItem>}
+      {url ? <a className="story-primary" href={url} target="_blank" rel="noopener noreferrer" onClick={e => {
+        try { localStorage.setItem(JOURNEY_KEY + continuation, JSON.stringify({ programId, residentToken: token })); }
+        catch { e.preventDefault(); setError("This browser cannot remember your return to Government. Allow site storage, then try again."); }
+      }}>Next: try this pass at checkout</a> : !error && <p role="status">Preparing this household's checkout…</p>}
+      <p className="dispatch-small">Step 3 of 4. After the purchase, select “See the government update” in checkout. No real money moves.</p>
+    </>}
+    {error && <div role="alert"><p>{error}</p><GoabButton type="secondary" onClick={prepare}>Prepare checkout again</GoabButton></div>}
+  </section>;
+}
+
+export function ResidentPass({ token, level = 2, providers, programId }: { token: string; level?: 2 | 3; providers?: () => void; programId?: string }) {
   const [pass, setPass] = useState<ResidentView>();
   const [error, setError] = useState("");
   const [missing, setMissing] = useState(false);
@@ -177,11 +230,12 @@ export function ResidentPass({ token, level = 2, providers }: { token: string; l
       {!error && pass.sources.message && <GoabCallout type="important" emphasis="low"><strong>Some details are unavailable.</strong> {pass.sources.message}</GoabCallout>}
     </div>
     <PassCard pass={pass} level={level} headingId={`pass-heading-${token}`} />
+    {programId && <CheckoutNext pass={pass} token={token} programId={programId} />}
     <div className="dispatch-actions dispatch-no-print">
       <GoabButton type="secondary" leadingIcon="print" onClick={() => window.print()}>Print letter</GoabButton>
       {providers ? <GoabButton type="tertiary" onClick={providers}>Where to use this pass</GoabButton> : <a href="/dispatch/provider">Where to use this pass</a>}
     </div>
-    {pass.pass && !pass.pass.replaced && <HandoffQr target="claim" residentToken={token} title="Open this pass in Lantern Pass on a phone"
+    {pass.pass?.status === "active" && !pass.pass.replaced && <HandoffQr target="claim" residentToken={token} title="Open this pass in Lantern Pass on a phone"
       text="Scan with the household's phone to open this pass in Lantern Pass, where it can be added to a phone wallet. The pass QR is the same at the service desk and at checkout."
       alt="QR code that opens this household's pass in Lantern Pass" />}
     <section className="dispatch-pass-activity" aria-labelledby={`activity-${token}`}>
@@ -224,10 +278,12 @@ function EmptyView({ heading, children, action, onAction }: { heading: string; c
 const views = ["Government", "EMS", "Resident", "Provider"] as const;
 
 export function Dispatch() {
-  const [tab, setTab] = useState(1);
+  const [returned] = useState(returnedJourney);
+  const [impact, setImpact] = useState(returned?.impact ?? false);
+  const [tab, setTab] = useState(returned && !returned.impact ? 3 : 1);
   const [tabsKey, setTabsKey] = useState(0);
   const focusView = useRef(false);
-  const [programId, setProgramId] = useState(readProgram);
+  const [programId, setProgramId] = useState(() => returned?.programId ?? readProgram());
   const [program, setProgram] = useState<ProgramView>();
   const [areaHouseholds, setAreaHouseholds] = useState(() => generateHouseholds(["pine"]));
   const [generated, setGenerated] = useState(false);
@@ -249,7 +305,10 @@ export function Dispatch() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
-  const [residentToken, setResidentToken] = useState("");
+  const [residentToken, setResidentToken] = useState(returned?.residentToken ?? "");
+  const [showNext, setShowNext] = useState(false);
+  const nextHeading = useRef<HTMLHeadingElement>(null);
+  const impactHeading = useRef<HTMLHeadingElement>(null);
   // Kept until the server answers, so a resent create finishes the same program instead of dispatching twice.
   const createKey = useRef("");
 
@@ -265,6 +324,14 @@ export function Dispatch() {
   const needsReview = households.filter(h => h.needs.length);
   const selected = dispatched.find(h => h.residentToken === residentToken) ?? dispatched.at(-1);
   const totals = program?.totals;
+  const selectedEvents = program?.events.filter(e => e.rosterId === selected?.rosterId) ?? [];
+  const nextHousehold = selected?.state === "ready" && selected.passStatus === "active" && !selected.replaced ? selected : undefined;
+  useEffect(() => {
+    if (showNext) nextHeading.current?.focus();
+  }, [showNext]);
+  useEffect(() => {
+    if (impact && program) impactHeading.current?.focus();
+  }, [impact, !!program]);
 
   const forgetProgram = useCallback(() => { saveProgram(""); setProgramId(""); setProgram(undefined); }, []);
   const adopt = useCallback((result: Dispatched) => {
@@ -303,7 +370,7 @@ export function Dispatch() {
     return () => { cancelAnimationFrame(frame); clearTimeout(stop); };
   }, [tab, tabsKey]);
 
-  function go(next: number) { setTab(next); setTabsKey(k => k + 1); focusView.current = true; }
+  function go(next: number) { setImpact(false); setTab(next); setTabsKey(k => k + 1); focusView.current = true; }
   function changePlan() { setReview(false); setConfirmed(false); setReviewError(""); setConfirmError(""); setDispatchError(undefined); setNotice(""); }
   function updateArea(list: Household[], next: MapPoint[][]) {
     setBoundaries(next); setAreaHouseholds(list); setIncluded(list.map(h => h.id)); setFocused(list[0]?.id ?? ""); setGenerateError("");
@@ -324,7 +391,7 @@ export function Dispatch() {
     setReviewError(""); setReview(true); setConfirmed(false); setConfirmError(""); setDispatchError(undefined);
   }
   async function dispatch() {
-    setDispatchError(undefined);
+    setDispatchError(undefined); setShowNext(false);
     if (!confirmed) { setConfirmError("Confirm you reviewed these synthetic allocations."); return; }
     setBusy(true);
     const order = { days, delivery, households: drafts.map(d => ({ householdId: d.household.id, services: servicesFor(d.household) })) };
@@ -341,7 +408,8 @@ export function Dispatch() {
         : await demoApi<Dispatched>("/programs", { method: "POST", body: { ...order, requestId: createKey.current ||= requestKey() } });
       const mine = finish(result);
       setIncompleteNote("");
-      setNotice(`${mine.length} ${mine.length === 1 ? "household has" : "households have"} a Lantern Pass with support funded in Lantern Pay. No messages were sent. Open Resident to see a household's letter and pass QR.`);
+      setNotice(`${mine.length} ${mine.length === 1 ? "household has" : "households have"} a Lantern Pass with support funded in Lantern Pay. No messages were sent.`);
+      setShowNext(true);
     } catch (e) {
       if (e instanceof DemoError && e.status === 502 && e.data.program) {
         finish(e.data as unknown as Dispatched);
@@ -364,6 +432,7 @@ export function Dispatch() {
       adopt(await demoApi<Dispatched>("/program/retry", { method: "POST", program: programId }));
       setIncompleteNote("");
       setNotice("Every household in this dispatch now has a Lantern Pass with funded support. Nothing was issued or funded twice.");
+      setShowNext(true);
     } catch (e) {
       if (e instanceof DemoError && e.status === 502 && e.data.program) adopt(e.data as unknown as Dispatched);
       setIncompleteNote(message(e));
@@ -373,11 +442,12 @@ export function Dispatch() {
     forgetProgram(); createKey.current = "";
     setGenerated(false); setAreaHouseholds(generateHouseholds(["pine"])); setBoundaries([zones[0].boundary]); setMapVersion(v => v + 1);
     setIncluded([]); setFocused(""); setChoices({}); setDays(3); setDelivery("digital"); changePlan(); setGenerateError("");
-    setResidentToken(""); setError(""); setIncompleteNote(""); setStarting(false);
+    setResidentToken(""); setError(""); setIncompleteNote(""); setStarting(false); setShowNext(false); setImpact(false);
     if (dispatched.length) setNotice("Ready for a new dispatch. The previous dispatch stays on record, and its passes and funded support keep working.");
   }
 
   const government = <>
+    {!impact && <>
     <div className="dispatch-view-intro">
       <h2 id="dispatch-view-heading" tabIndex={-1}>Government planning</h2>
       <p className="dispatch-lead">Select the affected area, review household needs and fund support before anyone reaches a desk.</p>
@@ -479,6 +549,7 @@ export function Dispatch() {
 
     <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">3. Dispatch the support, not another form</h3>}>
       <p>Each selected household gets one Lantern Pass, and its support is funded in Lantern Pay. No contact details are collected and no messages are sent.</p>
+      {(!dispatched.length || pending.length > 0) && <>
       <GoabFormItem label="Household handoff">
         <GoabRadioGroup name="delivery" value={delivery} onChange={d => { setDelivery(d.value as "digital" | "assisted"); changePlan(); }}>
           <GoabRadioItem value="digital" label="Digital pass" description="The household opens its pass on a phone from the letter. No message is sent." />
@@ -499,6 +570,7 @@ export function Dispatch() {
             <GoabButton type="secondary" onClick={() => { setReview(false); setConfirmError(""); }}>Back to review</GoabButton>
           </GoabButtonGroup>
         </div>}
+      </>}
       <div role="alert">
         {reviewError && <p className="dispatch-inline-error">{reviewError}</p>}
         {dispatchError && <GoabCallout type="emergency" emphasis="medium" heading={dispatchError.heading}>{dispatchError.text}</GoabCallout>}
@@ -511,8 +583,27 @@ export function Dispatch() {
           <GoabButton type="secondary" leadingIcon="refresh" disabled={busy} onClick={retry}>Retry incomplete households</GoabButton>
         </GoabCallout>}
       </div>
+      {nextHousehold && !incomplete.length && <section className="dispatch-next" aria-labelledby="dispatch-next-heading">
+        <h3 id="dispatch-next-heading" ref={nextHeading} tabIndex={-1}>Support is ready. Now become the resident.</h3>
+        <p>{nextHousehold.firstName}'s household has a funded pass. Open the actual letter, then use that same pass for a demo purchase.</p>
+        <GoabButton onClick={() => { setResidentToken(nextHousehold.residentToken); go(3); }}>Next: open {nextHousehold.firstName}'s pass</GoabButton>
+        <p className="dispatch-small">Step 2 of 4. You stay with this household through checkout and the government update.</p>
+      </section>}
+      {selected?.state === "ready" && !nextHousehold && !incomplete.length && <GoabCallout type="important" heading="Check this household before continuing">
+        This pass is expired, replaced, or could not be confirmed. Open its letter to check the status, or start a new synthetic dispatch for a fresh pass and funded support.
+        <GoabButton type="secondary" onClick={() => go(3)}>Check the household letter</GoabButton>
+      </GoabCallout>}
     </GoabContainer>
-
+    </>}
+    <div className={impact ? "dispatch-impact" : undefined}>
+    {impact && <section className="dispatch-next" aria-labelledby="impact-heading">
+      <h2 id="impact-heading" ref={impactHeading} tabIndex={-1}>{selectedEvents.length ? "The same support. Now visible to government." : "Your household's government update"}</h2>
+      <p>{selected ? `${selected.firstName}'s household · ${selected.shortCode ?? "pass pending"}. ` : ""}{selectedEvents.length ? "The service below came from checkout, not a separate demonstration. The household balance and program spending tell the same story." : "No purchase has been recorded for this household yet. If checkout is still open, finish there first. This view refreshes automatically."}</p>
+      {selectedEvents.length > 0 && <ul>{selectedEvents.map((event, i) => <li key={`${event.at}-${i}`}>{event.serviceLabel} · {event.provider} · {money(event.amount)}{event.status === "reversed" ? " (reversed)" : " used"}</li>)}</ul>}
+      <GoabButton onClick={() => go(3)}>{selectedEvents.length ? "See remaining support" : "Back to the household pass"}</GoabButton>
+      <GoabButton type="tertiary" onClick={() => go(1)}>Back to planning</GoabButton>
+      <p className="dispatch-small">Step 4 of 4. Real connected demo records; no real services or payments.</p>
+    </section>}
     <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">Program visibility</h3>}
       actions={dispatched.length ? <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={loadProgram}>Refresh</GoabButton> : undefined}>
       <p>Balances come from Lantern Pay and activity from Lantern Pass. A service event shows where a pass was used, not where a person is now. No GPS, continuous tracking or real money.</p>
@@ -565,6 +656,7 @@ export function Dispatch() {
           </div>}
       </>}
     </GoabContainer>
+    </div>
   </>;
 
   const passFact = (h: Household) => {
@@ -613,7 +705,8 @@ export function Dispatch() {
             {dispatched.map(h => <GoabDropdownItem key={h.residentToken} value={h.residentToken} label={`${h.firstName} · ${h.rosterId}`} />)}
           </GoabDropdown>
         </GoabFormItem>
-        <ResidentPass key={selected.residentToken} token={selected.residentToken} level={3} providers={() => go(4)} />
+        <ResidentPass key={selected.residentToken} token={selected.residentToken} level={3} providers={() => go(4)} programId={programId} />
+        <GoabButton type="secondary" onClick={() => { setImpact(true); setTab(1); setTabsKey(k => k + 1); }}>See this household's government update</GoabButton>
       </div>}
   </>;
 
@@ -635,6 +728,11 @@ export function Dispatch() {
         <GoabButton type="secondary" disabled={busy} onClick={() => dispatched.length ? setStarting(true) : startNew()}>Start a new dispatch</GoabButton>
       </div>
       <ScopeNote />
+      <ol className="dispatch-progress" aria-label="Your journey">
+        {["Plan and dispatch", "Open the household pass", "Use support at checkout", "See the government update"].map((label, i) =>
+          <li key={label} aria-current={(impact ? 4 : tab === 3 ? 2 : tab === 4 ? 3 : 1) === i + 1 ? "step" : undefined}>{i + 1}. {label}</li>)}
+      </ol>
+      {new URLSearchParams(location.search).has("continuation") && !returned && <GoabCallout type="important" heading="The return bookmark is not in this browser">Open the original dispatch tab to see its program update. No records were lost. You can also start a new synthetic dispatch here.</GoabCallout>}
       <div className="dispatch-notices">
         <div role="status" aria-live="polite">{notice && <GoabCallout type="success" emphasis="low">{notice}</GoabCallout>}</div>
         <div role="alert">{error && <GoabCallout type="emergency" emphasis="low"><strong>Check the dispatch.</strong> {error}</GoabCallout>}</div>

@@ -1,6 +1,6 @@
 # Lantern acceptance checks
 
-**Latest App and Pay update:** guided next steps now carry a newly dispatched household from its pass to checkout and back to the government's matching service event. Existing records and service settings were preserved; Pass and Paths were not redeployed. See "First-time dispatch continuity" below for revisions and evidence. Earlier entries describe their historical revisions.
+**Latest App update:** Program visibility now comes before the final dispatch/next-pass section, preserving the guided household journey. See "Program visibility section order" below for the scoped release and preservation evidence. Earlier entries describe their historical revisions.
 
 **Historical status, 13:44 Central, 28 November:** all three services run their real revisions. The resident-to-cashier-to-officer journey was demonstrated once on the hosted services (single coordinated write by the Pass owner) and repeatedly on an isolated local stack. Open items: Pay's hosted revision still has the accessibility findings fixed on `main` (see 13:42), Apple Wallet installation on a physical iPhone is unconfirmed, and final scans run at feature freeze. The 12:49 checkpoint below is kept as history.
 
@@ -126,6 +126,8 @@
 - **Preserved behavior:** the resident letter, QR/Wallet handoffs, wording, controls, allocations and four-step journey are unchanged. The same visibility component is rendered in either planning or checkout-return context.
 - **Isolated checks:** App build and 9 dispatch API tests pass. All 5 continuity browser tests pass, covering 1440px and 390px DOM/visual order, keyboard navigation from the last visibility action to the next-pass button, completion focus, a local synthetic checkout and its government return, plus partial/expired/unavailable states.
 - **Scope repair:** an earlier draft also changed the resident letter, Pass Wallet visibility and Pass release tooling; those unrelated changes were removed. Pass traffic was restored to the original `lantern-pass--c002ac0b-5d91df8659` revision, with no new Pass image or snapshot restore. Read-only database fingerprints before activation and after the traffic switch matched exactly at version 284: 128 households, 117 passes/PINs and 2 Wallet device registrations. Pay and Paths were not changed. The correction performs no live dispatch, funding or charge.
+- **Live release:** App source `e8bda1916fc2c7a1c3d39f8612b85092258b5d63` is ready as `lantern-app--re8bda1916fc2-e6631a`. Only the App image was deployed. Its effective environment, secret references, ingress, scale and identity are unchanged. Both read-only live section-order tests pass (1440px and 390px), with screenshots under session `files/order-repair-live/`. The served Pass client bundle matches the original `002ac0b` build byte-for-byte; source rollback `ea3c780` also has exactly the original tree.
+- **Final preservation:** the complete durable documents, not just sampled records, have identical versions and SHA-256 fingerprints before/after: App v239, Pass v284 and Pay v155. Five saved program views also match exactly. Pay remains `lantern-pay--r0c0047828c64-eb4a85`; Paths remains `lantern-paths--ra7564e4-gate`. All synthetic checkout testing for this correction was local.
 
 ## Run the checks
 

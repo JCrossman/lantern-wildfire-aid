@@ -9,6 +9,35 @@ const digits = async (page, value) => { for (const digit of value) await page.ge
 const snapshot = async (page, name) => {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
 };
+const sections = ['1. Select the affected area', 'Response budget', '2. Review households and support', 'Program visibility', '3. Dispatch the support, not another form'];
+const expectGovernmentOrder = async page => {
+  const headings = await page.locator('main h3.dispatch-container-heading').evaluateAll(all => all.map(h => ({ text: h.textContent.trim(), top: h.getBoundingClientRect().top })));
+  expect(headings.map(h => h.text)).toEqual(sections);
+  const [review, visibility, dispatch] = headings.slice(2).map(h => h.top);
+  expect(review).toBeLessThan(visibility);
+  expect(visibility).toBeLessThan(dispatch);
+};
+const orderSnapshot = async (page, name) => {
+  if (!shots) return;
+  const clip = await page.evaluate(([first, last]) => {
+    const box = text => [...document.querySelectorAll('main h3.dispatch-container-heading')].find(h => h.textContent.trim() === text).closest('goa-container').getBoundingClientRect();
+    const top = box(first).top + scrollY - 16, bottom = box(last).bottom + scrollY + 16;
+    return { x: 0, y: Math.max(0, top), width: innerWidth, height: bottom - Math.max(0, top) };
+  }, ['Program visibility', sections.at(-1)]);
+  await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true, clip });
+};
+
+for (const width of [1440, 390]) {
+  test(`government sections put program visibility before dispatch at ${width}px`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${app}/dispatch`);
+      await expectGovernmentOrder(page);
+      await orderSnapshot(page, `order-before-dispatch-${width}`);
+    } finally { await context.close(); }
+  });
+}
 
 for (const width of [1440, 390]) {
   test(`next steps carry one newly dispatched household through checkout and back at ${width}px`, async ({ browser }) => {
@@ -26,7 +55,13 @@ for (const width of [1440, 390]) {
       const next = page.getByRole('button', { name: "Next: open Maya's pass", exact: true });
       await expect(next).toBeVisible({ timeout: 60_000 });
       await expect(page.locator('#dispatch-next-heading')).toBeFocused();
+      await expectGovernmentOrder(page);
+      expect(await page.evaluate(() => {
+        const visibility = [...document.querySelectorAll('main h3.dispatch-container-heading')].find(h => h.textContent.trim() === 'Program visibility');
+        return !!(visibility.compareDocumentPosition(document.getElementById('dispatch-next-heading')) & Node.DOCUMENT_POSITION_FOLLOWING);
+      })).toBe(true);
       await snapshot(page, `next-after-dispatch-${width}`);
+      await orderSnapshot(page, `order-after-dispatch-${width}`);
       const programId = await page.evaluate(() => localStorage.getItem('lantern-dispatch-program'));
       const before = await (await page.request.get(`${app}/api/dispatch/program`, { headers: { 'x-dispatch-program': programId } })).json();
       expect(before.households.every(h => /^hh_d_/.test(h.householdId))).toBe(true);
@@ -75,6 +110,8 @@ for (const width of [1440, 390]) {
       await expect(cashier.locator('#impact-heading')).toBeFocused();
       await expect(cashier.locator('.dispatch-impact > section')).toContainText(code);
       await expect(cashier.locator('.dispatch-impact > section')).toContainText('$10.00');
+      await expect(cashier.locator('.dispatch-impact h3.dispatch-container-heading')).toHaveText('Program visibility');
+      await expect(cashier.locator('main h3.dispatch-container-heading')).toHaveCount(1);
       const after = await (await cashier.request.get(`${app}/api/dispatch/program`, { headers: { 'x-dispatch-program': programId } })).json();
       expect(after.households.map(h => h.householdId)).toEqual(before.households.map(h => h.householdId));
       expect(after.events).toHaveLength(1);

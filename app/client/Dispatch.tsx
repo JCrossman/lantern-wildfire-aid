@@ -446,6 +446,59 @@ export function Dispatch() {
     if (dispatched.length) setNotice("Ready for a new dispatch. The previous dispatch stays on record, and its passes and funded support keep working.");
   }
 
+  const programVisibility = <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">Program visibility</h3>}
+      actions={dispatched.length ? <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={loadProgram}>Refresh</GoabButton> : undefined}>
+      <p>Balances come from Lantern Pay and activity from Lantern Pass. A service event shows where a pass was used, not where a person is now. No GPS, continuous tracking or real money.</p>
+      {program?.sources.message && <GoabCallout type="important" emphasis="low" heading="Some figures are unavailable">{program.sources.message}</GoabCallout>}
+      <dl className="dispatch-ledger">
+        <div><dt>Planned for {dispatched.length} households</dt><dd>{money(totals?.planned ?? 0)}</dd></div>
+        <div><dt>Funded in Lantern Pay</dt><dd>{cad(totals ? totals.allocated : 0)}</dd></div>
+        <div><dt>Used at partners</dt><dd>{cad(totals ? totals.spent : 0)}</dd></div>
+        <div><dt>Available to households</dt><dd>{cad(totals ? totals.available : 0)}</dd></div>
+      </dl>
+      {!dispatched.length ? <p className="dispatch-small">Nothing dispatched yet. After dispatch, checkouts on any device update this view.</p> : <>
+        <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Support by service">
+          <GoabTable width="100%">
+            <table>
+              <caption>Support by service</caption>
+              <thead><tr><th>Support</th><th className="goa-table-number-header">Planned</th><th className="goa-table-number-header">Funded</th><th className="goa-table-number-header">Used</th><th className="goa-table-number-header">Available</th></tr></thead>
+              <tbody>{totals!.byService.filter(s => s.planned > 0).map(s => <tr key={s.id}><td>{s.label}</td>
+                <td className="goa-table-number-column">{money(s.planned)}</td><td className="goa-table-number-column">{cad(s.allocated)}</td>
+                <td className="goa-table-number-column">{cad(s.spent)}</td><td className="goa-table-number-column">{cad(s.available)}</td></tr>)}</tbody>
+            </table>
+          </GoabTable>
+        </div>
+        <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Dispatched households">
+          <GoabTable width="100%">
+            <table>
+              <caption>Dispatched households</caption>
+              <thead><tr><th>Household</th><th>Pass</th><th>Status</th><th className="goa-table-number-header">Available</th><th>Letter</th></tr></thead>
+              <tbody>{dispatched.map(h => <tr key={h.residentToken}>
+                <td>{h.firstName} · {h.rosterId}<small>{h.delivery === "assisted" ? "Assisted / printed" : "Digital pass"}</small></td>
+                <td className="dispatch-code">{h.shortCode ?? "Not issued"}{h.replaced && <small>Replaced at a service desk</small>}</td>
+                <td><StateBadge household={h} /></td>
+                <td className="goa-table-number-column">{cad(sumOf(h.services, "available"), unfunded(h.state))}</td>
+                <td><GoabButton type="tertiary" size="compact" onClick={() => { setResidentToken(h.residentToken); go(3); }}>View letter</GoabButton></td>
+              </tr>)}</tbody>
+            </table>
+          </GoabTable>
+        </div>
+        {!program!.events.length ? <p className="dispatch-small">No service use yet. A Lantern Pay checkout charge lowers the household balance and appears here.</p> :
+          <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Recorded service use">
+            <GoabTable width="100%">
+              <table>
+                <caption>Service use recorded in Lantern Pay · fictional partners · demo transactions</caption>
+                <thead><tr><th>When</th><th>Pass</th><th>Support and partner</th><th className="goa-table-number-header">Amount</th></tr></thead>
+                <tbody>{program!.events.map((event, i) => <tr key={`${event.at}-${i}`}>
+                  <td>{when(event.at)}</td><td className="dispatch-code">{event.shortCode ?? event.rosterId}</td><td>{event.serviceLabel}<small>{event.provider}</small></td>
+                  <td className="goa-table-number-column">{money(event.amount)}{event.status === "reversed" && <small>Reversed</small>}</td>
+                </tr>)}</tbody>
+              </table>
+            </GoabTable>
+          </div>}
+      </>}
+    </GoabContainer>;
+
   const government = <>
     {!impact && <>
     <div className="dispatch-view-intro">
@@ -547,6 +600,8 @@ export function Dispatch() {
         </div>}
     </GoabContainer>
 
+    {programVisibility}
+
     <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">3. Dispatch the support, not another form</h3>}>
       <p>Each selected household gets one Lantern Pass, and its support is funded in Lantern Pay. No contact details are collected and no messages are sent.</p>
       {(!dispatched.length || pending.length > 0) && <>
@@ -595,68 +650,17 @@ export function Dispatch() {
       </GoabCallout>}
     </GoabContainer>
     </>}
-    <div className={impact ? "dispatch-impact" : undefined}>
-    {impact && <section className="dispatch-next" aria-labelledby="impact-heading">
+    {impact && <div className="dispatch-impact">
+    <section className="dispatch-next" aria-labelledby="impact-heading">
       <h2 id="impact-heading" ref={impactHeading} tabIndex={-1}>{selectedEvents.length ? "The same support. Now visible to government." : "Your household's government update"}</h2>
       <p>{selected ? `${selected.firstName}'s household · ${selected.shortCode ?? "pass pending"}. ` : ""}{selectedEvents.length ? "The service below came from checkout, not a separate demonstration. The household balance and program spending tell the same story." : "No purchase has been recorded for this household yet. If checkout is still open, finish there first. This view refreshes automatically."}</p>
       {selectedEvents.length > 0 && <ul>{selectedEvents.map((event, i) => <li key={`${event.at}-${i}`}>{event.serviceLabel} · {event.provider} · {money(event.amount)}{event.status === "reversed" ? " (reversed)" : " used"}</li>)}</ul>}
       <GoabButton onClick={() => go(3)}>{selectedEvents.length ? "See remaining support" : "Back to the household pass"}</GoabButton>
       <GoabButton type="tertiary" onClick={() => go(1)}>Back to planning</GoabButton>
       <p className="dispatch-small">Step 4 of 4. Real connected demo records; no real services or payments.</p>
-    </section>}
-    <GoabContainer accent="thick" heading={<h3 className="dispatch-container-heading">Program visibility</h3>}
-      actions={dispatched.length ? <GoabButton type="tertiary" size="compact" leadingIcon="refresh" onClick={loadProgram}>Refresh</GoabButton> : undefined}>
-      <p>Balances come from Lantern Pay and activity from Lantern Pass. A service event shows where a pass was used, not where a person is now. No GPS, continuous tracking or real money.</p>
-      {program?.sources.message && <GoabCallout type="important" emphasis="low" heading="Some figures are unavailable">{program.sources.message}</GoabCallout>}
-      <dl className="dispatch-ledger">
-        <div><dt>Planned for {dispatched.length} households</dt><dd>{money(totals?.planned ?? 0)}</dd></div>
-        <div><dt>Funded in Lantern Pay</dt><dd>{cad(totals ? totals.allocated : 0)}</dd></div>
-        <div><dt>Used at partners</dt><dd>{cad(totals ? totals.spent : 0)}</dd></div>
-        <div><dt>Available to households</dt><dd>{cad(totals ? totals.available : 0)}</dd></div>
-      </dl>
-      {!dispatched.length ? <p className="dispatch-small">Nothing dispatched yet. After dispatch, checkouts on any device update this view.</p> : <>
-        <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Support by service">
-          <GoabTable width="100%">
-            <table>
-              <caption>Support by service</caption>
-              <thead><tr><th>Support</th><th className="goa-table-number-header">Planned</th><th className="goa-table-number-header">Funded</th><th className="goa-table-number-header">Used</th><th className="goa-table-number-header">Available</th></tr></thead>
-              <tbody>{totals!.byService.filter(s => s.planned > 0).map(s => <tr key={s.id}><td>{s.label}</td>
-                <td className="goa-table-number-column">{money(s.planned)}</td><td className="goa-table-number-column">{cad(s.allocated)}</td>
-                <td className="goa-table-number-column">{cad(s.spent)}</td><td className="goa-table-number-column">{cad(s.available)}</td></tr>)}</tbody>
-            </table>
-          </GoabTable>
-        </div>
-        <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Dispatched households">
-          <GoabTable width="100%">
-            <table>
-              <caption>Dispatched households</caption>
-              <thead><tr><th>Household</th><th>Pass</th><th>Status</th><th className="goa-table-number-header">Available</th><th>Letter</th></tr></thead>
-              <tbody>{dispatched.map(h => <tr key={h.residentToken}>
-                <td>{h.firstName} · {h.rosterId}<small>{h.delivery === "assisted" ? "Assisted / printed" : "Digital pass"}</small></td>
-                <td className="dispatch-code">{h.shortCode ?? "Not issued"}{h.replaced && <small>Replaced at a service desk</small>}</td>
-                <td><StateBadge household={h} /></td>
-                <td className="goa-table-number-column">{cad(sumOf(h.services, "available"), unfunded(h.state))}</td>
-                <td><GoabButton type="tertiary" size="compact" onClick={() => { setResidentToken(h.residentToken); go(3); }}>View letter</GoabButton></td>
-              </tr>)}</tbody>
-            </table>
-          </GoabTable>
-        </div>
-        {!program!.events.length ? <p className="dispatch-small">No service use yet. A Lantern Pay checkout charge lowers the household balance and appears here.</p> :
-          <div className="dispatch-table-scroll" tabIndex={0} role="region" aria-label="Recorded service use">
-            <GoabTable width="100%">
-              <table>
-                <caption>Service use recorded in Lantern Pay · fictional partners · demo transactions</caption>
-                <thead><tr><th>When</th><th>Pass</th><th>Support and partner</th><th className="goa-table-number-header">Amount</th></tr></thead>
-                <tbody>{program!.events.map((event, i) => <tr key={`${event.at}-${i}`}>
-                  <td>{when(event.at)}</td><td className="dispatch-code">{event.shortCode ?? event.rosterId}</td><td>{event.serviceLabel}<small>{event.provider}</small></td>
-                  <td className="goa-table-number-column">{money(event.amount)}{event.status === "reversed" && <small>Reversed</small>}</td>
-                </tr>)}</tbody>
-              </table>
-            </GoabTable>
-          </div>}
-      </>}
-    </GoabContainer>
-    </div>
+    </section>
+    {programVisibility}
+    </div>}
   </>;
 
   const passFact = (h: Household) => {

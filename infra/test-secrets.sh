@@ -90,4 +90,27 @@ release >"$work/out" 2>&1 && fail "release must refuse before promotion"
 echo promoted >"$work/serving"
 release >"$work/out" 2>&1 || fail "release failed: $(cat "$work/out")"
 [[ $(cat "$work/active") == promoted ]] || fail "old revisions left active"
+
+# A database-serving incumbent: stage needs a database record and disarmed restore secrets, and arm refuses.
+cat >"$work/bin/az" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *activeRevisionsMode*) echo Multiple ;;
+  *"ingress traffic show"*) echo '[{"revisionName":"inc","weight":100}]' ;;
+  *"revision show"*DATABASE_URL*) echo 1 ;;
+  *"secret list"*--show-values*) printf '[{"name":"pass-restore-state","value":"%s"},{"name":"pass-restore-wallet","value":"disarmed:"}]\n' "$(cat "$STUB/restore")" ;;
+  *) echo "unexpected az call: $*" >&2; exit 1 ;;
+esac
+STUB
+pass() { PATH="$work/bin:$PATH" STUB="$work" AZURE_SUBSCRIPTION_ID=stub LANTERN_PRIVATE_DIR="$work/private" bash "$root/infra/pass-lossless.sh" "$@"; }
+echo 'abc:H4sI' >"$work/restore"
+pass stage img >"$work/out" 2>&1 && fail "stage must refuse without a database record"
+grep -q "run snapshot first" "$work/out" || fail "unexpected refusal: $(cat "$work/out")"
+echo '{}' >"$work/private/db-state.json"
+pass stage img >"$work/out" 2>&1 && fail "stage must refuse armed restore secrets on a database release"
+grep -q "run disarm" "$work/out" || fail "unexpected refusal: $(cat "$work/out")"
+LANTERN_NO_DATABASE=1 pass stage img >"$work/out" 2>&1 && fail "stage must refuse a file-based candidate for a database incumbent"
+grep -q "file-based candidate" "$work/out" || fail "unexpected refusal: $(cat "$work/out")"
+pass arm >"$work/out" 2>&1 && fail "arm must refuse a database incumbent"
+grep -q "disarmed, not armed" "$work/out" || fail "unexpected refusal: $(cat "$work/out")"
 echo "deployment script checks passed"

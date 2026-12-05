@@ -50,6 +50,57 @@ async function handoffUrl(scope, title) {
   await expect(card.locator('img.dispatch-qr')).toBeVisible();
   return card.getByRole('link', { name: 'Open on this device' }).getAttribute('href');
 }
+// The letter opens with the household's phone setup code already showing.
+async function phoneUrl(scope) {
+  const start = scope.locator('.dispatch-phone');
+  await expect(start.getByRole('img', { name: /^Phone setup QR code/ })).toBeVisible();
+  return start.getByRole('link', { name: 'Open on this device', exact: true }).getAttribute('href');
+}
+const userAgents = {
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+};
+// Testers may hold either kind of phone, so the pass offers every Wallet that is on, on every device.
+// A local stack has no Wallet signing keys, so there the page is told both are on; a hosted run uses its real availability.
+async function bothWallets(resident, shots) {
+  const real = await resident.evaluate(() => fetch('/api/wallet/availability').then(r => r.json()));
+  const state = await resident.context().storageState();
+  for (const [name, userAgent] of Object.entries(userAgents)) {
+    const ctx = await resident.context().browser().newContext({ ...phone, userAgent, storageState: state });
+    try {
+      const page = await ctx.newPage();
+      if (!real.apple || !real.google) await page.route('**/api/wallet/availability', route => route.fulfill({ json: { apple: true, google: true } }));
+      await page.goto(resident.url());
+      const apple = page.locator('.apple-wallet-action'), google = page.locator('.google-wallet-action');
+      await expect(apple.getByRole('img', { name: 'Add to Apple Wallet' })).toBeVisible();
+      await expect(google.getByRole('img', { name: 'Add to Google Wallet' })).toBeVisible();
+      // Its own phone's Wallet adds directly; the other shows a code to scan with that phone.
+      const [direct, handoff] = name === 'iphone' ? [apple, google] : [google, apple];
+      expect(await direct.evaluate(e => e.tagName)).toBe('A');
+      expect(await handoff.evaluate(e => e.tagName)).toBe('BUTTON');
+      await expect(page.locator('.pass-strip')).toContainText('use Apple Wallet on an iPhone or Google Wallet on Android');
+      if (shots) await page.locator('.pass-strip').screenshot({ path: `${shots}/pass-wallets-${name}-390.png` });
+      if (name === 'android' && real.google) {
+        const save = await page.request.get(new URL(await google.getAttribute('href'), page.url()).href, { maxRedirects: 0 });
+        expect(save.status()).toBe(302);
+        expect(save.headers().location).toMatch(/^https:\/\/pay\.google\.com\/gp\/v\/save\//);
+      }
+    } finally { await ctx.close(); }
+  }
+  // A desktop browser offers both, each as a code to scan with the phone that will hold the pass.
+  const ctx = await resident.context().browser().newContext({ viewport: { width: 1440, height: 900 }, storageState: state });
+  try {
+    const page = await ctx.newPage();
+    if (!real.apple || !real.google) await page.route('**/api/wallet/availability', route => route.fulfill({ json: { apple: true, google: true } }));
+    await page.goto(resident.url());
+    for (const action of [page.locator('.apple-wallet-action'), page.locator('.google-wallet-action')]) {
+      await expect(action).toBeVisible();
+      expect(await action.evaluate(e => e.tagName)).toBe('BUTTON');
+    }
+    await expect(page.locator('.handoff-hint')).toContainText('Select Apple Wallet or Google Wallet, then scan the code');
+    if (shots) await page.locator('.pass-strip').screenshot({ path: `${shots}/pass-wallets-desktop-1440.png` });
+  } finally { await ctx.close(); }
+}
 async function programId(page) { return page.evaluate(() => localStorage.getItem('lantern-dispatch-program')); }
 async function program(page) {
   const res = await page.request.get(`${app}/api/dispatch/program`, { headers: { 'x-dispatch-program': await programId(page) } });
@@ -191,7 +242,7 @@ test('a newly dispatched household uses one pass at the service desk and checkou
     await expect(gov.locator('.dispatch-print-root .dispatch-pass')).toBeVisible();
     await expect(gov.locator('goa-app-header')).toBeHidden();
     await gov.emulateMedia({ media: 'screen' });
-    const claim = await handoffUrl(gov.locator('main'), 'Open this pass in Lantern Pass on a phone');
+    const claim = await phoneUrl(gov.locator('main'));
     expect(new URL(claim).origin).toBe(new URL(url.pass).origin);
     await noAxeViolations(gov);
 
@@ -205,6 +256,7 @@ test('a newly dispatched household uses one pass at the service desk and checkou
     await expect(passQr).toBeVisible();
     const qr = await passQr.screenshot();
     if (shots) await resident.screenshot({ path: `${shots}/pass-phone-390.png`, fullPage: true });
+    await bothWallets(resident, shots);
 
     // The Provider tab hands staff devices to the existing desk and checkout.
     await tab(gov, 'Provider').click();

@@ -129,6 +129,34 @@ function HandoffQr({ target, residentToken, title, text, alt }: { target: Handof
   </div>;
 }
 
+/** The household's first move: put this pass on their phone. Shown open, refreshed before its 10-minute access grant lapses. */
+function PhoneStart({ token, firstName, level }: { token: string; firstName: string; level: 2 | 3 }) {
+  const Heading = level === 2 ? "h2" : "h3";
+  const [qr, setQr] = useState<{ url: string; qrSvg: string }>();
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try { setQr(await demoApi("/handoff", { method: "POST", body: { target: "claim", residentToken: token } })); setError(""); }
+    catch (e) { setQr(undefined); setError(message(e)); }
+  }, [token]);
+  useEffect(() => { void load(); }, [load]);
+  useInterval(load, true, 8 * 60_000);
+  return <section className="dispatch-phone dispatch-no-print" aria-labelledby={`phone-${token}`}>
+    <div className="dispatch-phone-copy">
+      <p className="dispatch-phone-eyebrow">Start here · the household's phone</p>
+      <Heading id={`phone-${token}`}>Open this pass in Lantern Pass on a phone</Heading>
+      <p>Scan this code with a phone camera. Lantern Pass opens {firstName}'s pass, ready to add to Apple Wallet or Google Wallet.</p>
+      {qr && <a className="story-primary" href={qr.url} target="_blank" rel="noopener noreferrer">Open on this device</a>}
+      {!qr && !error && <p role="status">Preparing the phone code…</p>}
+      {error && <div role="alert"><p className="dispatch-inline-error">{error}</p><GoabButton type="secondary" size="compact" onClick={load}>Try again</GoabButton></div>}
+      <p className="dispatch-small">This sets up the household's own phone. It is not the code partners scan. It skips the access token for 10 minutes and refreshes on its own.</p>
+    </div>
+    {qr && <figure className="dispatch-phone-qr">
+      <img className="dispatch-qr" src={svgSource(qr.qrSvg)} width={176} height={176} alt="Phone setup QR code that opens this household's pass in Lantern Pass" />
+      <figcaption>Phone setup code</figcaption>
+    </figure>}
+  </section>;
+}
+
 function PassCard({ pass, headingId, level }: { pass: ResidentView; headingId?: string; level: 2 | 3 }) {
   const Heading = level === 2 ? "h2" : "h3";
   const live = pass.pass?.status === "active" && !pass.pass.replaced && pass.qrSvg;
@@ -142,13 +170,17 @@ function PassCard({ pass, headingId, level }: { pass: ResidentView; headingId?: 
         : !live
           ? <GoabCallout type="important" emphasis="low" heading={pass.pass.status === "expired" ? "This pass has expired" : "This pass cannot be used right now"}>Do not use this QR at checkout. Return to Government to check the household, or start a new synthetic dispatch to try the journey.</GoabCallout>
         : <div className="dispatch-pass-scan">
-          <img className="dispatch-qr" src={svgSource(pass.qrSvg!)} width={232} height={232} alt={`Lantern Pass QR code for pass ${pass.pass.shortCode}`} />
+          <figure className="dispatch-partner-qr">
+            <figcaption>For partners to scan</figcaption>
+            <img className="dispatch-qr" src={svgSource(pass.qrSvg!)} width={232} height={232} alt={`Lantern Pass QR code for pass ${pass.pass.shortCode}`} />
+          </figure>
           <div>
+            <p className="dispatch-partner-note"><strong>Pharmacy, lodging, grocery store or service-desk staff scan this code</strong> to use the support below. It is not the phone setup code.</p>
             <dl className="dispatch-pass-codes">
               <div><dt>Pass code</dt><dd>{pass.pass.shortCode}</dd></div>
               <div><dt>Household PIN</dt><dd>{pass.pin}</dd></div>
             </dl>
-            <p className="dispatch-small">Show the QR code at a Lantern Pass service desk or a Lantern Pay checkout. Enter the PIN at checkout, and keep it private. Valid until {day(pass.pass.expiresAt)}.</p>
+            <p className="dispatch-small">Enter the PIN at checkout, and keep it private. Valid until {day(pass.pass.expiresAt)}.</p>
           </div>
         </div>}
     <GoabTable width="100%">
@@ -229,15 +261,13 @@ export function ResidentPass({ token, level = 2, providers, programId }: { token
       {error && <GoabCallout type="important" emphasis="low"><strong>Showing the last loaded balances.</strong> {error}</GoabCallout>}
       {!error && pass.sources.message && <GoabCallout type="important" emphasis="low"><strong>Some details are unavailable.</strong> {pass.sources.message}</GoabCallout>}
     </div>
+    {pass.pass?.status === "active" && !pass.pass.replaced && <PhoneStart token={token} firstName={pass.firstName} level={level} />}
     <PassCard pass={pass} level={level} headingId={`pass-heading-${token}`} />
     {programId && <CheckoutNext pass={pass} token={token} programId={programId} />}
     <div className="dispatch-actions dispatch-no-print">
       <GoabButton type="secondary" leadingIcon="print" onClick={() => window.print()}>Print letter</GoabButton>
       {providers ? <GoabButton type="tertiary" onClick={providers}>Where to use this pass</GoabButton> : <a href="/dispatch/provider">Where to use this pass</a>}
     </div>
-    {pass.pass?.status === "active" && !pass.pass.replaced && <HandoffQr target="claim" residentToken={token} title="Open this pass in Lantern Pass on a phone"
-      text="Scan with the household's phone to open this pass in Lantern Pass, where it can be added to a phone wallet. The pass QR is the same at the service desk and at checkout."
-      alt="QR code that opens this household's pass in Lantern Pass" />}
     <section className="dispatch-pass-activity" aria-labelledby={`activity-${token}`}>
       <Sub id={`activity-${token}`}>Pass activity</Sub>
       <p className="dispatch-small">From Lantern Pass. Shows where the pass was used, not where the household is now.</p>

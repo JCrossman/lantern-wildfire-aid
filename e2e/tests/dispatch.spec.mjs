@@ -81,12 +81,25 @@ async function bothWallets(resident, shots) {
       await expect(page.locator('.pass-strip')).toContainText('use Apple Wallet on an iPhone or Google Wallet on Android');
       if (shots) await page.locator('.pass-strip').screenshot({ path: `${shots}/pass-wallets-${name}-390.png` });
       if (name === 'android' && real.google) {
-        const save = await page.request.get(await google.getAttribute('href'), { maxRedirects: 0 });
+        const save = await page.request.get(new URL(await google.getAttribute('href'), page.url()).href, { maxRedirects: 0 });
         expect(save.status()).toBe(302);
         expect(save.headers().location).toMatch(/^https:\/\/pay\.google\.com\/gp\/v\/save\//);
       }
     } finally { await ctx.close(); }
   }
+  // A desktop browser offers both, each as a code to scan with the phone that will hold the pass.
+  const ctx = await resident.context().browser().newContext({ viewport: { width: 1440, height: 900 }, storageState: state });
+  try {
+    const page = await ctx.newPage();
+    if (!real.apple || !real.google) await page.route('**/api/wallet/availability', route => route.fulfill({ json: { apple: true, google: true } }));
+    await page.goto(resident.url());
+    for (const action of [page.locator('.apple-wallet-action'), page.locator('.google-wallet-action')]) {
+      await expect(action).toBeVisible();
+      expect(await action.evaluate(e => e.tagName)).toBe('BUTTON');
+    }
+    await expect(page.locator('.handoff-hint')).toContainText('Select Apple Wallet or Google Wallet, then scan the code');
+    if (shots) await page.locator('.pass-strip').screenshot({ path: `${shots}/pass-wallets-desktop-1440.png` });
+  } finally { await ctx.close(); }
 }
 async function programId(page) { return page.evaluate(() => localStorage.getItem('lantern-dispatch-program')); }
 async function program(page) {

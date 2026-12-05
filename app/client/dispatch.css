@@ -93,6 +93,20 @@
 .dispatch-qr-small { margin: var(--goa-space-s, .75rem) 0; }
 .dispatch-pass-codes { display: flex; flex-wrap: wrap; gap: var(--goa-space-xs, .5rem) var(--goa-space-xl, 2rem); margin: 0 0 var(--goa-space-s, .75rem); }
 .dispatch-pass-codes dd { margin: var(--goa-space-2xs, .25rem) 0 0; font-family: var(--goa-font-family-mono, ui-monospace, monospace); font-size: 1.375rem; font-weight: 700; letter-spacing: .04em; overflow-wrap: anywhere; }
+/* Two QR codes, two jobs: the blue phone setup code comes first; the black-framed partner code is what staff scan. */
+.dispatch-phone { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--goa-space-l, 1.5rem); align-items: center; padding: var(--goa-space-l, 1.5rem); margin-bottom: var(--goa-space-l, 1.5rem); background: var(--goa-color-info-background, #f4fdff); border: 2px solid var(--goa-color-interactive-default, #006dcc); border-radius: var(--goa-border-radius-m, 4px); }
+.dispatch-phone :is(h2, h3) { margin: 0 0 var(--goa-space-xs, .5rem); }
+.dispatch-phone-copy > p { max-width: 60ch; }
+.dispatch-phone-eyebrow { margin: 0 0 var(--goa-space-2xs, .25rem); font-size: .875rem; font-weight: 700; color: var(--goa-color-interactive-default, #006dcc); }
+.dispatch-phone .story-primary { margin: var(--goa-space-2xs, .25rem) 0 var(--goa-space-s, .75rem); }
+.dispatch-phone .dispatch-small { margin-bottom: 0; }
+.dispatch-phone-qr { margin: 0; text-align: center; }
+.dispatch-phone-qr .dispatch-qr { border: 2px solid var(--goa-color-interactive-default, #006dcc); }
+.dispatch-phone-qr figcaption { margin-top: var(--goa-space-2xs, .25rem); font-size: .875rem; font-weight: 700; color: var(--goa-color-interactive-default, #006dcc); }
+.dispatch-partner-qr { margin: 0; border: 2px solid var(--dispatch-ink); border-radius: var(--goa-border-radius-m, 4px); overflow: hidden; background: var(--goa-color-greyscale-white, #fff); }
+.dispatch-partner-qr figcaption { text-align: center; padding: var(--goa-space-2xs, .25rem) var(--goa-space-s, .75rem); background: var(--dispatch-ink); color: var(--goa-color-text-light, #fff); font-size: .875rem; font-weight: 700; }
+.dispatch-partner-qr .dispatch-qr { border: 0; border-radius: 0; }
+.dispatch-partner-note { margin: 0 0 var(--goa-space-s, .75rem); }
 .dispatch-pass-delivery { margin: var(--goa-space-m, 1rem) 0; }
 .dispatch-pass footer { color: var(--dispatch-muted); font-size: .8125rem; padding-top: var(--goa-space-s, .75rem); border-top: 1px solid var(--dispatch-line); }
 .dispatch-pass-activity { margin-top: var(--goa-space-xl, 2rem); }
@@ -171,6 +185,8 @@
   .dispatch-ledger > div + div { border-top: 1px solid var(--dispatch-line); }
   .dispatch-pass { padding: var(--goa-space-m, 1rem); }
   .dispatch-pass-scan { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .dispatch-phone { grid-template-columns: minmax(0, 1fr); padding: var(--goa-space-m, 1rem); }
+  .dispatch-phone .story-primary { display: flex; justify-content: center; }
   .dispatch-table-scroll table { min-width: 600px; }
   .dispatch-facts > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .lantern-explainer { padding: var(--goa-space-xl, 2rem) var(--goa-space-m, 1rem) var(--goa-space-2xl, 3rem); }

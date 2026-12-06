@@ -58,6 +58,7 @@ The shared contract is in [`docs/contract.md`](../docs/contract.md).
 - `/p/:code`: no household information until a correct PIN; creates a read-only session. Print view omits medication, activity and allowances; **keep the PIN separate from the paper pass**.
 - `/desk` and `/scan`: simulated role sign-in, bundled `jsQR` camera reader, manual fallback and role-scoped claims. Camera pixels stay in the browser; no video/photo uploads.
 - Funded dispatch lodging/pharmacy support offers a matching Lantern Pay checkout instead of an impossible desk claim. The handoff contains only the opaque short code, category and return marker, never a household PIN or private letter. Checkout returns the same code and role to `/desk`; rechecking shows current support.
+- A desk check is explicitly separate from a provider payment. The desk does not receive a Pay receipt or amount and does not infer the result from a return link; testers confirm it using the provider receipt or household activity. Rechecking does not repeat a charge.
 - `/oidc/authorize`, `/oidc/token`, `/oidc/userinfo`: OIDC-shaped simulation with one-time short-lived authorization codes, not an actual identity provider.
 - `GET /healthz`: service readiness.
 - `POST /api/admin/reset`: re-read seeds and invalidate passes/sessions; service secret required. Answers `409` while PostgreSQL storage is in use.

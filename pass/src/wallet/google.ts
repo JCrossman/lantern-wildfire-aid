@@ -2,7 +2,8 @@
 // "Add to Google Wallet" is a signed JWT link; balance changes are PATCHed through the Wallet Objects API.
 import { createSign } from "node:crypto";
 import type { GoogleConfig } from "./config.js";
-import { DISCLAIMER, PASS_TITLE, PRIVACY, frontEntitlements, headlineBalance, money, serviceName, statusName, whereToSpend, whereToUse } from "./content.js";
+import { allowanceCategories } from "../types.js";
+import { DISCLAIMER, PASS_TITLE, PRIVACY, money, orderedBalances, serviceName, statusName, totalBalance, whereToSpend, whereToUse } from "./content.js";
 import type { PassView } from "./types.js";
 
 export const googleSaveOrigin = "https://pay.google.com/gp/v/save/";
@@ -14,16 +15,27 @@ export const googleClassId = (config: GoogleConfig) => `${config.issuerId}.lante
 export const googleObjectId = (config: GoogleConfig, householdId: string) =>
   `${config.issuerId}.lantern_${householdId.replace(/[^A-Za-z0-9._-]/g, "_")}`;
 
+export const googleClass = (config: GoogleConfig) => ({
+  id: googleClassId(config),
+  classTemplateInfo: {
+    cardTemplateOverride: {
+      cardRowTemplateInfos: [allowanceCategories.slice(0, 3), allowanceCategories.slice(3)].map(row => ({
+        threeItems: Object.fromEntries(row.map((category, index) => [
+          ["startItem", "middleItem", "endItem"][index]!,
+          { firstValue: { fields: [{ fieldPath: `object.textModulesData['balance-${category}']` }] } },
+        ])),
+      })),
+    },
+  },
+});
+
 export function googleObject(view: PassView, config: GoogleConfig, householdId: string, logoUrl: string, webPassUrl?: string): Record<string, unknown> {
-  const headline = headlineBalance(view);
+  const balances = orderedBalances(view);
+  const services = view.entitlements.filter(e => !balances.some(b => b.category === e.service));
   const modules = [
-    ...(headline ? [{ id: "balance", header: `${serviceName(headline.category)} allowance left`, body: money(headline.remaining_cents) }] : []),
-    { id: "holder", header: "Name", body: view.first_name },
-    ...frontEntitlements(view, 2).map((e) => ({ id: `svc-${e.service}`, header: serviceName(e.service), body: statusName(e.status) })),
-    ...view.balances.map((b) => ({ id: `where-${b.category}`, header: `Where to use: ${serviceName(b.category)}`, body: whereToSpend(b.category) })),
-    ...view.entitlements
-      .filter((e) => !view.balances.some((b) => b.category === e.service))
-      .map((e) => ({ id: `where-${e.service}`, header: `Where to use: ${serviceName(e.service)}`, body: `${statusName(e.status)}. ${whereToUse(e.service)}` })),
+    ...balances.map(b => ({ id: `balance-${b.category}`, header: `${serviceName(b.category)} left`, body: money(b.remaining_cents) })),
+    { id: "spending", header: "Category-restricted support", body: "Each amount can only be spent in its labelled category.\n" + balances.map(b => `${serviceName(b.category)}: ${whereToSpend(b.category)}`).join("\n") },
+    ...(services.length ? [{ id: "services", header: "Services (not cash)", body: services.map(e => `${serviceName(e.service)}: ${statusName(e.status)}. ${whereToUse(e.service)}`).join("\n") }] : []),
     { id: "privacy", header: "Privacy", body: PRIVACY },
     { id: "prototype", header: "Prototype", body: DISCLAIMER },
   ];
@@ -33,9 +45,9 @@ export function googleObject(view: PassView, config: GoogleConfig, householdId: 
     state: "ACTIVE",
     hexBackgroundColor: "#0e2c4f",
     logo: { sourceUri: { uri: logoUrl }, contentDescription: text("Lantern") },
-    cardTitle: text(PASS_TITLE),
-    header: text(headline ? `${money(headline.remaining_cents)} ${serviceName(headline.category).toLowerCase()} left` : view.first_name),
-    subheader: text(view.first_name),
+    cardTitle: text(`${PASS_TITLE} - demo`),
+    header: text(balances.length ? `${money(totalBalance(view))} total left` : "No funded support"),
+    subheader: text(`${view.first_name} / category limits apply`),
     // The ONLY thing in the barcode is the opaque code; the short code is printed under it.
     barcode: { type: "QR_CODE", value: view.code, alternateText: view.short_code },
     textModulesData: modules,
@@ -60,7 +72,7 @@ export function googleSaveUrl(view: PassView, config: GoogleConfig, householdId:
     iat: Math.floor(now.getTime() / 1000),
     origins: [new URL(baseUrl).origin],
     payload: {
-      genericClasses: [{ id: googleClassId(config) }],
+      genericClasses: [googleClass(config)],
       genericObjects: [googleObject(view, config, householdId, logoUrl, webPassUrl)],
     },
   };

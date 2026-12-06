@@ -1,8 +1,7 @@
-// Apple Wallet: a `generic` pass titled Lantern Pass. The QR holds ONLY the LP1 code. The front shows the first name, the
-// groceries allowance remaining and the first ready services; the back says where to use each service and carries the
-// prototype disclaimer. The pass asks our PassKit web service for fresh balances (see service.ts and webservice.ts).
+// A generic square-QR pass allows at most four secondary/auxiliary fields combined.
+// The last two of six possible categories use header slots; no balance depends on a hidden back field.
 import type { AppleConfig } from "./config.js";
-import { DISCLAIMER, ORGANIZATION, PASS_TITLE, PRIVACY, frontEntitlements, headlineBalance, money, serviceName, statusName, whereToSpend, whereToUse } from "./content.js";
+import { DISCLAIMER, ORGANIZATION, PASS_TITLE, PRIVACY, frontEntitlements, money, orderedBalances, serviceName, statusName, totalBalance, whereToSpend, whereToUse } from "./content.js";
 import { appleIcon, appleLogo } from "./images.js";
 import { buildPkpass } from "./pkpass.js";
 import type { PassView } from "./types.js";
@@ -28,21 +27,25 @@ export const w3c = (instant: Date): string => instant.toISOString().replace(/\.\
 const colours = { background: "rgb(14, 44, 79)", foreground: "rgb(255, 255, 255)", label: "rgb(255, 214, 120)" };
 
 export function applePassJson(view: PassView, options: ApplePassOptions): Record<string, unknown> {
-  const headline = headlineBalance(view);
-  const primary = headline
+  const balances = orderedBalances(view);
+  const primary = balances.length
     ? {
         key: "balance",
-        label: `${serviceName(headline.category)} allowance left`.toUpperCase(),
-        value: money(headline.remaining_cents),
-        changeMessage: `${serviceName(headline.category)} balance is now %@`,
+        label: "DEMO TOTAL LEFT / CATEGORY LIMITS",
+        value: money(totalBalance(view)),
+        changeMessage: "Your category-restricted total is now %@",
       }
-    : { key: "status", label: PASS_TITLE.toUpperCase(), value: "Ready", changeMessage: "Your pass was updated" };
+    : { key: "status", label: "DEMO FUNDS", value: "No funded support", changeMessage: "Your pass was updated" };
 
-  const secondary = [
-    { key: "holder", label: "NAME", value: view.first_name },
-    ...frontEntitlements(view, 2).map((e) => ({
+  const monetary = balances.map(b => ({
+    key: `remaining-${b.category}`, label: `${serviceName(b.category)} left`.toUpperCase(), value: money(b.remaining_cents),
+    changeMessage: `${serviceName(b.category)} balance is now %@`,
+  }));
+  const fields = [
+    ...monetary.slice(0, 4),
+    ...frontEntitlements(view, Math.max(0, 4 - monetary.length)).map((e) => ({
       key: `svc-${e.service}`,
-      label: serviceName(e.service).toUpperCase(),
+      label: `${serviceName(e.service)} service`.toUpperCase(),
       value: statusName(e.status),
       changeMessage: `${serviceName(e.service)}: %@`,
     })),
@@ -75,7 +78,7 @@ export function applePassJson(view: PassView, options: ApplePassOptions): Record
     ...(options.webService ? { webServiceURL: options.webService.url, authenticationToken: options.webService.token } : {}),
     organizationName: ORGANIZATION,
     description: `${PASS_TITLE} (prototype)`,
-    logoText: PASS_TITLE,
+    logoText: view.first_name,
     backgroundColor: colours.background,
     foregroundColor: colours.foreground,
     labelColor: colours.label,
@@ -84,10 +87,10 @@ export function applePassJson(view: PassView, options: ApplePassOptions): Record
     // The ONLY thing in the barcode is the opaque code. The short code is printed under it for the cashier to type.
     barcodes: [{ format: "PKBarcodeFormatQR", message: view.code, messageEncoding: "iso-8859-1", altText: view.short_code }],
     generic: {
-      headerFields: [{ key: "prototype", label: "", value: "PROTOTYPE" }],
+      headerFields: monetary.slice(4).map((field, index) => ({ ...field, label: serviceName(balances[index + 4]!.category).toUpperCase() })),
       primaryFields: [primary],
-      secondaryFields: secondary,
-      auxiliaryFields: [],
+      secondaryFields: fields.slice(0, 2),
+      auxiliaryFields: fields.slice(2),
       backFields: back,
     },
   };

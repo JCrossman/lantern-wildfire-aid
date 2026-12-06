@@ -11,6 +11,9 @@ import { apnsClient } from "./apns.js";
 import { applePassJson, buildApplePass } from "./apple.js";
 import { walletConfig } from "./config.js";
 import { GoogleWallet } from "./google-api.js";
+import { googleClass, googleObject } from "./google.js";
+import { balanceSummary } from "../balances.js";
+import { allowanceCategories, type Allowance } from "../types.js";
 import { createWalletRouter, refreshPass, type PassView, type WalletDeps } from "./index.js";
 import { makeFixtures, opensslAvailable, unzip, type Fixtures } from "./test-fixtures.js";
 
@@ -23,6 +26,7 @@ const view: PassView = {
   balances: [
     { category: "pharmacy", remaining_cents: 5000 },
     { category: "groceries", remaining_cents: 20000 },
+    { category: "fuel", remaining_cents: 0 },
   ],
   entitlements: [
     { service: "lodging", status: "ready" },
@@ -67,6 +71,7 @@ const pushToken = randomBytes(32).toString("hex");
 const deps = (extra: Partial<WalletDeps> = {}): WalletDeps => ({
   baseUrl,
   getPassView: async (id) => (id === "hh_known" ? view : null),
+  fetch: async (url) => Response.json(String(url).endsWith("/token") ? { access_token: "fixture", expires_in: 3600 } : {}),
   ...extra,
 });
 const appOf = (d: WalletDeps) => express().use("/api/wallet", createWalletRouter(d));
@@ -74,14 +79,15 @@ const appOf = (d: WalletDeps) => express().use("/api/wallet", createWalletRouter
 describe.skipIf(!opensslAvailable)("Apple pass", () => {
   const options = () => ({ passTypeId: fixtures.passTypeId, teamId: fixtures.teamId, serial: "hh_known", webService: { url: `${baseUrl}/api/wallet/apple`, token: "t".repeat(43) }, now: new Date("2026-11-28T19:00:00Z") });
 
-  it("puts only the LP1 code in the QR and shows the groceries balance first", () => {
+  it("shows the category-restricted total, every balance and noncash service separately", () => {
     const json = applePassJson(view, options()) as any;
     expect(json.barcodes).toEqual([{ format: "PKBarcodeFormatQR", message: view.code, messageEncoding: "iso-8859-1", altText: view.short_code }]);
     expect(json.barcodes[0].message).toBe(view.code);
-    expect(json.generic.primaryFields[0]).toMatchObject({ value: "$200.00" });
-    expect(json.generic.primaryFields[0].label).toBe("GROCERIES ALLOWANCE LEFT");
-    expect(json.generic.secondaryFields.map((f: any) => f.label)).toEqual(["NAME", "LODGING", "PHARMACY"]);
-    expect(json.logoText).toBe("Lantern Pass");
+    expect(json.generic.primaryFields[0]).toMatchObject({ value: "$250.00", label: "DEMO TOTAL LEFT / CATEGORY LIMITS" });
+    expect(json.generic.headerFields).toEqual([]);
+    expect([...json.generic.secondaryFields, ...json.generic.auxiliaryFields].map((f: { label: string; value: string }) => [f.label, f.value]))
+      .toEqual([["GROCERIES LEFT", "$200.00"], ["PHARMACY LEFT", "$50.00"], ["FUEL LEFT", "$0.00"], ["LODGING SERVICE", "Ready"]]);
+    expect(json.logoText).toBe("Amira");
     expect(json.sharingProhibited).toBe(true);
     expect(json.relevantDate).toBe("2026-11-28T19:00:00Z");
     expect(json.webServiceURL).toBe(`${baseUrl}/api/wallet/apple`);
@@ -128,6 +134,61 @@ describe.skipIf(!opensslAvailable)("Apple pass", () => {
     // OpenSSL independently verifies the detached CMS signature against the fixture WWDR.
     const out = execFileSync("openssl", ["cms", "-verify", "-inform", "DER", "-in", "signature", "-content", "manifest.json", "-binary", "-CAfile", "ca.pem", "-purpose", "any", "-out", "/dev/null"], { cwd: fixtures.dir, stdio: "pipe" });
     expect(out).toBeDefined();
+  });
+
+  it.each([0, 1, 3, 4, 5, 6])("keeps all %i categories on the signed front within Apple's square-QR limits", async count => {
+    const balances = allowanceCategories.slice(0, count).map((category, index) => ({ category, remaining_cents: index === 5 ? 0 : (index + 1) * 10000 }));
+    const fixture = { ...view, balances };
+    const bundle = unzip(await buildApplePass(fixture, options(), walletConfig(appleEnv, { baseUrl }).apple!));
+    const pass = JSON.parse(bundle["pass.json"]!.toString());
+    const front = [...pass.generic.headerFields, ...pass.generic.secondaryFields, ...pass.generic.auxiliaryFields];
+    expect(pass.generic.headerFields.length).toBeLessThanOrEqual(3);
+    expect(pass.generic.secondaryFields.length + pass.generic.auxiliaryFields.length).toBeLessThanOrEqual(4);
+    expect(front.filter((field: { key: string }) => field.key.startsWith("remaining-"))).toHaveLength(count);
+    for (const balance of balances) {
+      expect(front.find((field: { key: string }) => field.key === `remaining-${balance.category}`)?.value)
+        .toBe(`$${(balance.remaining_cents / 100).toFixed(2)}`);
+    }
+    expect(pass.generic.primaryFields[0].value).toBe(count ? `$${(balances.reduce((sum, b) => sum + b.remaining_cents, 0) / 100).toFixed(2)}` : "No funded support");
+    expect(pass.serialNumber).toBe("hh_known");
+    expect(pass.barcodes[0].message).toBe(view.code);
+    const config = walletConfig(googleEnv, { baseUrl }).google!;
+    const object = googleObject(fixture, config, "hh_known", `${baseUrl}/logo.png`);
+    const modules = object.textModulesData as { id: string; body: string }[];
+    expect(modules.length).toBeLessThanOrEqual(10);
+    const template = JSON.stringify(googleClass(config));
+    for (const balance of balances) {
+      expect(template).toContain(`object.textModulesData['balance-${balance.category}']`);
+      expect(modules.find(module => module.id === `balance-${balance.category}`)?.body).toBe(`$${(balance.remaining_cents / 100).toFixed(2)}`);
+    }
+  });
+});
+
+describe("current ledger projection", () => {
+  const now = Date.parse("2026-12-01T00:00:00Z");
+  const allowance = (category: Allowance["category"], remaining_cents: number, extra: Partial<Allowance> = {}): Allowance => ({
+    allowance_id: `test-${category}`, household_id: "hh_known", category, amount_cents: 100000, remaining_cents,
+    status: "active", valid_from: "2026-11-01T00:00:00Z", valid_to: "2027-01-01T00:00:00Z", issued_by: "fixture", ...extra,
+  });
+  it("includes legacy Fuel zero without inventing cash from Ready services, and sums repeated ledger categories", () => {
+    const household = { entitlements: [{ service: "lodging" as const, status: "ready" as const, claimed_count: 0, consented_to_roles: [] }] };
+    const summary = balanceSummary(household, [allowance("groceries", 17500), allowance("groceries", 2500), allowance("pharmacy", 5000)], now);
+    expect(summary.balances).toEqual([{ category: "groceries", remaining_cents: 20000 }, { category: "pharmacy", remaining_cents: 5000 }, { category: "fuel", remaining_cents: 0 }]);
+    expect(summary.total).toBe(25000);
+    expect(balanceSummary(household, [], now).total).toBe(0);
+  });
+  it("excludes inactive/expired/future amounts but retains the program's zero categories after spending", () => {
+    const household = { dispatch: { program_id: "test", program_name: "Test", created_at: "", fingerprint: "", claim_hash: "" }, entitlements: [] };
+    const ledger = allowanceCategories.map((category, index) => allowance(category, (index + 1) * 10000));
+    expect(balanceSummary(household, ledger, now).total).toBe(210000);
+    ledger[0]!.remaining_cents -= 5000;
+    expect(balanceSummary(household, ledger, now).total).toBe(205000);
+    ledger[1]!.status = "paused";
+    ledger[2]!.status = "revoked";
+    ledger[3]!.valid_to = new Date(now).toISOString();
+    ledger[4]!.valid_from = new Date(now + 1).toISOString();
+    ledger[5]!.status = "expired";
+    expect(balanceSummary(household, ledger, now).balances.map(b => b.remaining_cents)).toEqual([5000, 0, 0, 0, 0, 0]);
   });
 });
 
@@ -221,7 +282,8 @@ describe.skipIf(!opensslAvailable)("router", () => {
     const object = claims.payload.genericObjects[0];
     expect(object.barcode).toEqual({ type: "QR_CODE", value: view.code, alternateText: view.short_code });
     expect(object.classId).toBe("3388000000000000001.lantern_pass_v1");
-    expect(object.header.defaultValue.value).toBe("$200.00 groceries left");
+    expect(object.header.defaultValue.value).toBe("$250.00 total left");
+    expect(claims.payload.genericClasses[0].classTemplateInfo.cardTemplateOverride.cardRowTemplateInfos).toHaveLength(2);
     // Google refuses the whole save ("Something went wrong") if it cannot fetch the logo, so it must be a path we serve.
     const logo = new URL(object.logo.sourceUri.uri);
     expect(logo.origin).toBe(baseUrl);
@@ -237,6 +299,13 @@ describe.skipIf(!opensslAvailable)("router", () => {
     const response = await request(appOf(deps({ env: {} }))).get("/api/wallet/assets/logo.png");
     expect(response.status).toBe(200);
     expect(response.headers["content-type"]).toBe("image/png");
+  });
+
+  it("does not return a misleading save link if the existing Google class cannot be updated", async () => {
+    const app = appOf(deps({ env: googleEnv, fetch: async url => String(url).endsWith("/token")
+      ? Response.json({ access_token: "fixture", expires_in: 3600 }) : new Response("", { status: 403 }) }));
+    expect((await request(app).get("/api/wallet/google/hh_known")).status).toBe(503);
+    expect(logs).toContainEqual(["Lantern Wallet save:", "rejected"]);
   });
 });
 
@@ -341,6 +410,38 @@ describe.skipIf(!opensslAvailable)("balance refresh and the PassKit web service"
     expect((await request(app).get("/api/wallet/apple/nobody.pkpass")).status).toBe(404);
   });
 
+  it("makes a layout deployment fetchable for existing registrations without writing them or changing serial/token/QR", async () => {
+    let clock = new Date();
+    const d = deps({ env: { ...appleEnv, WALLET_TOKEN_KEY: Buffer.alloc(32, 7).toString("base64url") }, now: () => clock });
+    const oldRouter = createWalletRouter(d);
+    const oldApp = express().use("/api/wallet", oldRouter);
+    const original = await download(oldApp);
+    oldRouter.registrations.register("hh_known", "existing", pushToken);
+    const previous = oldRouter.registrations.touch("hh_known", clock.getTime(), 0);
+    const state = structuredClone(oldRouter.registrations.export());
+    clock = new Date(previous + 60000);
+    const nextRouter = createWalletRouter(d);
+    const save = vi.fn();
+    nextRouter.registrations.import(state);
+    nextRouter.registrations.onChange = save;
+    const app = express().use("/api/wallet", nextRouter);
+    const changed = await request(app).get(`/api/wallet/apple/v1/devices/existing/registrations/${original.passTypeIdentifier}?passesUpdatedSince=${previous}`).expect(200);
+    expect(changed.body.serialNumbers).toEqual(["hh_known"]);
+    const fresh = await request(app).get(`/api/wallet/apple/v1/passes/${original.passTypeIdentifier}/hh_known`)
+      .set(auth(original.authenticationToken)).set("If-Modified-Since", new Date(previous).toUTCString())
+      .buffer(true).parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on("data", chunk => chunks.push(chunk));
+        res.on("end", () => done(null, Buffer.concat(chunks)));
+      }).expect(200);
+    const pass = JSON.parse(unzip(fresh.body as Buffer)["pass.json"]!.toString());
+    expect(pass).toMatchObject({ serialNumber: "hh_known", passTypeIdentifier: original.passTypeIdentifier, authenticationToken: original.authenticationToken });
+    expect(pass.barcodes[0].message).toBe(view.code);
+    expect(pass.generic.primaryFields[0].value).toBe("$250.00");
+    expect(nextRouter.registrations.export()).toEqual(state);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("forgets a device APNs says no longer holds the pass", async () => {
     const d = deps({ env: appleEnv, serviceSecret: secret, apns: { push: async () => "unregistered", close() {} } });
     const app = appOf(d);
@@ -426,12 +527,26 @@ describe.skipIf(!opensslAvailable)("Google Wallet Objects API", () => {
 
   it("reports not_saved when the user has not added the pass yet, and rejected on a refusal", async () => {
     const make = (patch: Response) => {
-      const responses = [reply(200, { access_token: "tok", expires_in: 3600 }), reply(200), patch];
+      const responses = [reply(200, { access_token: "tok", expires_in: 3600 }), reply(200), reply(200), patch];
       return new GoogleWallet(google(), logoUrl, (async () => responses.shift()!) as unknown as typeof fetch, () => new Date());
     };
     await expect(make(reply(404)).update(view, "hh_known")).resolves.toBe("not_saved");
     await expect(make(reply(403)).update(view, "hh_known")).resolves.toBe("rejected");
     await expect(make(reply(503)).update(view, "hh_known")).resolves.toBe("error");
+  });
+
+  it("patches an existing class template once and preserves the saved object's identity on later spending", async () => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const wallet = new GoogleWallet(google(), logoUrl, async (url, init) => {
+      calls.push({ method: String(init?.method), path: new URL(String(url)).pathname, body: typeof init?.body === "string" && init.body.startsWith("{") ? JSON.parse(init.body) : undefined });
+      return Response.json(String(url).endsWith("/token") ? { access_token: "fixture", expires_in: 3600 } : {});
+    }, () => new Date());
+    await expect(wallet.update(view, "hh_known")).resolves.toBe("updated");
+    await expect(wallet.update({ ...view, balances: [{ category: "groceries", remaining_cents: 17550 }, { category: "pharmacy", remaining_cents: 5000 }, { category: "fuel", remaining_cents: 0 }] }, "hh_known")).resolves.toBe("updated");
+    expect(calls.map(c => c.method)).toEqual(["POST", "GET", "PATCH", "PATCH", "PATCH"]);
+    expect(calls[2]!.body).toEqual({ classTemplateInfo: googleClass(google()).classTemplateInfo });
+    expect(calls[4]!.path).toBe(calls[3]!.path);
+    expect(calls[4]!.body).toMatchObject({ id: "3388000000000000001.lantern_hh_known", header: { defaultValue: { value: "$225.50 total left" } }, barcode: { value: view.code } });
   });
 });
 

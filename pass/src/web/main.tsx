@@ -5,6 +5,7 @@ import "@abgov/web-components";
 import "@abgov/web-components/index.css";
 import jsQR from "jsqr";
 import type { Allowance, Household, Identity, PassRecord, Role, Service } from "../types";
+import { balanceSummary } from "../balances";
 import "./style.css";
 // Apple's official badge artwork, unmodified. See wallet-badges/NOTICE.md.
 import appleBadgeEn from "./wallet-badges/US-UK_Add_to_Apple_Wallet_RGB_101421.svg";
@@ -120,7 +121,6 @@ const funded: Partial<Record<Service, { place: string; placeFr: string; step: st
   pharmacy: { place: "Riverbend Pharmacy · fictional partner pharmacy", placeFr: "Riverbend Pharmacy · pharmacie partenaire fictive", step: "Show your pass at the counter and enter your PIN. Your pass shares no medical details.", stepFr: "Présentez votre laissez-passer au comptoir et entrez votre NIP. Il ne partage aucun renseignement médical." },
   pets: { place: "Pine Pet Centre · fictional partner", placeFr: "Pine Pet Centre · partenaire fictif", step: "Show your pass for pet boarding or supplies. Enter your PIN to use this allowance.", stepFr: "Présentez votre laissez-passer pour la garde ou les fournitures. Entrez votre NIP pour utiliser cette allocation." },
 };
-const categoryOrder = ["lodging", "groceries", "transport", "pharmacy", "pets", "fuel"] as const;
 function Status({ value }: { value: string }) {
   const t = useWords();
   const labels: Record<string, string> = { ready: t("Ready", "Prêt"), in_progress: t("In progress", "En cours"), done: t("Recorded", "Enregistré"), not_eligible: t("Not allocated", "Non attribué"), confirmed: t("Confirmed", "Confirmé") };
@@ -349,15 +349,13 @@ function YourPass({ householdId }: { householdId: string }) {
   }
   if (!data) return <main id="main" className="public-page"><h1>{t("Your pass", "Votre laissez-passer")}</h1><ErrorNotice message={error} /><p role="status">{t("Opening your support...", "Ouverture de votre aide...")}</p><a href="/signin">{t("Back to sign-in", "Retour à la connexion")}</a></main>;
   const h = data.household;
-  const usableAllowances = data.ledger.allowances.filter(a => a.status === "active" && Date.parse(a.valid_from) <= Date.now() && Date.parse(a.valid_to) > Date.now());
-  const remaining = (category: string) => usableAllowances.filter(a => a.category === category).reduce((sum, a) => sum + a.remaining_cents, 0);
+  const funds = balanceSummary(h, data.ledger.allowances, Date.now());
+  const usableAllowances = funds.active;
+  const remaining = (category: string) => funds.balances.find(b => b.category === category)?.remaining_cents ?? 0;
   const hasLedger = data.ledger.source === "live" || data.ledger.source === "stale";
   const dispatched = !!h.dispatch;
   const categoryNames: Record<string, string> = { lodging: t("Lodging", "Hébergement"), groceries: t("Groceries", "Épicerie"), transport: t("Transport", "Transport"), pharmacy: t("Pharmacy", "Pharmacie"), pets: t("Pet support", "Aide aux animaux"), fuel: t("Fuel", "Carburant") };
-  // A dispatched household sees exactly the categories its program funded; older passes keep their familiar three.
-  const shownCategories = categoryOrder.filter(category => dispatched
-    ? data.ledger.allowances.some(a => a.category === category) || h.entitlements.some(e => e.service === category && funded[e.service])
-    : ["groceries", "pharmacy", "fuel"].includes(category) || usableAllowances.some(a => a.category === category));
+  const shownCategories = funds.balances.map(b => b.category);
   const shown = visibleWallets(wallet);
   return <main id="main" className="public-page pass-page">
     <div className="page-title"><div><h1>{t("Your pass", "Votre laissez-passer")}, {h.first_name}</h1><p className="lead">{t("Your support. In one place.", "Votre aide. Au même endroit.")}</p></div><GoabBadge type="information" content={h.pass_tier === "desk_verified" ? t("Desk verified", "Vérifié à l'accueil") : h.pass_tier === "guest" ? t("Guest pass", "Laissez-passer invité") : t("Signed in (simulated)", "Connecté (simulation)")} /></div>

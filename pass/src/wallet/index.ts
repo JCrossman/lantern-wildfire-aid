@@ -96,7 +96,7 @@ export function createWalletRouter(deps: WalletDeps): WalletRouter {
     if (loaded.kind === "unavailable") return void noStore(res).set("Retry-After", "30").status(503).json({ error: "balance_unavailable" });
     if (loaded.kind === "missing") return void res.status(404).json({ error: "pass_not_found" });
     try {
-      const saveUrl = service.googleSaveUrl(loaded.view, householdId);
+      const saveUrl = await service.googleSaveUrl(loaded.view, householdId);
       if (!saveUrl) return void noStore(res).status(503).json({ error: "google_wallet_unavailable" });
       if (req.query.redirect === "1") return void noStore(res).redirect(302, saveUrl);
       noStore(res).json({ save_url: saveUrl });

@@ -92,7 +92,8 @@ export class Registrations {
 
   /** When the pass last changed (ms, whole seconds so Last-Modified round-trips). */
   updatedAt(serial: string, fallback: number): number {
-    return this.state.updated[serial] ?? fallback;
+    // A deployment can change the layout without touching the ledger or registrations.
+    return Math.max(this.state.updated[serial] ?? 0, fallback);
   }
 
   /** Mark a pass changed now, strictly later than before so Wallet always sees the change. */

@@ -74,8 +74,14 @@ export class WalletService {
     return buildApplePass(view, options, apple);
   }
 
-  googleSaveUrl(view: PassView, householdId: string): string | undefined {
-    return this.config.google ? googleSaveUrl(view, this.config.google, householdId, this.baseUrl, this.logoUrl(), this.now(), this.webPass(householdId)) : undefined;
+  async googleSaveUrl(view: PassView, householdId: string): Promise<string | undefined> {
+    if (!this.config.google || !this.google) return undefined;
+    const result = await this.google.update(view, householdId, this.webPass(householdId));
+    if (result !== "updated" && result !== "not_saved") {
+      console.warn("Lantern Wallet save:", result);
+      return undefined;
+    }
+    return googleSaveUrl(view, this.config.google, householdId, this.baseUrl, this.logoUrl(), this.now(), this.webPass(householdId));
   }
 
   /** `Authorization: ApplePass <token>` for exactly this serial. */

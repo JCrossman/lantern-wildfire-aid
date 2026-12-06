@@ -218,7 +218,8 @@ export function createApp(options: Options) {
   });
   app.get("/api/auth/identities", (_req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated sign-in is turned off." }); return; }
-    res.json({ identities: store.state.identities, simulated: true });
+    res.json({ identities: store.state.identities.map(identity => identity.identity_id === "id_priya" && identity.household_id === "hh_marguerite"
+      ? { ...identity, display_name: "Marguerite" } : identity), simulated: true });
   });
   app.post("/api/auth/demo", (req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated sign-in is turned off." }); return; }

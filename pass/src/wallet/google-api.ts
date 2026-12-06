@@ -1,7 +1,7 @@
 // Google Wallet Objects API, best effort. The class is created once if it is missing; an object is only ever PATCHed (the
 // user adds it from the save link, so a 404 just means nobody has saved this pass yet).
 import type { GoogleConfig } from "./config.js";
-import { googleClassId, googleObject, googleObjectId, serviceAssertion } from "./google.js";
+import { googleClass, googleClassId, googleObject, googleObjectId, serviceAssertion } from "./google.js";
 import type { PassView, RefreshResult } from "./types.js";
 
 const api = "https://walletobjects.googleapis.com/walletobjects/v1";
@@ -56,10 +56,14 @@ export class GoogleWallet {
     if (this.classReady) return true;
     const id = googleClassId(this.config);
     const found = await this.call("GET", `/genericClass/${encodeURIComponent(id)}`);
-    if (found?.ok) return (this.classReady = true);
-    if (found?.status !== 404) return false;
-    const created = await this.call("POST", "/genericClass", { id });
-    return (this.classReady = Boolean(created && (created.ok || created.status === 409)));
+    if (found?.status === 404) {
+      const created = await this.call("POST", "/genericClass", googleClass(this.config));
+      if (created?.ok) return (this.classReady = true);
+      if (created?.status !== 409) return false;
+    } else if (!found?.ok) return false;
+    // The save JWT does not replace the template on an already-existing class.
+    const updated = await this.call("PATCH", `/genericClass/${encodeURIComponent(id)}`, { classTemplateInfo: googleClass(this.config).classTemplateInfo });
+    return (this.classReady = Boolean(updated?.ok));
   }
 
   async update(view: PassView, householdId: string, webPassUrl?: string): Promise<RefreshResult["google"]> {

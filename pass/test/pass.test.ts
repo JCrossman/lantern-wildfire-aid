@@ -50,6 +50,26 @@ async function desk(role: Role) {
   return agent;
 }
 
+describe("demo identity display", () => {
+  it.each(["Priya T.", "Priya, helping Marguerite"])("labels the holder without changing the stored identity %s or its authentication", async displayName => {
+    store.state.identities.find(identity => identity.identity_id === "id_priya")!.display_name = displayName;
+    const before = structuredClone(store.state);
+    const listed = (await request(api).get("/api/auth/identities").expect(200)).body.identities;
+    expect(listed).toEqual(before.identities.map(identity => identity.identity_id === "id_priya"
+      ? { ...identity, display_name: "Marguerite" } : identity));
+    for (const identity of listed) {
+      const owner = request.agent(api);
+      const login = await owner.post("/api/auth/demo").send({ identity_id: identity.identity_id }).expect(200);
+      expect(login.body.household_id).toBe(identity.household_id);
+      const pass = await owner.get(`/api/pass/${identity.household_id}`).expect(200);
+      expect(pass.body.household.first_name).toBe(store.household(identity.household_id)?.first_name);
+      if (identity.identity_id === "id_priya") expect(pass.body.pass.code).toBe(code);
+    }
+    expect(store.state).toEqual(before);
+    expect(store.household("hh_marguerite")?.safe_checkin.audience).toContain("Priya");
+  });
+});
+
 describe("production canonical host", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
   it("blocks revision-host requests before all routes and body parsing, ignoring forwarded host", async () => {
@@ -418,7 +438,8 @@ describe.skipIf(!opensslAvailable)("signed Google Wallet save link from a scanne
       return household && active ? { first_name: household.first_name, code: active.code, short_code: active.short_code, balances: [{ category: "groceries", remaining_cents: 20000 }], entitlements: [] } : null;
     };
     const env = { WALLET_GOOGLE_ENABLED: "true", WALLET_GOOGLE_ISSUER_ID: issuer, WALLET_GOOGLE_SERVICE_ACCOUNT: fixtures.googleServiceAccount };
-    const walletRouter = createWalletRouter({ baseUrl: base, env, getPassView, authorize: (req, id) => wired.walletOwner(req, id) });
+    const walletRouter = createWalletRouter({ baseUrl: base, env, getPassView, authorize: (req, id) => wired.walletOwner(req, id),
+      fetch: async url => Response.json(String(url).endsWith("/token") ? { access_token: "fixture", expires_in: 3600 } : {}) });
     const wired = createApp({ store, serviceSecret: secret, fetcher: unavailable, walletRouter, passUrl: base });
     expect((await request(wired.app).get("/api/wallet/availability")).body).toEqual({ apple: false, google: true });
     const session = (await request(wired.app).post("/api/auth/demo").send({ identity_id: "id_priya" }).expect(200)).headers["set-cookie"][0].split(";")[0];

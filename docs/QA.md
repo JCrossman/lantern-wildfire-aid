@@ -25,3 +25,23 @@ From the repository root, run `python3 scripts/check-secrets.py` with the releas
 ## Live acceptance target
 
 Use independent resident and merchant phones and independent desk/officer browser sessions. Start at $200.00. Decode the same opaque pass at the desk and merchant. Capture $43.18, verify $156.82 with no reload and a government audit entry. Decline a subsequent $190.00 without changing the balance. Add $100.00 in government, verify all open web views show $256.82 without reloading, and verify an identical submission does not apply twice. Measure real update times against five seconds. Use only a coordinated, synthetic demo run, not real customer data or money.
+
+## Guided camera checkout, 6 December
+
+Pay source `1172349b6a25e4ebd3ffb9468f7731661804ad9b` is deployed as `lantern-pay--r1172349b6a25-40a758`. App, Pass and Paths resources, traffic and revisions were unchanged; Pay changed only its image and revision metadata. No database migration was needed.
+
+- Local typecheck/build, 46 focused unit/API/persistence/journey checks, seven camera browser checks and the existing checkout smoke passed.
+- At 1440 and 390 pixels, native Chromium fake video frames carrying `LP1.mock-aGhfbWFyZ3Vlcml0ZQ` were decoded by the real jsQR path. The actual local scan requests included the journey's expected short code and opened Marguerite's ready screen. No mocked scanner callback was used.
+- A different household's Wallet QR returned `409 journey_pass_mismatch`; the journey's fallback then opened Tomas. Denied/unavailable camera fallback, unmount and late-permission stream cleanup passed.
+- Read-only live checks at both widths showed camera-first instructions, the same read-only fallback and government return. Camera tracks ended on leaving. A denied-camera check showed the fallback. Browser routing blocked all non-GET/HEAD requests; no writes were attempted. Screenshots redact the pass code and use a blank camera feed.
+- No live scan, charge, funding or new household was requested. One QA merchant sign-in occurred before promotion. Physical Wallet installation and scanning an actual phone were not observed.
+
+The build invocation supplied `LANTERN_BUILD_ONLY=1`, but this Pay branch's older deployment script does not support that flag and promoted the image before the intended fresh baseline capture. This was reconciled rather than retried. Full durable-document fingerprints remained identical from the first post-promotion read through live verification, and PostgreSQL's authoritative last-write timestamps all precede the resource promotion at `2026-12-06T06:13:54.732736Z`:
+
+| Document | Version | Last write (UTC) | SHA-256 of version, document and metadata |
+|---|---|---|---|
+| App | 239 | 2026-12-05T23:26:43.479Z | `14d9eac8a14f8f73e171186d4a04caeff861395d057cc36bc764847f66da0065` |
+| Pass | 287 | 2026-12-06T04:55:47.840Z | `38a3d5c11dd1839e7b9f4aca04c06e57ccd2731cc44e8ac1ca35460d3518a2f2` |
+| Pay | 161 | 2026-12-06T06:13:10.233Z | `93dfaf47d827e82768f5adcecbab31e913803d9b3dad658437f6c461b2f83409` |
+
+Pass retained 128 households, 117 passes, 117 PIN records and two registered Wallet devices for one pass. Pay reported `storage: durable` and `invariant_ok: true`; all four service health endpoints were healthy.

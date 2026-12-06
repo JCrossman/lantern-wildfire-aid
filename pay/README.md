@@ -71,8 +71,11 @@ npm install            # installs ../ui-kit as a copied package (.npmrc install-
 npm run dev            # API on 4003 + Vite
 npm test               # Vitest: ledger rules, concurrency, idempotency, void window, caps, flags, invariant, role separation, funding
 npm run build && npm run test:e2e   # Playwright phone smoke test (Pass mock): $43.18, $156.82 left, $190 declined, gov feed, add $50 live
+APP_URL=http://127.0.0.1:4581 SEED_DIR=./seed-stub npm run test:e2e -- e2e/wallet-camera.spec.ts --workers=1
 ```
 
 Run the smoke test against a deployment with `E2E_BASE_URL=https://... npm run test:e2e` only when the deployment uses the Pass mock, because it writes to the ledger.
 
-Deploy: `infra/deploy.sh pay` from the repo root (Container Apps, minReplicas 1).
+The camera suite is local-only. It feeds an encoded Wallet-style LP1 QR through Chromium's native fake video input and the real jsQR decoder, and covers the same-household guard, denied/unavailable cameras and normal/late-permission cleanup. It does not prove scanning a physical phone or installing a Wallet pass.
+
+Deploy: `infra/deploy.sh pay` from the repo root (Container Apps, minReplicas 1). This branch's script builds **and deploys**; it does not support `LANTERN_BUILD_ONLY`. Capture the durable-state baseline and resource configuration before invoking it, not after the build.

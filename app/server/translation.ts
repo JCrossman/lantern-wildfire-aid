@@ -14,7 +14,7 @@ const seedTranslations = new Map([
   ["Hello po! Kailangan ko po ng sakay mula Hinton papuntang Edmonton bukas ng umaga. Ako lang po, isang tao. Naiwan ko po yung sasakyan sa Jasper. Wala po akong alagang hayop. Salamat po sa tutulong 🙏",
     "Hello! I need a ride from Hinton to Edmonton tomorrow morning. It is just me, one person. I left my vehicle in Jasper. I do not have any pets. Thank you to anyone who can help 🙏"],
   ["السلام عليكم. خرجنا من Jasper ونحن الآن في Hinton. نحن أربعة: أنا وزوجي وأمي وطفلتي عمرها ٨ أشهر. نحتاج مكاناً للنوم الليلة، وحليب أطفال وحفاضات. شكراً جزيلاً",
-    "Peace be upon you. We left Jasper and are now in Hinton. There are four of us: me, my husband, my mother and my daughter, who is 8 months old. We need somewhere to sleep tonight, baby formula and diapers. Thank you very much."],
+    "Hello. We left Jasper and are now in Hinton. There are four of us: me, my husband, my mother and my daughter, who is 8 months old. We need somewhere to sleep tonight, baby formula and diapers. Thank you very much."],
   [tomas, tomasEnglish],
   [`Repost: ${tomas}`, `Repost: ${tomasEnglish}`],
   ["[Transcription automatique d'un message vocal] Oui bonjour, c'est Louis, euh... je suis à Edmonton, je suis parti de Jasper hier soir. Je suis tout seul. J'ai besoin d'un endroit pour dormir, et surtout mon insuline, il m'en reste juste pour ce soir. Je suis diabétique. Merci de me rappeler.",

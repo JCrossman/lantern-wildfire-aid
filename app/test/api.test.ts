@@ -54,7 +54,7 @@ describe("intake, consent and household integration", () => {
         expect(result.body.text).not.toEqual(record.redacted_text);
         expect(JSON.stringify(store)).toBe(before);
         if (post.post_id === "p14") {
-          expect(result.body.text).toBe("Peace be upon you. We left Jasper and are now in Hinton. There are four of us: me, my husband, my mother and my daughter, who is 8 months old. We need somewhere to sleep tonight, baby formula and diapers. Thank you very much.");
+          expect(result.body.text).toBe("Hello. We left Jasper and are now in Hinton. There are four of us: me, my husband, my mother and my daughter, who is 8 months old. We need somewhere to sleep tonight, baby formula and diapers. Thank you very much.");
           expect(result.body.text).not.toMatch(/reception centre|neighbour|Nadia|phone|0187/i);
         }
       }

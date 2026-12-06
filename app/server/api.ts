@@ -11,6 +11,7 @@ import { createDispatchRouter, createDispatchService, DispatchError, type Dispat
 import { appendAccessGrant, type Gate } from "./gate.js";
 import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { loadSeed, RecordLimitError, Store } from "./store.js";
+import { translateMessage } from "./translation.js";
 
 export const INTAKE_LIMIT_PER_ADDRESS = 30;
 export const INTAKE_WINDOW_MS = 10 * 60_000;
@@ -173,6 +174,12 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     } finally { release(); }
   });
   app.get("/api/board", staff, (_req, res) => res.json(store.board()));
+  app.get("/api/records/:id/translation", staff, async (req, res) => {
+    const record = store.records.find(r => r.id === req.params.id && r.confirmed);
+    if (!record) { res.status(404).json({ error: "Record not found." }); return; }
+    const result = await translateMessage(record.redacted_text, store.ai, takeAiCall);
+    res.status(result.status === "unavailable" ? 503 : 200).json(result);
+  });
   app.post("/api/records/:id/review", staff, (req, res) => {
     const { note } = z.object({ note: z.string().trim().min(10).max(400) }).parse(req.body);
     const record = store.records.find(r => r.id === req.params.id && r.confirmed);

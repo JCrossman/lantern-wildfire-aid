@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isDuplicate } from "./dedupe.js";
 import { held, matchRecords } from "./matcher.js";
 import { languages, type AidRecord, type AidType, type Parsed, type HouseholdSummary, type Match, type SeedPost } from "./model.js";
-import { parseIntake, type AIConfig, type IntakeOptions } from "./parser.js";
+import { detectLanguage, parseIntake, type AIConfig, type IntakeOptions } from "./parser.js";
 import { redact } from "./privacy.js";
 
 export const seedSchema = z.array(z.object({
@@ -124,7 +124,7 @@ export class Store {
     const review = records.filter(r => r.needs_human_review && !r.human_reviewed);
     const unmatched = records.filter(r => r.direction === "need" && !held(r) && !active.some(m => m.need_id === r.id));
     return {
-      records, matches: this.matches,
+      records: records.map(record => ({ ...record, source_language: detectLanguage(record.redacted_text) })), matches: this.matches,
       next_actions: [
         ...review.map(r => ({ kind: "review", record_id: r.id, title: "A person needs to check this", reason: r.safety_flag === "none" ? "Some details are unclear." : r.safety_flag.replaceAll("_", " ") })),
         ...active.filter(m => m.status !== "confirmed").map(m => ({ kind: "consent", match_id: m.id, title: "Ask both sides to agree", reason: m.reason })),

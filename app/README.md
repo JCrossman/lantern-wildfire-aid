@@ -52,6 +52,8 @@ Confirmed intake and the coordinator's candidate/review/table views share the fu
 
 The resident letter's support picker uses the same current Pay `available` values as its table. It updates the selected label without resetting selection or focus; unknown or failed balance reads disable checkout rather than presenting the initial allocation as available.
 
+Coordinator human-check and unmatched-source rows offer **See translation / Hide translation** for non-English messages. The original redacted text remains visible, with its language and automatic RTL direction. An inline English draft is labelled **not verified**; opening it never checks the review box, records consent or writes a record. Exact seeded multilingual messages have local demo translations, keyed to their redacted source text rather than a household, name or neighbour's paraphrase. New recognized non-English messages use the existing configured Azure deployment and shared AI call limit, sending only the redacted displayed source. Missing configuration, unavailable AI or uncertain output is explicitly unavailable; no external browser translation service is used. Translations are kept only in the open component, not persisted.
+
 ## Configuration
 
 Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `SERVICE_SECRET`, `DATABASE_URL` (PostgreSQL for dispatch records; required in production), `SEED_DIR`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_CLIENT_ID`, optional `AZURE_OPENAI_API_KEY`, `COORDINATOR_PASSCODE` (required in production, at least 12 characters), `INTAKE_LIMIT_PER_ADDRESS` (30 per 10 minutes), `AI_CALLS_PER_HOUR` (300; beyond it intake uses local rules). At 2,000 records the oldest unconfirmed draft is dropped to make room.
@@ -95,7 +97,7 @@ The script assembles a service-directory container context with `story/data` and
 | Suggestions before manual checks | 6, all labelled | |
 | Suggestions after simulated manual checks | 16: all 14 labelled pairs, 0 unexpected, 0 forbidden | 14 |
 
-The one missed merge is p15, an English translation of p14 posted by a different person; it stays a separate record, so two labelled pairs are suggested twice. A coordinator would see and decline the repeat. `test/scenario.test.ts` fails if any forbidden or unlabelled pair appears.
+The one missed merge is p15, a neighbour's English paraphrase of p14 with additional location/contact details; it stays a separate record, so two labelled pairs are suggested twice. It is not used as the translation of Nadia's Arabic original. A coordinator would see and decline the repeat. `test/scenario.test.ts` fails if any forbidden or unlabelled pair appears.
 
 ## API additions
 
@@ -105,6 +107,7 @@ The shared endpoints are implemented as documented in `docs/contract.md`. The UI
 - `POST /api/coordinator/login {passcode}` (30 wrong passcodes per address per 15 minutes)
 - `POST /api/intake/:id/confirm` and `/correct` with `x-lantern-intake-token`; confirm also returns `outcome` (simulated pass services and their status; see `docs/contract.md`)
 - `GET /api/intake/:id/outcome` with `x-lantern-intake-token`; 404 until confirmed
+- `GET /api/records/:id/translation` (coordinator, confirmed records only); English draft from the exact redacted source, `not_needed` for English, or explicit 503 unavailability; no record/review/consent writes
 - `POST /api/records/:id/review {note}` (coordinator); notes are validated then discarded to avoid storing new personal data
 - `POST /api/matches/:id/decline` and `/override {reason}` (coordinator)
 

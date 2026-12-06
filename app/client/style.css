@@ -32,6 +32,11 @@ p { margin: 0 0 20px; max-width: 72ch; }
 .skip-link { position: fixed; top: 10px; left: 20px; z-index: 30; background: #fff; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip-link:focus { width: auto; height: auto; padding: 12px; overflow: visible; clip-path: none; }
 .language-switch, .text-button { border: 0; background: transparent; color: #0066ad; text-decoration: underline; min-height: 44px; padding: 8px 12px; }
+.source-message { margin-bottom: 20px; min-width: 0; }
+.source-message > p { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 4px; }
+.source-message > .text-button { padding-inline: 0; }
+.message-translation { margin-top: 8px; padding-block: 16px; border-block: 1px solid #d5e0e6; }
+.message-translation p:last-child { margin-bottom: 0; }
 .paths-main { max-width: 1200px; margin: 0 auto; padding: 56px 32px 80px; }
 .paths-intro { max-width: 850px; }
 .paths-intro h1 { max-width: 24ch; margin-bottom: 16px; }

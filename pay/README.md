@@ -22,6 +22,12 @@ One Express service (port 4003) serves three things:
 
 Passcodes and PINs are simulated and published on purpose. They are not security controls.
 
+### Guided checkout from a dispatched letter
+
+Step 3 starts the cashier's camera so the household can hold up the QR in Apple Wallet, Google Wallet, Lantern Pass or a printed letter. The filled-in, read-only short code and **Check this household's pass** remain underneath for denied permission, no camera or difficult scanning. A scan of another household is stopped with an explanation; the cashier can scan again or use the journey's filled-in code. Camera tracks stop after a scan, when using the fallback or when leaving checkout, including a permission request that resolves after leaving.
+
+The guided client sends `expected_code` with `POST /api/merchant/scan`. Pay resolves both the Wallet's opaque LP1 code and the expected short code through Pass and compares their household identities before creating a redemption context. A mismatch is `409 journey_pass_mismatch`; an unavailable journey pass cannot proceed. Responses retain the existing minimal merchant fields. This is a continuity guard, not a replacement for merchant sign-in or the household PIN. The government return is unchanged.
+
 ## Ledger rules (no AI in the money path)
 
 - Integer cents only. Records: `Allowance`, `Merchant`, `Redemption`, `SettlementBatch`, `Funding` (see `docs/contract.md`).

@@ -381,8 +381,11 @@ export class Ledger {
   }
 
   // ---------------------------------------------------------------- scan
-  async scan(actor: MerchantActor, code: string): Promise<ScanOk | DeclineInfo> {
+  async scan(actor: MerchantActor, code: string, expectedCode?: string): Promise<ScanOk | DeclineInfo> {
     const m = this.merchant(actor.merchant_id);
+    if (expectedCode !== undefined && !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(expectedCode)) {
+      throw new LedgerError(400, "invalid_journey_pass", "Return to the household letter and open checkout again.");
+    }
     if (typeof code !== "string" || code.trim().length < 4 || code.length > 512) {
       return declineInfo("unknown_pass");
     }
@@ -394,6 +397,21 @@ export class Ledger {
       resolved = null;
     }
     if (!resolved) return declineInfo("unknown_pass");
+    if (expectedCode !== undefined) {
+      let expected: ResolveResult | null;
+      try {
+        expected = code.trim().toUpperCase() === expectedCode ? resolved : await this.pass.resolve(expectedCode);
+      } catch {
+        throw new LedgerError(503, "journey_pass_unavailable", "The journey's pass could not be checked. Try again, or return to the household letter.");
+      }
+      if (!expected || expected.status !== "active") {
+        throw new LedgerError(409, "journey_pass_unavailable", "The journey's pass is no longer available. Return to the household letter to check it.");
+      }
+      // Wallet QR payloads and printed short codes differ; compare the resolved household before creating a checkout context.
+      if (resolved.household_id !== expected.household_id) {
+        throw new LedgerError(409, "journey_pass_mismatch", "That QR code belongs to a different household. Scan the pass from this journey, or use the filled-in code below. Nothing was charged.");
+      }
+    }
     if (resolved.status === "revoked") return this.scanDecline(resolved.household_id, m, "revoked");
     if (resolved.status === "expired") return this.scanDecline(resolved.household_id, m, "expired");
     const a = this.findAllowance(resolved.household_id, m.category);

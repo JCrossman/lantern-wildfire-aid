@@ -10,9 +10,10 @@ import { join } from "node:path";
 const SECRET = "test-secret-123";
 let app: ReturnType<typeof createApp>;
 let ledger: Ledger;
+let mock: MockPassService;
 
 beforeEach(() => {
-  const mock = new MockPassService();
+  mock = new MockPassService();
   ledger = new Ledger(new MockPassClient(mock));
   const seedDir = join(PAY_ROOT, "seed-stub");
   reseed({ ledger, mock, seedDir });
@@ -91,6 +92,38 @@ describe("http api", () => {
     const ledgerView = await request(app).get("/api/ledger/households/hh_marguerite/allowances").set("x-lantern-service-secret", SECRET).expect(200);
     expect(ledgerView.body.allowances[0].remaining_cents).toBe(15682);
     expect(ledgerView.body.recent[0].amount_cents).toBe(4318);
+  });
+
+  it("matches a Wallet LP1 QR to the journey short code without exposing household identifiers", async () => {
+    const m = await merchantAgent();
+    const wallet = mock.passes.find(p => p.household_id === "hh_marguerite")!;
+    const result = await m.post("/api/merchant/scan").send({ code: wallet.code, expected_code: "DEMO-0200" }).expect(200);
+    expect(Object.keys(result.body).sort()).toEqual(["available_cents", "category", "first_name", "redemption_context_id", "tier", "verified"]);
+    expect(result.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000 });
+    const fallback = await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code: "DEMO-0200" }).expect(200);
+    expect(fallback.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000 });
+  });
+
+  it("rejects a different household before creating a context, decline or ledger record", async () => {
+    const m = await merchantAgent();
+    const other = mock.passes.find(p => p.household_id !== "hh_marguerite")!;
+    const before = ledger.exportState();
+    const result = await m.post("/api/merchant/scan").send({ code: other.code, expected_code: "DEMO-0200" }).expect(409);
+    expect(result.body).toMatchObject({ error: "journey_pass_mismatch" });
+    expect(JSON.stringify(result.body)).not.toContain(other.household_id);
+    expect(JSON.stringify(result.body)).not.toContain(other.first_name);
+    expect(ledger.exportState()).toEqual(before);
+    expect(mock.activityLog).toEqual([]);
+  });
+
+  it("does not continue when the expected journey pass is unavailable or malformed", async () => {
+    const m = await merchantAgent();
+    const before = ledger.exportState();
+    await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code: "XXXX-9999" }).expect(409);
+    for (const expected_code of ["", "not-a-pass", null, ["DEMO-0200"]]) {
+      await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code }).expect(400);
+    }
+    expect(ledger.exportState()).toEqual(before);
   });
 
   it("admin reset re-seeds", async () => {

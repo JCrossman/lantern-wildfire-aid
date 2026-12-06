@@ -230,7 +230,11 @@ export function createApp(opts: AppOptions) {
   app.post("/api/merchant/scan", async (req, res, next) => {
     try {
       const s = res.locals.m as MerchantSession;
-      res.json(await ledger.scan(s, String(req.body?.code ?? "")));
+      const expectedCode = req.body?.expected_code;
+      if (expectedCode !== undefined && typeof expectedCode !== "string") {
+        throw new LedgerError(400, "invalid_journey_pass", "Return to the household letter and open checkout again.");
+      }
+      res.json(await ledger.scan(s, String(req.body?.code ?? ""), expectedCode));
     } catch (e) {
       next(e);
     }

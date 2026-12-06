@@ -177,24 +177,30 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
   const [step, setStep] = useState<Step>({ s: "scan" });
   const [manual, setManual] = useState(journey?.code ?? "");
   const [busy, setBusy] = useState(false);
+  const [cameraOn, setCameraOn] = useState(true);
+  const scanPending = useRef(false);
   const [digits, setDigits] = useState("");
   const [pin, setPin] = useState("");
   const pendingKey = useRef<string | null>(null);
-  const reset = () => { setStep({ s: "scan" }); setManual(journey?.code ?? ""); setDigits(""); setPin(""); pendingKey.current = null; };
+  const reset = () => { setStep({ s: "scan" }); setCameraOn(true); setManual(journey?.code ?? ""); setDigits(""); setPin(""); pendingKey.current = null; };
 
   const scan = useCallback(async (code: string) => {
-    if (!code.trim()) return;
+    if (!code.trim() || scanPending.current) return;
+    scanPending.current = true;
+    setCameraOn(false);
+    setStep({ s: "scan" });
     setBusy(true);
     try {
-      const r = await api<Ctx | Decline>("/api/merchant/scan", { body: { code: code.trim() } });
+      const r = await api<Ctx | Decline>("/api/merchant/scan", { body: { code: code.trim(), ...(journey ? { expected_code: journey.code } : {}) } });
       if ("declined" in r && r.declined) setStep({ s: "declined", d: r });
       else setStep({ s: "ready", ctx: r as Ctx });
     } catch (x) {
       setStep({ s: "scan", error: (x as Error).message });
     } finally {
+      scanPending.current = false;
       setBusy(false);
     }
-  }, []);
+  }, [journey?.code]);
 
   // Keep the available amount live while the cashier has this pass open.
   const ctxId = "ctx" in step && step.ctx && (step.s === "ready" || step.s === "total") ? step.ctx.redemption_context_id : null;
@@ -257,12 +263,20 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
           <p className="lp-sim">{me.name}, {me.store}. Accepts {categoryLabel[me.category]?.toLowerCase() ?? me.category} allowances.</p>
           {step.error && <GoabCallout type="important" heading="Please scan again" ariaLive="assertive">{step.error}</GoabCallout>}
           {me.status === "paused" && <GoabCallout type="important" heading="Your store is paused (simulated)">The program office has paused this store. Passes will be declined until it is resumed.</GoabCallout>}
-          {!journey && <Scanner onCode={scan} />}
+          {journey && <p>Hold the household's phone up to this device's camera. Scan the QR code in Apple Wallet, Google Wallet or Lantern Pass. Use the partner QR on a printed letter if there is no phone.</p>}
+          {cameraOn
+            ? <Scanner onCode={scan} label={journey ? "Point this camera at the household's phone or Wallet pass QR code" : undefined}
+                fallbackText={journey ? "Use the filled-in code below to check the same household's pass." : undefined} />
+            : busy
+              ? <p role="status">Checking the household's pass…</p>
+              : <GoabButton onClick={() => { setStep({ s: "scan" }); setCameraOn(true); }}>Scan again</GoabButton>}
           <form onSubmit={(e) => { e.preventDefault(); scan(manual); }} className="lp-stack">
-            <GoabFormItem label="Or type the code under the QR" helpText="For example ABCD-2345. Letters are not case-sensitive.">
+            {journey && <h2>No camera? Use the filled-in code</h2>}
+            <GoabFormItem label={journey ? "This household's pass code" : "Or type the code under the QR"}
+              helpText={journey ? "If permission is denied, your device has no camera or scanning is difficult, this checks the same pass without a camera." : "For example ABCD-2345. Letters are not case-sensitive."}>
               <GoabInput name="code" value={manual} readonly={!!journey} onChange={(d) => setManual(d.value)} width="100%" testId="merchant-code" autoCapitalize="characters" onKeyPress={(d) => d.key === "Enter" && scan(String(d.value))} />
             </GoabFormItem>
-            <div className="lp-actions"><GoabButton type="primary" onClick={() => scan(manual)} disabled={busy || !manual.trim()} testId="merchant-check">{journey ? "Check this household's pass" : "Check pass"}</GoabButton></div>
+            <div className="lp-actions"><GoabButton type={journey ? "secondary" : "primary"} onClick={() => scan(manual)} disabled={busy || !manual.trim()} testId="merchant-check">{journey ? "Check this household's pass" : "Check pass"}</GoabButton></div>
           </form>
         </section>
       );

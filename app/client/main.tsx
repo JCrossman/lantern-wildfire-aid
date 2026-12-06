@@ -115,7 +115,7 @@ function LanternApp() {
       <a href="/paths" aria-current={pathsPage ? "page" : undefined}>{lang === "fr" ? "Tous les parcours" : "All paths"}</a>
       <a href="/" aria-current={!boardPage && !pathsPage && !passPage && !dispatchPage && !aboutPage ? "page" : undefined}>{lang === "fr" ? "Obtenir de l'aide" : "Get support"}</a>
       <a href="/board" aria-current={boardPage ? "page" : undefined}>{lang === "fr" ? "Coordination (simulée)" : "Coordinator (simulated)"}</a>
-      {(hasPass || passPage) ? <a href="/your-pass" aria-current={passPage ? "page" : undefined}>{lang === "fr" ? "Votre laissez-passer (simulé)" : "Your pass (simulated)"}</a>
+      {(hasPass || passPage) ? <a href="/your-pass" aria-current={passPage ? "page" : undefined}>{lang === "fr" ? "Votre demande" : "Your request"}</a>
         : config && <a href={`${config.pass_url}/signin`}>{lang === "fr" ? "Votre laissez-passer (simulé)" : "Your pass (simulated)"}</a>}
     </nav>
     {lang === "fr" && (dispatchPage || aboutPage) && <p className="language-note">Cette démonstration est offerte en anglais seulement.</p>}
@@ -123,7 +123,7 @@ function LanternApp() {
     {dispatchPage ? <EnglishOnly>{dispatchPass ? <DispatchPassPage token={dispatchPass} /> : providerPage ? <DispatchProviderPage /> : <Dispatch />}</EnglishOnly>
       : aboutPage ? <EnglishOnly><Explainer /></EnglishOnly>
       : error ? <main id="main" className="public-main"><Callout type="emergency" heading="We could not load Lantern">{error} <a href="/">Try again</a></Callout></main>
-      : pathsPage ? <Paths lang={lang} config={config} /> : boardPage ? <Board /> : passPage ? <YourPass lang={lang} passUrl={config?.pass_url} /> : <Citizen lang={lang} config={config} />}
+      : pathsPage ? <Paths lang={lang} config={config} /> : boardPage ? <Board /> : passPage ? <YourPass lang={lang} /> : <Citizen lang={lang} config={config} />}
     <footer className="site-footer"><strong>Lantern</strong><span>Help that finds you.</span><p>{lang === "fr" ? "En cas de danger immédiat, appelez le 911. Pour des conseils de santé en Alberta, appelez le 811." : "For immediate danger, call 911. For health advice in Alberta, call 811."}</p><small>{lang === "fr" ? "Démonstration seulement. Aucun service, réservation ou paiement réel." : "Demonstration only. No real service, booking or payment."}</small></footer>
   </>;
 }
@@ -360,11 +360,10 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
       <NextSteps outcome={outcome} lang={lang} />
       <PassPreview outcome={outcome} lang={lang} />
       <div className="outcome-actions">
-        {!offer && <a href="/your-pass">{fr ? "Ouvrir « Votre laissez-passer »" : "Open “Your pass”"}</a>}
-        {config && <a href={`${config.pass_url}/signin`}>{fr ? "Voir un laissez-passer complet (ménage fictif)" : "See a full pass with a QR code (fictional household)"}</a>}
+        {!offer && <a href="/your-pass">{fr ? "Voir le suivi de votre demande" : "View your request status"}</a>}
         <button className="text-button" type="button" onClick={restart}>{fr ? "Commencer une nouvelle conversation" : "Start a new conversation"}</button>
       </div>
-      <p className="muted">{fr ? "Le laissez-passer complet est une démo distincte : votre demande n'a pas créé de compte." : "The full pass is a separate demo: your request did not create a pass account."}</p>
+      <p className="muted">{fr ? "Votre demande attend une vérification humaine. Aucun laissez-passer financé ni aucune réservation n'a été créé. Si vous avez reçu une lettre du gouvernement, ouvrez le lien de cette lettre pour votre aide." : "Your request is awaiting human review. It has not issued a funded pass or booked a stay. If you received a government support letter, use the link in that letter for your household's support."}</p>
     </div>}
     <div ref={end} />
   </main>;

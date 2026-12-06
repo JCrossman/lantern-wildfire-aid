@@ -123,6 +123,6 @@ export function AffectedAreaMap({ initialBoundaries, onChange }: { initialBounda
         </div>
       </GoabFormItem>
     </div>
-    <p className="map-selection-status" role="status">{drawing ? `${draft.length} corners placed. Finish the border to select households.` : invalid ? "Invalid boundary. No households selected." : !boundaries.length ? "No boundary selected." : `${selected.length} households inside the boundary${selected.length ? ", including its edges." : ". Try widening it or choose a preset."}`}</p>
+    <p className="map-selection-status" role="status">{drawing ? `${draft.length} ${draft.length === 1 ? "corner" : "corners"} placed. Finish the border to select households.` : invalid ? "Invalid boundary. No households selected." : !boundaries.length ? "No boundary selected." : `${selected.length} ${selected.length === 1 ? "household" : "households"} inside the boundary${selected.length ? ", including its edges." : ". Try widening it or choose a preset."}`}</p>
   </>;
 }

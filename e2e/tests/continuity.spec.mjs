@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { passcode, setChecked, url } from './helpers.mjs';
 
 const app = process.env.DISPATCH_PREVIEW_URL || url.app;
-const local = [app, url.pass, url.pay].every(u => /^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(u));
+const local = [app, url.pass, url.pay].every(u => /^http:\/\/(localhost|127\.0\.0\.1|(?:pass|pay)\.localhost):\d+\/?$/.test(u));
 const writesAllowed = local || process.env.LANTERN_QA_MUTATE === '1';
 const shots = process.env.CONTINUITY_SHOTS;
 const digits = async (page, value) => { for (const digit of value) await page.getByRole('button', { name: digit, exact: true }).click(); };
@@ -47,10 +47,12 @@ for (const width of [1440, 390]) {
     test.setTimeout(180_000);
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     try {
-      const page = await context.newPage();
+      let page = await context.newPage();
       await page.goto(`${app}/dispatch`);
       await expect(page.getByRole('link', { name: 'Next: try this pass at checkout' })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Generate synthetic households', exact: true }).click();
+      await expect(page.getByRole('checkbox', { name: 'Include PINE-01', exact: true })).toBeChecked();
+      await page.getByRole('button', { name: 'Review selected households', exact: true }).click();
+      await expect(page.locator('#household-review-heading')).toBeFocused();
       await page.getByRole('button', { name: 'Review dispatch · 6 households', exact: true }).click();
       await setChecked(page.getByRole('checkbox', { name: /I reviewed these synthetic allocations/ }));
       await page.getByRole('button', { name: 'Dispatch 6 passes', exact: true }).click();
@@ -81,7 +83,7 @@ for (const width of [1440, 390]) {
       // Phone first: the household's own setup code leads the letter; the partner scan code is labelled as such.
       const phoneStart = page.locator('main .dispatch-phone');
       await expect(phoneStart.getByRole('heading', { name: 'Open this pass in Lantern Pass on a phone', exact: true })).toBeVisible();
-      await expect(phoneStart).toContainText('Apple Wallet or Google Wallet');
+      await expect(phoneStart).toContainText('Apple Wallet and Google Wallet are offered when available');
       await expect(phoneStart.getByRole('img', { name: /^Phone setup QR code/ })).toBeVisible();
       const phoneLink = phoneStart.getByRole('link', { name: 'Open on this device', exact: true });
       expect(new URL(await phoneLink.getAttribute('href')).origin).toBe(new URL(url.pass).origin);
@@ -93,6 +95,16 @@ for (const width of [1440, 390]) {
         return !!(phone.compareDocumentPosition(pass) & Node.DOCUMENT_POSITION_FOLLOWING) && phone.getBoundingClientRect().bottom <= pass.getBoundingClientRect().top;
       })).toBe(true);
       await snapshot(page, `letter-top-${width}`);
+      const holderOpened = context.waitForEvent('page');
+      await phoneLink.click();
+      const holder = await holderOpened;
+      await expect(holder.locator('.pass-strip')).toContainText(code);
+      await holder.getByRole('button', { name: 'Choose support for checkout', exact: true }).click();
+      await expect(holder.locator('#checkout-next-heading')).toBeFocused();
+      await expect(holder.locator('main .dispatch-phone')).toHaveCount(0);
+      expect(await holder.evaluate(() => document.querySelector('#checkout-next-heading').getBoundingClientRect().bottom < innerHeight)).toBe(true);
+      await expect(holder.locator('main .dispatch-pass')).toContainText(code);
+      page = holder;
       const checkoutLink = page.getByRole('link', { name: 'Next: try this pass at checkout', exact: true });
       await expect(checkoutLink).toBeVisible();
       const handoff = new URL(await checkoutLink.getAttribute('href'));
@@ -117,10 +129,38 @@ for (const width of [1440, 390]) {
       await expect(cashier.getByTestId('merchant-code')).toHaveValue(code);
       await cashier.getByRole('button', { name: "Check this household's pass", exact: true }).click();
       await expect(cashier.getByTestId('merchant-available')).toHaveText('$210.00');
+      await expect(cashier.locator('#ready-h')).toBeFocused();
+      expect(await cashier.evaluate(() => document.querySelector('#ready-h').getBoundingClientRect().top >
+        document.querySelector('goa-workspace-layout header').getBoundingClientRect().bottom)).toBe(true);
+      await expect(cashier.locator('main')).toHaveCount(1);
       await cashier.getByRole('button', { name: 'Try a $10.00 demo purchase', exact: true }).click();
       await digits(cashier, pin);
+      const attempts = [];
+      await cashier.route('**/api/merchant/charge', async route => {
+        attempts.push(route.request().postDataJSON().idempotency_key);
+        if (attempts.length === 1) {
+          const saved = await route.fetch();
+          expect(saved.status()).toBe(200);
+          expect((await saved.json()).status).toBe('captured');
+          return route.abort('connectionreset');
+        }
+        return route.continue();
+      });
       await cashier.getByTestId('merchant-confirm').click();
+      await expect(cashier.getByRole('heading', { name: 'Check the payment result', exact: true })).toBeVisible();
+      await expect(cashier.getByTestId('decline-message')).toContainText("We couldn't confirm the payment result.");
+      await cashier.getByRole('button', { name: 'Try again', exact: true }).click();
       await expect(cashier.getByTestId('merchant-remaining')).toHaveText('$200.00');
+      expect(attempts).toHaveLength(2);
+      expect(attempts[0]).toBeTruthy();
+      expect(attempts[1]).toBe(attempts[0]);
+      await expect(cashier.locator('.lp-dl').first()).toContainText('Continuity review');
+      await expect(cashier.getByRole('button', { name: 'Print or save receipt' })).toBeVisible();
+      await cashier.emulateMedia({ media: 'print' });
+      await expect(cashier.locator('.lp-print-root')).toBeVisible();
+      await expect(cashier.locator('goa-workspace-layout')).toBeHidden();
+      await expect(cashier.locator('.lp-print-root')).toContainText('Continuity review');
+      await cashier.emulateMedia({ media: 'screen' });
       const back = cashier.getByRole('button', { name: 'See the government update', exact: true });
       await expect(back).toBeVisible();
       await back.scrollIntoViewIfNeeded();
@@ -146,6 +186,165 @@ for (const width of [1440, 390]) {
     } finally { await context.close(); }
   });
 }
+
+test('a separately delivered phone letter returns from Pass and checkout to the same household', async ({ page, context }) => {
+  test.skip(!local, 'Creates only a disposable local household.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const issued = await page.request.post(`${app}/api/dispatch/programs`, { data: {
+    days: 3, delivery: 'digital', households: [{ householdId: 'PINE-01', services: ['groceries'] }],
+  } });
+  expect(issued.status()).toBe(201);
+  const household = (await issued.json()).program.households[0];
+  await page.goto(`${app}/dispatch/pass/${household.residentToken}`);
+  const pin = (await page.locator('main .dispatch-pass-codes dd').nth(1).innerText()).trim();
+  const holderOpened = context.waitForEvent('page');
+  await page.getByRole('link', { name: 'Open on this device', exact: true }).click();
+  const holder = await holderOpened;
+  await holder.setViewportSize({ width: 390, height: 844 });
+  await expect(holder.locator('.pass-strip')).toContainText(household.shortCode);
+  await holder.getByRole('button', { name: 'Choose support for checkout', exact: true }).click();
+  await expect(holder.locator('#checkout-next-heading')).toBeFocused();
+  const checkout = holder.getByRole('link', { name: 'Next: try this pass at checkout', exact: true });
+  expect(new URLSearchParams(new URL(await checkout.getAttribute('href')).hash.slice(1)).get('return_view')).toBe('resident');
+  const cashierOpened = context.waitForEvent('page');
+  await checkout.click();
+  const cashier = await cashierOpened;
+  await cashier.setViewportSize({ width: 390, height: 844 });
+  await cashier.getByTestId('merchant-cashier').fill('Resident return fixture');
+  await cashier.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));
+  await cashier.getByTestId('merchant-signin').click();
+  await cashier.getByRole('button', { name: "Check this household's pass", exact: true }).click();
+  await cashier.getByRole('button', { name: 'Try a $10.00 demo purchase', exact: true }).click();
+  await digits(cashier, pin);
+  await cashier.getByTestId('merchant-confirm').click();
+  await expect(cashier.getByTestId('merchant-remaining')).toHaveText('$200.00');
+  await cashier.getByRole('button', { name: 'See the household update', exact: true }).click();
+  await expect(cashier).toHaveURL(`${app}/dispatch/pass/${household.residentToken}?used=1`);
+  await expect(cashier.locator('main .dispatch-pass-codes dd').first()).toHaveText(household.shortCode);
+  await expect(cashier.locator('main .dispatch-pass').getByRole('row', { name: /Food & essentials/ })).toContainText('$200.00');
+  await expect(cashier.getByRole('heading', { name: 'Back with the same household', exact: true })).toBeVisible();
+  expect(await cashier.evaluate(() => localStorage.getItem('lantern-dispatch-program'))).toBeNull();
+});
+
+test('native support selectors stay within the phone after resizing', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${app}/dispatch`);
+  await page.getByRole('combobox', { name: 'Support period', exact: true }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const days = page.getByRole('combobox', { name: 'Support period', exact: true });
+  await days.selectOption('2');
+  await expect(days).toHaveValue('2');
+  const bounds = await days.boundingBox();
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+});
+
+for (const [role, category, width] of [['reception', 'lodging', 1440], ['pharmacy', 'pharmacy', 390]]) {
+  test(`${role} hands funded support to matching checkout, recovers and reopens its receipt at ${width}px`, async ({ page }) => {
+    test.skip(!local, 'Creates and spends only a disposable local household.');
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 900 });
+    const issued = await page.request.post(`${app}/api/dispatch/programs`, { data: {
+      days: 3, delivery: 'digital', households: [{ householdId: 'PINE-01', services: ['lodging', 'health'] }],
+    } });
+    expect(issued.status()).toBe(201);
+    const household = (await issued.json()).program.households[0];
+    await page.goto(`${app}/dispatch/pass/${household.residentToken}`);
+    const pin = (await page.locator('main .dispatch-pass-codes dd').nth(1).innerText()).trim();
+    await page.goto(`${url.pass}/desk`);
+    await page.getByLabel('Choose a role', { exact: true }).selectOption(role);
+    await page.getByRole('button', { name: 'Use this role', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Pass code', exact: true }).fill(household.shortCode);
+    await page.getByRole('button', { name: 'Check pass', exact: true }).click();
+    await expect(page.locator('.desk-result h2')).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Record support provided', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: `Open ${category} checkout`, exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Cashier sign in', exact: true })).toBeVisible();
+    await page.getByTestId('merchant-cashier').fill(`${role} recovery fixture`);
+    await page.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));
+    await page.getByTestId('merchant-signin').click();
+    await expect(page.getByTestId('merchant-code')).toHaveValue(household.shortCode);
+    await page.getByTestId('merchant-check').click();
+    const before = await page.getByTestId('merchant-available').innerText();
+    await page.getByTestId('merchant-enter-total').click();
+    await expect(page.getByText('Use number keys or the keypad.', { exact: false })).toBeVisible();
+    await expect(page.locator('#total-h')).toBeFocused();
+    await page.keyboard.type('1000');
+    await expect(page.getByTestId('merchant-total')).toHaveText('$10.00');
+    await page.reload();
+    await expect(page.getByText('Checkout restarted.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View transactions', exact: true })).toBeVisible();
+    await page.getByTestId('merchant-check').click();
+    await expect(page.getByTestId('merchant-available')).toHaveText(before);
+    await page.getByRole('button', { name: 'Try a $10.00 demo purchase', exact: true }).click();
+    await digits(page, pin);
+    await page.getByTestId('merchant-confirm').click();
+    await expect(page.getByTestId('merchant-remaining')).toHaveText(category === 'lodging' ? '$530.00' : '$110.00');
+    const receipt = (await page.getByTestId('merchant-receipt').innerText()).trim();
+    await page.getByRole('navigation', { name: 'Merchant pages' }).getByRole('link', { name: 'Transactions', exact: true }).click();
+    const open = page.getByRole('button', { name: `View receipt ${receipt}`, exact: true });
+    await open.click();
+    const dialog = page.getByRole('dialog');
+    const modal = page.locator('goa-modal').filter({ has: dialog });
+    await expect(dialog).toBeVisible();
+    await expect(modal).toContainText(`${role} recovery fixture`);
+    await expect(modal).toContainText('$10.00');
+    await expect(modal.getByRole('button', { name: 'Print or save receipt', exact: true })).toBeVisible();
+    await snapshot(page, `reopened-receipt-${width}`);
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.lp-print-root')).toBeVisible();
+    await expect(page.locator('.lp-print-root')).toContainText(receipt);
+    await expect(page.locator('goa-workspace-layout')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(open).toBeFocused();
+    await expect(page.locator('.lp-print-root')).toHaveCount(0);
+    const row = page.getByRole('row').filter({ has: open });
+    for (const cell of await row.getByRole('cell').all()) {
+      const bounds = await cell.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    }
+    await snapshot(page, `transactions-recovery-${width}`);
+    await page.getByRole('button', { name: 'Back to the service desk', exact: true }).click();
+    await expect(page.getByText('Back from checkout.', { exact: false })).toBeVisible();
+    await expect(page.getByLabel('Choose a role', { exact: true })).toHaveValue(role);
+    await page.getByRole('button', { name: 'Use this role', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Pass code', exact: true })).toHaveValue(household.shortCode);
+    await page.getByRole('button', { name: 'Check pass', exact: true }).click();
+    await expect(page.getByRole('button', { name: `Open ${category} checkout`, exact: true })).toBeVisible();
+    if (role === 'reception') await expect(page.locator('.desk-result')).toContainText('In progress');
+    await snapshot(page, `desk-return-${width}`);
+  });
+}
+
+test('a wrong-store choice returns to support selection for the same resident, not phone setup', async ({ page, context }) => {
+  test.skip(!local, 'Creates only a disposable local household.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const issued = await page.request.post(`${app}/api/dispatch/programs`, { data: {
+    days: 3, delivery: 'digital', households: [{ householdId: 'PINE-01', services: ['groceries', 'health'] }],
+  } });
+  expect(issued.status()).toBe(201);
+  const household = (await issued.json()).program.households[0];
+  await page.goto(`${app}/dispatch/pass/${household.residentToken}?next=checkout`);
+  const opened = context.waitForEvent('page');
+  await page.getByRole('link', { name: 'Next: try this pass at checkout', exact: true }).click();
+  const cashier = await opened;
+  await expect(cashier.getByRole('combobox', { name: 'Store', exact: true })).toHaveValue(/./);
+  const pharmacy = await cashier.getByRole('combobox', { name: 'Store', exact: true }).locator('option').filter({ hasText: 'Riverbend Pharmacy, Edmonton Downtown' }).getAttribute('value');
+  await cashier.getByRole('combobox', { name: 'Store', exact: true }).selectOption(pharmacy);
+  await cashier.getByTestId('merchant-cashier').fill('Support recovery fixture');
+  await cashier.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));
+  await cashier.getByTestId('merchant-signin').click();
+  await expect(cashier.getByRole('heading', { name: 'Use a groceries checkout', exact: true })).toBeVisible();
+  await cashier.getByRole('button', { name: 'Change the support to try', exact: true }).last().click();
+  await expect(cashier).toHaveURL(`${app}/dispatch/pass/${household.residentToken}?next=checkout`);
+  await expect(cashier.locator('main .dispatch-phone')).toHaveCount(0);
+  await cashier.getByRole('combobox', { name: 'Support to try', exact: true }).selectOption('health');
+  const checkout = cashier.getByRole('link', { name: 'Next: try this pass at checkout', exact: true });
+  await expect(checkout).toHaveAttribute('href', /category=pharmacy/);
+  expect(new URLSearchParams(new URL(await checkout.getAttribute('href')).hash.slice(1)).get('dispatch_code')).toBe(household.shortCode);
+});
 
 test('unready, expired and unavailable households never get an invalid next step', async ({ page }) => {
   test.skip(!local, 'State fixtures stay local; no live records are altered.');
@@ -248,7 +447,7 @@ for (const width of [1440, 390]) {
       await expect(modal.locator('.dispatch-letter-navigation [role="status"]')).toHaveText(`Letter ${index + 1} of 3`);
       await expect(modal.locator('.dispatch-pass-codes dd').nth(0)).toHaveText(households[index].shortCode);
       await expect(modal.locator('.dispatch-pass-codes dd').nth(1)).toHaveText(residents[index].pin);
-      await expect(modal.locator('.dispatch-phone')).toContainText('Apple Wallet or Google Wallet');
+      await expect(modal.locator('.dispatch-phone')).toContainText('Apple Wallet and Google Wallet are offered when available');
       await expect(modal.getByRole('link', { name: 'Open on this device', exact: true })).toHaveAttribute('href', `${url.pass}/claim/${households[index].residentToken}`);
       await expect(modal.locator('.dispatch-partner-qr figcaption')).toHaveText('For partners to scan');
       await expect(modal.getByRole('link', { name: 'Next: try this pass at checkout', exact: true })).toHaveAttribute('href', new RegExp(`dispatch_code=${households[index].shortCode}`));

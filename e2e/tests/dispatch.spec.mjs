@@ -6,7 +6,7 @@ import { offerCameraFrame } from './live-observation.mjs';
 const app = process.env.DISPATCH_PREVIEW_URL || url.app;
 const shots = process.env.DISPATCH_SHOTS;
 // Dispatch writes new fictional households, passes and allowances. Locally that is fine; elsewhere it needs explicit consent.
-const local = [app, url.pass, url.pay].every(u => /^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(u));
+const local = [app, url.pass, url.pay].every(u => /^http:\/\/(localhost|127\.0\.0\.1|(?:pass|pay)\.localhost):\d+\/?$/.test(u));
 const mutating = local || process.env.LANTERN_QA_MUTATE === '1';
 // Path to a script that can stop and start the local services (`svc.sh stop|start app|pass|pay`).
 const services = process.env.DISPATCH_SERVICES;
@@ -38,7 +38,7 @@ async function draw(page, points, touch = false) {
 }
 async function dispatchPineCrossing(page) {
   await page.goto(`${app}/dispatch`);
-  await page.getByRole('button', { name: 'Generate synthetic households' }).click();
+  await page.getByRole('button', { name: 'Review selected households' }).click();
   await page.getByRole('button', { name: 'Review dispatch · 6 households' }).click();
   await setChecked(page.getByRole('checkbox', { name: /I reviewed these synthetic allocations/ }));
   await page.getByRole('button', { name: 'Dispatch 6 passes', exact: true }).click();
@@ -113,11 +113,11 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${app}/dispatch`);
     await draw(page, [[80, 60], [150, 60], [150, 130], [80, 130]], width === 390);
-    await expect(page.locator('.map-selection-status')).toContainText('1 households inside');
-    await page.getByRole('button', { name: 'Generate synthetic households' }).click();
+    await expect(page.locator('.map-selection-status')).toContainText('1 household inside');
+    await page.getByRole('button', { name: 'Review selected households' }).click();
     await expect(roster(page)).toHaveCount(1);
     await expect(page.locator('.cost-total')).toContainText('$1,025.00');
-    await page.getByRole('button', { name: 'Review dispatch · 1 households' }).click();
+    await page.getByRole('button', { name: 'Review dispatch · 1 household' }).click();
     await expect(page.getByRole('heading', { name: 'Confirm the dispatch' })).toBeVisible();
     // Widen the top-right corner: Samir's fixed point now falls inside, and the pending review closes.
     const start = await mapPosition(page, [150, 60]);
@@ -151,7 +151,7 @@ for (const width of [1440, 390]) {
     await expect(page.locator('.map-selection-status')).toContainText('0 households inside');
     await expect(roster(page)).toHaveCount(0);
     await expect(page.locator('.cost-total')).toContainText('$0.00');
-    await page.getByRole('button', { name: 'Generate synthetic households' }).click();
+    await page.getByRole('button', { name: 'Review selected households' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'No households are inside the boundary' })).toBeVisible();
     await draw(page, [[80, 60], [250, 220], [80, 220], [250, 60]], width === 390);
     await expect(page.getByRole('alert').filter({ hasText: 'Boundary edges cross' })).toBeVisible();
@@ -191,9 +191,9 @@ test('a newly dispatched household uses one pass at the service desk and checkou
     await expect(gov.getByRole('heading', { name: 'Plan support. Dispatch one pass.' })).toBeVisible();
     await gov.getByRole('checkbox', { name: 'Riverbank', exact: true }).focus();
     await gov.keyboard.press('Space');
-    await gov.getByRole('button', { name: 'Generate synthetic households' }).click();
+    await gov.getByRole('button', { name: 'Review selected households' }).click();
     await expect(roster(gov)).toHaveCount(11);
-    await expect(notice(gov)).toContainText('Generated 11 fictional households');
+    await expect(gov.locator('#household-review-heading')).toBeFocused();
     await setChecked(gov.getByRole('checkbox', { name: 'Include RIVER-05' }), false);
     await gov.getByRole('button', { name: 'Maya · PINE-01' }).click();
     await setChecked(gov.locator('.dispatch-household').getByRole('checkbox', { name: /^Pet support/ }), false);
@@ -206,7 +206,7 @@ test('a newly dispatched household uses one pass at the service desk and checkou
     await gov.getByRole('button', { name: 'Dispatch 10 passes', exact: true }).click();
     await expect(notice(gov)).toContainText('10 households have a Lantern Pass with support funded in Lantern Pay. No messages were sent.', { timeout: 60_000 });
     await expect(gov.getByRole('button', { name: "Next: open Maya's pass" })).toBeVisible();
-    const planned = await ledger(gov, 'Planned for 10 households').textContent();
+    const planned = await ledger(gov, 'Dispatched plan · 10 households').textContent();
     await expect(ledger(gov, 'Funded in Lantern Pay')).toHaveText(planned);
     await expect(ledger(gov, 'Used at partners')).toHaveText('$0.00');
     const rows = gov.getByRole('region', { name: 'Dispatched households' }).locator('tbody tr');
@@ -394,7 +394,7 @@ test('a dispatch interrupted by Lantern Pay is reported incomplete, then retried
   test.skip(!local || !services, 'Stops Lantern Pay: set DISPATCH_SERVICES to the local service script.');
   test.setTimeout(180_000);
   await page.goto(`${app}/dispatch`);
-  await page.getByRole('button', { name: 'Generate synthetic households' }).click();
+  await page.getByRole('button', { name: 'Review selected households' }).click();
   execFileSync(services, ['stop', 'pay']);
   try {
     await page.getByRole('button', { name: 'Review dispatch · 6 households' }).click();
@@ -404,7 +404,7 @@ test('a dispatch interrupted by Lantern Pay is reported incomplete, then retried
     await expect(callout).toContainText('6 of 6 households are not ready yet', { timeout: 60_000 });
     await expect(callout).toContainText('pass issued, support not funded');
     await expect(notice(page)).not.toContainText('have a Lantern Pass');
-    await expect(ledger(page, 'Funded in Lantern Pay')).not.toHaveText(await ledger(page, 'Planned for 6 households').textContent());
+    await expect(ledger(page, 'Funded in Lantern Pay')).not.toHaveText(await ledger(page, 'Dispatched plan · 6 households').textContent());
     const partial = await program(page);
     expect(partial.complete).toBe(false);
     if (shots) await page.screenshot({ path: `${shots}/dispatch-incomplete-1440.png`, fullPage: true });

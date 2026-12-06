@@ -78,8 +78,8 @@ export function PassPreview({ outcome, lang }: { outcome: Outcome; lang: Locale 
   const fr = lang === "fr";
   const offer = outcome.direction === "offer";
   return <section className="pass-preview" id="your-pass" aria-labelledby="pass-preview-title">
-    <h2 id="pass-preview-title">{offer ? fr ? "Votre offre (aperçu simulé)" : "Your offer (simulated preview)" : fr ? "Votre laissez-passer (aperçu simulé)" : "Your pass (simulated preview)"}</h2>
-    <p className="muted">{offer ? fr ? "Ce que le coordonnateur voit de votre offre." : "What the coordinator sees about your offer." : fr ? "Ce qui apparaîtrait sur votre laissez-passer pour cette demande." : "What would appear on your pass for this request."}</p>
+    <h2 id="pass-preview-title">{offer ? fr ? "Votre offre" : "Your offer" : fr ? "L'aide demandée" : "Your requested support"}</h2>
+    <p className="muted">{offer ? fr ? "Ce que le coordonnateur voit de votre offre." : "What the coordinator sees about your offer." : fr ? "Le suivi de cette demande. Ceci n'est pas un laissez-passer financé." : "The status of this request. This is not a funded pass."}</p>
     {outcome.services.map(s => {
       const row = rows[s.service];
       const title = offer ? `${fr ? "Votre offre" : "Your offer"} : ${(offerNames[s.aid_type] ?? [row.en, row.fr])[fr ? 1 : 0]}`.replace(" :", fr ? " :" : ":") : fr ? row.fr : row.en;
@@ -105,7 +105,7 @@ export function NextSteps({ outcome, lang }: { outcome: Outcome; lang: Locale })
     <ol>
       <li><strong>{fr ? "Fait" : "Done"}</strong><span>{offer ? fr ? "Votre offre est dans la liste du coordonnateur." : "Your offer is on the coordinator's list." : fr ? "Votre demande est dans la liste du coordonnateur." : "Your request is on the coordinator's list."}</span></li>
       <li><strong>{fr ? "Ensuite" : "Next"}</strong><span>{second}</span></li>
-      <li><strong>{fr ? "Puis" : "Then"}</strong><span>{fr ? "Quand les deux personnes acceptent, le coordonnateur partage les coordonnées et organise une remise sécuritaire." : "When both people agree, the coordinator shares contact details and arranges a safe handoff."}{offer ? "" : fr ? " Votre laissez-passer affiche alors les détails." : " Your pass then shows the details."}</span></li>
+      <li><strong>{fr ? "Puis" : "Then"}</strong><span>{fr ? "Quand les deux personnes acceptent, le coordonnateur partage les coordonnées et organise une remise sécuritaire." : "When both people agree, the coordinator shares contact details and arranges a safe handoff."}{offer ? "" : fr ? " Le suivi de votre demande affiche alors les détails." : " Your request status then shows the details."}</span></li>
     </ol>
     <p><strong>{fr ? "Qui vous contacte :" : "Who contacts you:"}</strong> {fr ? "dans un vrai service, un coordonnateur vous joindrait par le moyen que vous avez utilisé pour écrire." : "in a real service, a coordinator would reach you the way you contacted Lantern."}</p>
     <p className="demo-label">{fr ? "Démo seulement : aucun vrai coordonnateur, hôte ou service ne vous contactera. Aucune réservation ni aucun paiement n'a été fait." : "Demo only: no real coordinator, host or service will contact you. No booking or payment has been made."}</p>
@@ -113,7 +113,7 @@ export function NextSteps({ outcome, lang }: { outcome: Outcome; lang: Locale })
 }
 
 /** /your-pass: the simulated pass preview for the request confirmed in this browser tab. */
-export function YourPass({ lang, passUrl }: { lang: Locale; passUrl?: string }) {
+export function YourPass({ lang }: { lang: Locale }) {
   const fr = lang === "fr";
   const [chat] = useState(loadChat);
   const [outcome, setOutcome] = useState(chat?.outcome);
@@ -127,11 +127,11 @@ export function YourPass({ lang, passUrl }: { lang: Locale; passUrl?: string }) 
       }).catch(() => { /* keep the last known preview */ });
   }, [chat]);
   return <main id="main" className="public-main conversation-main">
-    <h1>{fr ? "Votre laissez-passer" : "Your pass"}</h1>
-    <p className="conversation-intro">{fr ? "Aperçu simulé, créé à partir de votre conversation dans cet onglet." : "Simulated preview, built from your conversation in this tab."}</p>
+    <h1>{fr ? "Le suivi de votre demande" : "Your request status"}</h1>
+    <p className="conversation-intro">{fr ? "La demande fictive confirmée dans cet onglet. Aucun laissez-passer financé n'a été créé." : "The fictional request you confirmed in this tab. No funded pass has been issued."}</p>
     {gone ? <p className="error-box" role="alert">{fr ? "La démo a été réinitialisée : votre demande précédente n'est plus conservée." : "The demo was reset, so your earlier request is no longer stored."} <a href="/">{fr ? "Recommencer" : "Start again"}</a></p>
       : !outcome ? <p>{fr ? "Aucune demande confirmée dans cet onglet." : "There is no confirmed request in this tab yet."} <a href="/">{fr ? "Commencer une conversation" : "Start a conversation"}</a></p>
       : <><PassPreview outcome={outcome} lang={lang} /><NextSteps outcome={outcome} lang={lang} /><p><a href="/">{fr ? "Retour à la conversation" : "Back to the conversation"}</a></p></>}
-    {passUrl && <p className="muted">{fr ? "Pour voir un laissez-passer complet avec QR, " : "To see a full pass with a QR code, "}<a href={`${passUrl}/signin`}>{fr ? "ouvrez la démo du laissez-passer" : "open the pass demo"}</a>{fr ? ". Elle utilise des ménages fictifs ; votre demande n'a pas créé de compte." : ". It uses fictional households; your request did not create a pass account."}</p>}
+    <p className="muted">{fr ? "Vous avez reçu une lettre d'aide du gouvernement ? Ouvrez son lien pour retrouver le laissez-passer de votre ménage." : "Received a government support letter? Open its link to use your household's own pass."}</p>
   </main>;
 }

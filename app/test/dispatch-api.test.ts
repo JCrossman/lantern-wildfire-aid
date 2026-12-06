@@ -33,7 +33,7 @@ const order = { days: 3, delivery: "assisted", households: [{ householdId: "PINE
 type Household = { rosterId: string; householdId: string; residentToken: string; state: string; shortCode?: string; error?: { step: string }; services: { id: string; planned: number; allocated: number | null; spent: number | null; available: number | null }[] };
 
 function setup(ctx = dispatchService()) {
-  const app = createApp(undefined, { dispatch: { service: ctx.service, publicUrl: "https://lantern.example/", handoff: url => appendAccessGrant(url, "grant-1") } });
+  const app = createApp(undefined, { serviceSecret: "test-letter-service", dispatch: { service: ctx.service, publicUrl: "https://lantern.example/", handoff: url => appendAccessGrant(url, "grant-1") } });
   const programOf = (id: string) => request(app).get("/api/dispatch/program").set(PROGRAM_HEADER, id);
   const issued = (path: string) => ctx.lantern.calls.filter(c => c.path === path && c.body);
   return { ...ctx, app, programOf, issued };
@@ -41,6 +41,24 @@ function setup(ctx = dispatchService()) {
 const household = (program: { households: Household[] }, rosterId: string) => program.households.find(h => h.rosterId === rosterId)!;
 
 describe("emergency dispatch through Lantern Pass and Pay", () => {
+  it("returns the existing letter only to the trusted service without issuing or funding again", async () => {
+    const store = new MemoryDocStore();
+    const { app, lantern } = setup(dispatchService(fakeLantern(), store));
+    const created = (await request(app).post("/api/dispatch/programs").send(order).expect(201)).body;
+    const m = household(created.program, "PINE-01"), path = `/api/internal/dispatch/households/${m.householdId}/letter`;
+    const writes = store.writes, calls = lantern.calls.length;
+    await request(app).get(path).expect(401);
+    const link = await request(app).get(path).set("x-lantern-service-secret", "test-letter-service").expect(200);
+    expect(link.body).toEqual({ householdId: m.householdId, residentToken: m.residentToken });
+    expect(link.headers["cache-control"]).toBe("no-store");
+    expect(store.writes).toBe(writes);
+    expect(lantern.calls).toHaveLength(calls);
+    await request(app).get("/api/internal/dispatch/households/missing/letter").set("x-lantern-service-secret", "test-letter-service").expect(404);
+    const offline = new MemoryDocStore();
+    offline.failReads = 1;
+    const unavailable = setup(dispatchService(fakeLantern(), offline));
+    await request(unavailable.app).get(path).set("x-lantern-service-secret", "test-letter-service").expect(503);
+  });
   it("issues a real pass and funds allowances computed on the server, then reflects service use", async () => {
     const { app, lantern, programOf } = setup();
     const created = await request(app).post("/api/dispatch/programs")
@@ -238,6 +256,9 @@ describe("emergency dispatch through Lantern Pass and Pay", () => {
     expect(result.url).not.toContain(created.programId);
     expect(result.url).not.toContain(m.residentToken);
     expect(fragment.has("pin")).toBe(false);
+    const resident = new URL((await send({ returnView: "resident" }).expect(200)).body.url);
+    expect(new URLSearchParams(resident.hash.slice(1)).get("return_view")).toBe("resident");
+    await send({ returnView: "https://untrusted.example" }).expect(400);
     await send({ service: "pets" }).expect(409);
     await send({ continuation: "bad" }).expect(400);
     const allowance = lantern.funded.get(m.householdId)!.allowances.find(a => a.category === "groceries")!;

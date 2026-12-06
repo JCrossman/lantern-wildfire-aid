@@ -113,6 +113,7 @@ const handoffSchema = z.object({
   residentToken: z.string().max(60).optional(),
   service: z.enum(serviceIds).optional(),
   continuation: z.string().regex(tokenPattern).optional(),
+  returnView: z.enum(["impact", "resident"]).optional(),
 });
 
 function accessibilityFor(h: Household) {
@@ -381,6 +382,11 @@ export function createDispatchService({ store = new MemoryDocStore(), connection
     },
     async view(programId: string | undefined) { await ready(); return view(program(programId)); },
     async resident(residentToken: string) { await ready(); return resident(residentToken); },
+    async residentLink(householdId: string) {
+      await ready();
+      const household = doc.programs.flatMap(p => p.households).find(h => h.householdId === householdId);
+      return household ? { householdId, residentToken: household.residentToken } : null;
+    },
     async claimUrl(residentToken: string | undefined) {
       await ready();
       const found = residentToken && tokenPattern.test(residentToken) ? byResident(residentToken) : undefined;
@@ -438,7 +444,7 @@ export function createDispatchRouter({ service = createDispatchService(), public
   router.post("/handoff", async (req, res) => {
     const parsed = handoffSchema.safeParse(req.body);
     if (!parsed.success) { invalid(res, parsed.error); return; }
-    const { target, residentToken, service: chosenService, continuation } = parsed.data;
+    const { target, residentToken, service: chosenService, continuation, returnView } = parsed.data;
     const base = (publicUrl ?? `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
     const { passUrl, payUrl } = service.connections;
     let url: string;
@@ -452,6 +458,7 @@ export function createDispatchRouter({ service = createDispatchService(), public
       if (!payUrl) throw new DispatchError(503, "Lantern Pay is not connected.");
       // Only a pass code, service category and browser-local bookmark cross to Pay. Never send a PIN or program credential.
       const fragment = new URLSearchParams({ dispatch_code: resident.pass.shortCode, category: categoryOf(chosenService), continuation });
+      if (returnView === "resident") fragment.set("return_view", "resident");
       url = `${payUrl.replace(/\/$/, "")}/#${fragment}`;
     } else if (target === "claim") url = await service.claimUrl(residentToken);
     else if (target === "letter") {

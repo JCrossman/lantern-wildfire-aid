@@ -7,7 +7,7 @@ import { held } from "./matcher.js";
 import { composeReply, redirectReply, type UiLang } from "./conversation.js";
 import { detectLanguage, offTopicReply, parseIntake, type AIConfig } from "./parser.js";
 import { redact } from "./privacy.js";
-import { createDispatchRouter, createDispatchService, type DispatchService } from "./dispatch.js";
+import { createDispatchRouter, createDispatchService, DispatchError, type DispatchService } from "./dispatch.js";
 import { appendAccessGrant, type Gate } from "./gate.js";
 import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
 import { loadSeed, RecordLimitError, Store } from "./store.js";
@@ -223,11 +223,18 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
   app.post("/api/admin/reset", service, reset);
   const handoff = config.dispatch?.handoff ?? (gate ? (url: string) => appendAccessGrant(url, gate.issueGrant(url, HANDOFF_GRANT_SECONDS)) : undefined);
   app.use("/api/dispatch", createDispatchRouter({ publicUrl: config.dispatch?.publicUrl, service: dispatch, handoff }));
+  app.get("/api/internal/dispatch/households/:id/letter", service, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const link = await dispatch.residentLink(String(req.params.id));
+    if (!link) { res.status(404).json({ error: "This household has no dispatch letter." }); return; }
+    res.json(link);
+  });
   app.use("/api", (_req, res) => res.status(404).json({ error: "Endpoint not found." }));
   const staticDir = fileURLToPath(new URL("../dist/client", import.meta.url));
   app.use(express.static(staticDir));
   app.get("/{*path}", (_req, res) => res.sendFile("index.html", { root: staticDir }));
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (error instanceof DispatchError) { res.status(error.status).json({ error: error.message }); return; }
     if (error instanceof z.ZodError) { res.status(400).json({ error: "Check the details and try again.", fields: error.issues.map(i => i.path.join(".")) }); return; }
     if (error instanceof RecordLimitError) { res.status(503).json({ error: error.message }); return; }
     if (error instanceof SyntaxError) { res.status(400).json({ error: "Send a valid JSON request." }); return; }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { WorkspaceShell } from "@lantern/ui-kit";
 import {
-  GoabBadge, GoabButton, GoabCallout, GoabDropdown, GoabDropdownItem, GoabFormItem, GoabInput,
+  GoabBadge, GoabButton, GoabCallout, GoabDropdown, GoabDropdownItem, GoabFormItem, GoabInput, GoabModal,
   GoabWorkSideMenu, GoabWorkSideMenuItem,
 } from "@abgov/react-components";
 import { api, ApiError, categoryLabel, fmt, newKey, time } from "../lib";
@@ -43,8 +44,8 @@ export function MerchantApp() {
   const [returnBase, setReturnBase] = useState("");
   const [journeyError, setJourneyError] = useState(entry.error ?? "");
   useEffect(() => {
-    if (journey) api<{ returnUrl: string | null }>("/api/dispatch/journey")
-      .then(d => { if (!d.returnUrl) throw new Error("The return to Government is unavailable. Keep your household letter tab open."); setReturnBase(d.returnUrl); })
+    if (journey) api<{ returnUrl: string | null; deskReturnUrl: string | null }>("/api/dispatch/journey")
+      .then(d => { const url = journey.returnView === "desk" ? d.deskReturnUrl : d.returnUrl; if (!url) throw new Error("The return is unavailable. Keep your household or service-desk tab open."); setReturnBase(url); })
       .catch(e => setJourneyError((e as Error).message));
   }, [journey]);
   const leaveJourney = () => {
@@ -86,20 +87,22 @@ export function MerchantApp() {
     <h1>Use a {categoryLabel[journey.category]?.toLowerCase()} checkout</h1>
     <p>You are signed in at a different kind of store. Switch stores to use the support selected for this pass.</p>
     <GoabButton onClick={signOut}>Choose the matching store</GoabButton>
+    {returnBase && <GoabButton type="secondary" onClick={() => returnTo("resident")}>{journey.returnView === "desk" ? "Back to the service desk" : "Change the support to try"}</GoabButton>}
   </section>;
   else if (path === "/payable") body = <Payable />;
-  else if (path === "/transactions") body = <Transactions />;
+  else if (path === "/transactions") body = <Transactions me={me} />;
   else if (path === "/signout") { signOut(); body = <p>Signing out…</p>; }
   else body = <Checkout me={me} journey={journey} onReturn={returnBase ? () => returnTo("impact") : undefined} onLeaveJourney={leaveJourney} />;
 
   return (
     <WorkspaceShell serviceName="Lantern Pay for merchants" homeUrl="/" sideMenu={sideMenu}>
       <div className="lp-max">
-        {journey && <GoabCallout type="information" emphasis="low" heading="Step 3 of 4: use the household's pass">
-          <p>Pass <strong>{journey.code}</strong> · {categoryLabel[journey.category]} support. The same pass is ready below. Keep the household letter tab open for its PIN; after approval, continue to the government update.</p>
-          {returnBase && <GoabButton type="tertiary" size="compact" onClick={() => returnTo("resident")}>Back to the household pass</GoabButton>}
+        {journey && <GoabCallout type="information" emphasis="low" heading={journey.returnView === "desk" ? "Use the pass from the service desk" : "Step 3 of 4: use the household's pass"}>
+          <p>Pass <strong>{journey.code}</strong> · {categoryLabel[journey.category]} support. The same pass is ready below. The resident enters their private PIN; after approval, {journey.returnView === "desk" ? "return to the service desk" : `continue to the ${journey.returnView === "resident" ? "household" : "government"} update`}.</p>
+          {returnBase && <GoabButton type="tertiary" size="compact" onClick={() => returnTo("resident")}>{journey.returnView === "desk" ? "Back to the service desk" : "Change the support to try"}</GoabButton>}
         </GoabCallout>}
         {journeyError && <GoabCallout type="important" heading="Check the journey link">{journeyError}</GoabCallout>}
+        {me && <p className="lp-provider-context"><strong>{me.name}, {me.store}</strong><br />Cashier: {me.cashier}</p>}
         {body}
         {me && (
           <nav className="lp-section lp-row" aria-label="Merchant pages">
@@ -147,7 +150,7 @@ function Login({ onDone, journey }: { onDone: () => void; journey?: DispatchJour
       <p>Government allocates support to a household; the resident brings one Lantern pass. Scan it here to use the allowance for your service, with the holder's PIN. You see the relevant balance, not their medical or household needs.</p>
       <p>A recorded purchase creates a simulated payable to your store and a program activity event. It is not a real payment or continuous resident tracking. Passes issued by the government dispatch portal work here, as do earlier demo passes.</p>
       <GoabFormItem label="Store">
-        <GoabDropdown name="merchant" value={merchant} onChange={(d) => setMerchant(String(d.value ?? ""))} width="100%" testId="merchant-store">
+        <GoabDropdown native name="merchant" value={merchant} onChange={(d) => setMerchant(String(d.value ?? ""))} width="100%" testId="merchant-store">
           {merchants.map((m) => <GoabDropdownItem key={m.merchant_id} value={m.merchant_id} label={`${m.name}, ${m.store} (${categoryLabel[m.category] ?? m.category})`} />)}
         </GoabDropdown>
       </GoabFormItem>
@@ -182,7 +185,36 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
   const [digits, setDigits] = useState("");
   const [pin, setPin] = useState("");
   const pendingKey = useRef<string | null>(null);
-  const reset = () => { setStep({ s: "scan" }); setCameraOn(true); setManual(journey?.code ?? ""); setDigits(""); setPin(""); pendingKey.current = null; };
+  const recoveryKey = `lantern-checkout-started-${me.merchant_id}`;
+  const storageWarning = "This browser cannot keep a checkout recovery reminder. After an interruption, check Transactions before trying again.";
+  const [recovery, setRecovery] = useState(() => {
+    try { return sessionStorage.getItem(recoveryKey) ? "Checkout restarted. Check this store's Transactions for a receipt before trying again. Reopening this screen does not make a new charge." : ""; }
+    catch { return storageWarning; }
+  });
+  const reset = () => {
+    setStep({ s: "scan" }); setCameraOn(true); setManual(journey?.code ?? ""); setDigits(""); setPin(""); pendingKey.current = null;
+    try { sessionStorage.removeItem(recoveryKey); setRecovery(""); } catch { setRecovery(storageWarning); }
+  };
+  useEffect(() => {
+    if (step.s === "scan") return;
+    setRecovery("");
+    try {
+      if (step.s === "approved") sessionStorage.removeItem(recoveryKey);
+      else sessionStorage.setItem(recoveryKey, "1");
+    } catch { setRecovery(storageWarning); }
+  }, [step.s, recoveryKey]);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const heading = document.querySelector<HTMLElement>("#lantern-main h1");
+      if (!heading) return;
+      const header = document.querySelector("goa-workspace-layout header");
+      heading.style.scrollMarginTop = `${(header?.getBoundingClientRect().height ?? 0) + 48}px`;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [step.s]);
 
   const scan = useCallback(async (code: string) => {
     if (!code.trim() || scanPending.current) return;
@@ -236,7 +268,7 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
         if (x.status === 404) setStep({ s: "scan", error: "That pass session timed out. Please scan the pass again." });
         else setStep({ s: "declined", d: { reason: x.code, message: x.message, say: "Sorry, one moment please.", next: "Try again, or take another form of payment." }, ctx, total });
       } else {
-        setStep({ s: "declined", d: { reason: "network", message: "We couldn't reach Lantern Pay. Nothing was charged yet.", say: "Sorry, the connection dropped. One moment please.", next: "Check the connection, then tap Try again. The same request is reused, so it can't charge twice." }, ctx, total });
+        setStep({ s: "declined", d: { reason: "network", message: "We couldn't confirm the payment result.", say: "Sorry, the connection dropped. One moment please.", next: "Check Transactions for a receipt, or retry here when connected. This retry reuses the same request so it cannot charge twice." }, ctx, total });
       }
     } finally {
       setBusy(false);
@@ -260,6 +292,7 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
       return (
         <section className="lp-stack" aria-labelledby="scan-h">
           <h1 id="scan-h">Scan a Lantern pass</h1>
+          {recovery && <GoabCallout type="important" heading="Check the previous checkout"><p>{recovery}</p><a href="/transactions">View transactions</a></GoabCallout>}
           <p className="lp-sim">{me.name}, {me.store}. Accepts {categoryLabel[me.category]?.toLowerCase() ?? me.category} allowances.</p>
           {step.error && <GoabCallout type="important" heading="Please scan again" ariaLive="assertive">{step.error}</GoabCallout>}
           {me.status === "paused" && <GoabCallout type="important" heading="Your store is paused (simulated)">The program office has paused this store. Passes will be declined until it is resumed.</GoabCallout>}
@@ -306,6 +339,7 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
         <section className="lp-stack" aria-labelledby="total-h">
           <h1 id="total-h">Enter the total</h1>
           <p>Enter the eligible {categoryLabel[step.ctx.category]?.toLowerCase()} total from your till.</p>
+          <p className="lp-help">Use number keys or the keypad. Enter cents: 5000 means $50.00. Backspace removes the last digit.</p>
           <p className="lp-help">Available for {step.ctx.first_name}: <strong className="lp-money" data-testid="merchant-available">{fmt(step.ctx.available_cents)}</strong></p>
           <output className="lp-amount" aria-live="polite" aria-label="Total" data-testid="merchant-total">{fmt(total)}</output>
           <Keypad label="Total keypad" onDigit={(d) => setDigits((x) => (x + d).replace(/^0+/, "").slice(0, 7))} onBack={() => setDigits((x) => x.slice(0, -1))} />
@@ -338,7 +372,7 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
       );
     }
     case "approved":
-      return <Approved st={step} busy={busy} onVoid={() => voidSale(step)} onNext={() => { reset(); if (journey) { onLeaveJourney(); setManual(""); } }} onReturn={journey ? onReturn : undefined} />;
+      return <Approved st={step} me={me} busy={busy} onVoid={() => voidSale(step)} onNext={() => { reset(); if (journey) { onLeaveJourney(); setManual(""); } }} onReturn={journey ? onReturn : undefined} returnLabel={journey?.returnView === "desk" ? "Back to the service desk" : journey?.returnView === "resident" ? "See the household update" : "See the government update"} />;
     case "declined": {
       const d = step.d;
       const canSplit = !!step.ctx && !!step.total && (d.reason === "insufficient" || d.reason === "over_cap") && (d.available_cents ?? 1) > 0;
@@ -346,10 +380,11 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
       const retryNet = step.ctx && step.total && d.reason === "network";
       return (
         <section className="lp-stack" aria-labelledby="dec-h">
-          <h1 id="dec-h">Not approved</h1>
+          <h1 id="dec-h">{retryNet ? "Check the payment result" : "Not approved"}</h1>
           <GoabCallout type="important" heading={d.message} ariaLive="assertive" testId="decline-message">
             <p><strong>You can say:</strong> “{d.say}”</p>
             <p><strong>What to do:</strong> {d.next}</p>
+            {retryNet && <a href="/transactions">View transactions</a>}
             {d.attempts_remaining !== undefined && <p>{d.attempts_remaining} PIN {d.attempts_remaining === 1 ? "try" : "tries"} left.</p>}
           </GoabCallout>
           <div className="lp-actions">
@@ -368,7 +403,21 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
   }
 }
 
-function Approved({ st, busy, onVoid, onNext, onReturn }: { st: Extract<Step, { s: "approved" }>; busy: boolean; onVoid: () => void; onNext: () => void; onReturn?: () => void }) {
+function ReceiptDetails({ st, me, printable = false }: { st: Extract<Step, { s: "approved" }>; me: Me; printable?: boolean }) {
+  const cat = categoryLabel[st.ctx.category]?.toLowerCase() ?? st.ctx.category;
+  return <dl className="lp-dl">
+    <dt>Store</dt><dd>{me.name}, {me.store}</dd>
+    <dt>Cashier</dt><dd>{me.cashier}</dd>
+    <dt>Total</dt><dd>{fmt(st.total)}</dd>
+    <dt>Allowance covered</dt><dd data-testid={printable ? undefined : "merchant-covered"}>{fmt(st.r.covered_cents)}</dd>
+    <dt>Customer pays another way</dt><dd>{fmt(st.r.pay_other_cents)}</dd>
+    <dt>Left on {st.ctx.first_name}'s {cat} allowance</dt><dd data-testid={printable ? undefined : "merchant-remaining"}>{fmt(st.r.remaining_cents)}</dd>
+    <dt>Receipt</dt><dd data-testid={printable ? undefined : "merchant-receipt"}>{st.r.receipt_no}</dd>
+    <dt>Time</dt><dd>{time(st.r.at)}</dd>
+  </dl>;
+}
+
+function Approved({ st, me, busy, onVoid, onNext, onReturn, returnLabel }: { st: Extract<Step, { s: "approved" }>; me: Me; busy: boolean; onVoid: () => void; onNext: () => void; onReturn?: () => void; returnLabel: string }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = Math.max(0, Date.parse(st.r.void_deadline) - now);
@@ -381,7 +430,7 @@ function Approved({ st, busy, onVoid, onNext, onReturn }: { st: Extract<Step, { 
         <GoabCallout type="information" heading={`${fmt(st.r.covered_cents)} went back to ${st.ctx.first_name}'s allowance`} ariaLive="polite">
           Receipt {st.r.receipt_no} is cancelled. {fmt(st.voided)} is now available for {cat}.
         </GoabCallout>
-        <div className="lp-actions">{onReturn && <GoabButton onClick={onReturn}>See the government update</GoabButton>}<GoabButton type={onReturn ? "secondary" : "primary"} onClick={onNext}>Next customer</GoabButton></div>
+        <div className="lp-actions">{onReturn && <GoabButton onClick={onReturn}>{returnLabel}</GoabButton>}<GoabButton type={onReturn ? "secondary" : "primary"} onClick={onNext}>Next customer</GoabButton></div>
       </section>
     );
   }
@@ -391,20 +440,19 @@ function Approved({ st, busy, onVoid, onNext, onReturn }: { st: Extract<Step, { 
       <GoabCallout type="success" heading={`${fmt(st.r.covered_cents)} covered by the ${cat} allowance`} ariaLive="polite" testId="merchant-approved">
         {st.r.pay_other_cents > 0 ? <>Collect <strong>{fmt(st.r.pay_other_cents)}</strong> another way.</> : "Nothing else to collect for this total."}
       </GoabCallout>
-      <dl className="lp-dl">
-        <dt>Total</dt><dd>{fmt(st.total)}</dd>
-        <dt>Allowance covered</dt><dd data-testid="merchant-covered">{fmt(st.r.covered_cents)}</dd>
-        <dt>Customer pays another way</dt><dd>{fmt(st.r.pay_other_cents)}</dd>
-        <dt>Left on {st.ctx.first_name}'s {cat} allowance</dt><dd data-testid="merchant-remaining">{fmt(st.r.remaining_cents)}</dd>
-        <dt>Receipt</dt><dd data-testid="merchant-receipt">{st.r.receipt_no}</dd>
-        <dt>Time</dt><dd>{time(st.r.at)}</dd>
-      </dl>
+      <ReceiptDetails st={st} me={me} />
       <p className="lp-help">The store is paid by the program in a later settlement batch (simulated).</p>
       <div className="lp-actions">
-        {onReturn && <GoabButton onClick={onReturn}>See the government update</GoabButton>}
+        {onReturn && <GoabButton onClick={onReturn}>{returnLabel}</GoabButton>}
+        <GoabButton type="secondary" leadingIcon="print" onClick={() => window.print()}>Print or save receipt</GoabButton>
         <GoabButton type={onReturn ? "secondary" : "primary"} onClick={onNext} testId="merchant-next">Next customer</GoabButton>
         {left > 0 && <GoabButton type="secondary" variant="destructive" disabled={busy} onClick={onVoid} testId="merchant-void">Void this sale ({mm}:{ss} left)</GoabButton>}
       </div>
+      {createPortal(<article className="lp-print-root" aria-hidden="true">
+        <h1>Lantern Pay receipt</h1>
+        <p>Approved (simulated). No real money moved.</p>
+        <ReceiptDetails st={st} me={me} printable />
+      </article>, document.body)}
     </section>
   );
 }
@@ -444,34 +492,55 @@ function Payable() {
   );
 }
 
-function Transactions() {
+function Transactions({ me }: { me: Me }) {
   const [d, err, reload] = usePolled<{ transactions: Tx[] }>("/api/merchant/transactions", 5000);
+  const [selectedId, setSelectedId] = useState("");
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const selected = d?.transactions.find(t => t.redemption_id === selectedId);
+  const closeReceipt = () => { setSelectedId(""); requestAnimationFrame(() => trigger.current?.focus()); };
   const voidTx = async (id: string) => {
     if (!confirm("Void this sale? The amount goes back to the customer's allowance.")) return;
     try { await api("/api/merchant/void", { body: { redemption_id: id } }); reload(); } catch (x) { alert((x as Error).message); }
   };
   const label: Record<string, string> = { captured: "Approved", declined: "Not approved", voided: "Voided" };
+  const receipt = selected && <>
+    <p>{label[selected.status] ?? selected.status} (simulated). No real money moved.</p>
+    <dl className="lp-dl">
+      <dt>Receipt</dt><dd>{selected.receipt_no}</dd>
+      <dt>Store</dt><dd>{me.name}, {me.store}</dd>
+      <dt>Cashier</dt><dd>{selected.cashier ?? "Not recorded"}</dd>
+      <dt>Time</dt><dd>{time(selected.at)}</dd>
+      <dt>Requested total</dt><dd>{selected.requested_cents === undefined ? "Not recorded" : fmt(selected.requested_cents)}</dd>
+      <dt>Allowance covered</dt><dd>{fmt(selected.amount_cents)}</dd>
+      <dt>Customer pays another way</dt><dd>{selected.requested_cents === undefined ? "Not recorded" : fmt(Math.max(0, selected.requested_cents - selected.amount_cents))}</dd>
+    </dl>
+    <p className="lp-help">{selected.status === "voided" ? "This sale was reversed. Its covered amount was returned to the allowance." : "This is the saved sale record. Current household balances may have changed since this receipt."}</p>
+  </>;
   return (
     <section className="lp-stack" aria-labelledby="tx-h">
       <h1 id="tx-h">Transactions</h1>
       <p className="lp-sim">Your store's allowance sales (simulated). Pass references are pseudonymous.</p>
       {err && <GoabCallout type="important" heading="Couldn't refresh">{err}</GoabCallout>}
       <div className="lp-table-wrap">
-        <table className="lp-table" data-testid="merchant-transactions">
-          <thead><tr><th scope="col">Time</th><th scope="col">Result</th><th scope="col">Amount</th><th scope="col">Receipt</th><th scope="col"><span className="lp-visually-hidden">Actions</span></th></tr></thead>
+        <table className="lp-table lp-transactions" data-testid="merchant-transactions">
+          <thead><tr><th scope="col">Time</th><th scope="col">Result</th><th scope="col">Amount</th><th scope="col">Receipt</th><th scope="col">Cashier</th><th scope="col"><span className="lp-visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             {d?.transactions.map((t) => (
               <tr key={t.redemption_id}>
-                <td>{time(t.at)}</td>
-                <td>{label[t.status] ?? t.status}{t.decline_reason ? ` (${t.decline_reason.replace(/_/g, " ")})` : ""}</td>
-                <td className="lp-money">{t.status === "declined" ? fmt(t.requested_cents ?? 0) : fmt(t.amount_cents)}</td>
-                <td>{t.receipt_no ?? "—"}</td>
-                <td>{t.can_void && <button type="button" className="lp-link-btn" onClick={() => voidTx(t.redemption_id)}>Void</button>}</td>
+                <td data-label="Time">{time(t.at)}</td>
+                <td data-label="Result">{label[t.status] ?? t.status}{t.decline_reason ? ` (${t.decline_reason.replace(/_/g, " ")})` : ""}</td>
+                <td data-label="Amount" className="lp-money">{t.status === "declined" ? fmt(t.requested_cents ?? 0) : fmt(t.amount_cents)}</td>
+                <td data-label="Receipt">{t.receipt_no ? <button type="button" className="lp-link-btn" aria-label={`View receipt ${t.receipt_no}`} onClick={e => { trigger.current = e.currentTarget; setSelectedId(t.redemption_id); }}>{t.receipt_no}</button> : "—"}</td>
+                <td data-label="Cashier">{t.cashier ?? "Not recorded"}</td>
+                <td data-label="Actions">{t.can_void && <button type="button" className="lp-link-btn" onClick={() => voidTx(t.redemption_id)}>Void</button>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {selected && <GoabModal open heading={`Receipt ${selected.receipt_no}`} maxWidth="40rem" onClose={closeReceipt}
+        actions={<GoabButton type="secondary" leadingIcon="print" onClick={() => window.print()}>Print or save receipt</GoabButton>}>{receipt}</GoabModal>}
+      {selected && createPortal(<article className="lp-print-root" aria-hidden="true"><h1>Lantern Pay receipt</h1>{receipt}</article>, document.body)}
     </section>
   );
 }

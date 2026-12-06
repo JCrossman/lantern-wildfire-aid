@@ -21,6 +21,7 @@ export interface AppOptions {
   staticDir?: string;
   /** Trusted App destination, never supplied by a checkout URL. */
   dispatchUrl?: string;
+  deskUrl?: string;
   /** Shared access gate; it runs before every page, asset and API route. */
   gate?: Gate;
   /** Sign-in sessions; persisted with the ledger in durable mode. */
@@ -199,7 +200,7 @@ export function createApp(opts: AppOptions) {
 
   // -------------------------------------------------------------- merchant
   app.get("/api/dispatch/journey", (_req, res) => {
-    res.json({ returnUrl: opts.dispatchUrl ?? null });
+    res.json({ returnUrl: opts.dispatchUrl ?? null, deskReturnUrl: opts.deskUrl ?? null });
   });
   app.get("/api/merchant/merchants", (_req, res) => {
     res.json({

@@ -50,7 +50,7 @@ export function PublicFormShell({ children, ...header }: ShellProps) {
 
 export function WorkspaceShell({ sideMenu, children, ...header }: ShellProps & { sideMenu?: ReactNode }) {
   return <GoabWorkspaceLayout sideMenu={sideMenu} pageHeader={<Header {...header} />}>
-    <main id="lantern-main" className="lantern-work" tabIndex={-1}>{children}</main>
+    <div id="lantern-main" className="lantern-work" tabIndex={-1}>{children}</div>
     {!header.feedbackUrl && <Feedback />}
   </GoabWorkspaceLayout>;
 }

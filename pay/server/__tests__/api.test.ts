@@ -39,10 +39,10 @@ describe("http api", () => {
 
   it("returns only the configured government destination, never an arbitrary URL from checkout", async () => {
     const mock = new MockPassService();
-    const configured = createApp({ ledger, mock, dispatchUrl: "https://app.example/dispatch", staticDir: "/nonexistent" });
+    const configured = createApp({ ledger, mock, dispatchUrl: "https://app.example/dispatch", deskUrl: "https://pass.example/desk", staticDir: "/nonexistent" });
     const result = await request(configured).get("/api/dispatch/journey?returnUrl=https://untrusted.example").expect(200);
-    expect(result.body).toEqual({ returnUrl: "https://app.example/dispatch" });
-    expect((await request(app).get("/api/dispatch/journey").expect(200)).body).toEqual({ returnUrl: null });
+    expect(result.body).toEqual({ returnUrl: "https://app.example/dispatch", deskReturnUrl: "https://pass.example/desk" });
+    expect((await request(app).get("/api/dispatch/journey").expect(200)).body).toEqual({ returnUrl: null, deskReturnUrl: null });
   });
 
   it("role separation: merchant session cannot read /gov, gov cannot charge, anonymous gets 401", async () => {

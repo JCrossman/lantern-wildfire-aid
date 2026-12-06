@@ -6,7 +6,7 @@
 .lp-row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
 .lp-row > goa-button, .lp-actions > goa-button { min-height: 44px; }
 .lp-actions { display: grid; gap: .75rem; margin-block-start: 1.25rem; }
-.lp-dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; margin: 0; }
+.lp-dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .4rem 1rem; margin: 0; overflow-wrap: anywhere; }
 .lp-dl dt { color: var(--goa-color-text-secondary, #666); }
 .lp-dl dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .lp-card { border: 1px solid var(--goa-color-greyscale-200, #ddd); border-radius: 8px; padding: 1rem 1.25rem; background: #fff; }
@@ -14,6 +14,12 @@
 .lp-card h2, .lp-card h3 { margin: 0 0 .25rem; font-size: 1rem; font-weight: 600; color: var(--goa-color-text-secondary, #555); }
 .lp-card .lp-big { font-size: 1.75rem; }
 .lp-max { max-width: 32rem; }
+.lp-provider-context { margin-block: 1rem; }
+.lp-print-root { display: none; }
+@media print {
+  body:has(> .lp-print-root) > *:not(.lp-print-root) { display: none !important; }
+  .lp-print-root { display: block; padding: 1rem; }
+}
 
 .lp-scanner__frame { position: relative; width: 100%; max-width: 26rem; aspect-ratio: 1; background: #111; border-radius: 12px; overflow: hidden; }
 .lp-scanner__frame video { width: 100%; height: 100%; object-fit: cover; }
@@ -51,3 +57,11 @@
 .lp-flags { list-style: none; padding: 0; display: grid; gap: .75rem; }
 .lp-flags p { margin: 0 0 .5rem; }
 nav.lp-row a { min-height: 44px; display: inline-flex; align-items: center; }
+@media (max-width: 40rem) {
+  .lp-transactions thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lp-transactions, .lp-transactions tbody { display: block; }
+  .lp-transactions tr { display: block; padding-block: .5rem; border-bottom: 1px solid var(--goa-color-greyscale-200, #ddd); }
+  .lp-transactions td { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .5rem; border: 0; padding: .3rem 0; overflow-wrap: anywhere; }
+  .lp-transactions td::before { content: attr(data-label); font-weight: 600; }
+  .lp-transactions .lp-link-btn { text-align: left; padding-inline: 0; }
+}

@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { nextMissingField } from "../client/conversation.js";
+import { followUp, nextMissingField } from "../client/conversation.js";
 import { Store } from "../server/store.js";
 
 describe("conversational missing-fact questions", () => {
+  it("asks a volunteer driver for a route rather than a single town", async () => {
+    const record = await new Store().intake({ text: "I can offer rides." });
+    expect(nextMissingField(record)).toBe("region");
+    expect(followUp(record, "region", "en")).toEqual({
+      question: "Which route can you offer?",
+      replies: ["From Hinton to Edmonton", "From Jasper to Hinton", "From Edson to Edmonton"],
+    });
+    expect(followUp(record, "region", "fr").question).toBe("Quel trajet pouvez-vous offrir ?");
+  });
   it("asks one relevant question and retains supplied facts", async () => {
     const store = new Store();
     const first = await store.intake({ text: "I need a room for 2 people and 1 dog. Ground-floor access please." });

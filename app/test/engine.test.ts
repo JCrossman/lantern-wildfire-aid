@@ -25,6 +25,13 @@ describe("local privacy and safety boundary", () => {
     expect(redact("Thanks.\nIn Edmonton").text).toContain("In Edmonton");
     expect(redact("Maria Hinton needs a room.").text).not.toContain("Hinton");
   });
+  it("preserves route quick replies across chat turns without preserving an adjacent surname", () => {
+    const text = "I can offer help\nRides\nFrom Hinton to Edmonton\n3 people and 2 pets, wheelchair ramp.";
+    expect(redact(text).text).toBe(text);
+    const named = redact("John Smith\nRides\nFrom Fort McMurray to Edmonton").text;
+    expect(named).not.toContain("Smith");
+    expect(named).toContain("From Fort McMurray to Edmonton");
+  });
   it("never sends raw PII to Azure and validates its result", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(parseRules("I need a room in Edmonton for 2 people tonight.")) } }] }), { status: 200 }));
     const result = await parseIntake("I'm Priya Sharma. I need a room in Edmonton. priya@example.org (780) 555-0123", "en", { endpoint: "https://example.openai.azure.com", key: "test-only", deployment: "test" });
@@ -62,6 +69,21 @@ describe("local privacy and safety boundary", () => {
 });
 
 describe("fallback labelled examples", () => {
+  it.each([
+    "I can offer help\nRides\nFrom Hinton to Edmonton\n3 people and 2 pets, in a wheelchair-accessible vehicle with a ramp.",
+    "I can offer a ride from Hinton to Edmonton. Room for 3 people and 2 pets. Wheelchair-accessible vehicle with a ramp.",
+    "I can offer only a ride from Hinton to Edmonton for 3 people and 2 pets, wheelchair ramp. I am not offering pet care.",
+    "We need a ride from Hinton to Edmonton for 3 people and 2 pets travelling with us, wheelchair ramp. We do not need separate pet care.",
+  ])("keeps ride capacity and accompanying pets out of additional service commitments: %s", text => {
+    const parsed = parseRules(redact(text).text);
+    expect(parsed.aid_types).toEqual(["transportation"]);
+    expect(parsed).toMatchObject({ region_from: "hinton", region_to: "edmonton", quantity: { people: 3, pets: 2 } });
+    expect(parsed.accessibility).toEqual(["wheelchair", "ramp"]);
+  });
+  it("retains explicitly requested separate lodging and pet boarding alongside a ride", () => {
+    const parsed = parseRules("I need a ride from Hinton to Edmonton and a room for 3 people. I also need pet boarding for 2 dogs.");
+    expect(parsed.aid_types).toEqual(expect.arrayContaining(["transportation", "accommodation", "animal_care"]));
+  });
   it("keeps an evacuation request a need despite an incidental 'we have' pet detail", () => {
     const parsed = parseRules("I'm Avery. We are two adults who have evacuated and need wheelchair-accessible temporary lodging in Edmonton. We have one dog with us.");
     expect(parsed).toMatchObject({

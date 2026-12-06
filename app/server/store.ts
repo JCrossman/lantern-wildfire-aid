@@ -25,13 +25,16 @@ export interface OutcomeService {
   service: PassService; aid_type: AidType;
   status: "human_check" | "requested" | "suggested" | "awaiting_consent" | "confirmed" | "ready";
   /** The other side of a suggested match; a first name only once both sides have agreed. */
-  match?: { region: string | null; people: number; pets: number; step_free: boolean; first_name?: string;
+  match?: { id?: string; region: string | null; people: number; pets: number; step_free: boolean; first_name?: string;
+    reason?: string; demo?: boolean;
+    access?: { required: string[]; offered: string[] };
     /** Older tab-cached previews may not include consent details yet. */
     consent?: { need: boolean; offer: boolean } };
 }
 export interface Outcome {
   record_id: string; direction: AidRecord["direction"]; confirmed: boolean; human_check: boolean; held: boolean;
   services: OutcomeService[]; simulated: true;
+  request?: Pick<AidRecord, "region_from" | "region_to" | "quantity" | "accessibility" | "time_window" | "human_reviewed" | "safety_flag" | "redacted_text">;
 }
 export class RecordLimitError extends Error {
   constructor() { super("Demo record limit reached. Ask a coordinator to reset the scenario."); }
@@ -59,7 +62,7 @@ export class Store {
     if (off_topic) return { off_topic, mode };
     return { record: this.add(post, parsed, redacted, mode, confirmed), reply_ack, mode };
   }
-  private add(post: SeedPost, parsed: Parsed, redacted: { text: string; changed: boolean }, mode: AidRecord["parser_mode"], confirmed: boolean) {
+  private add(post: SeedPost, parsed: Parsed, redacted: { text: string; changed: boolean }, mode: AidRecord["parser_mode"], confirmed: boolean, demoFor?: string) {
     const id = randomUUID();
     const record: AidRecord = {
       ...parsed, id, household_id: post.household_id, first_name: post.first_name ? redact(post.first_name).text.split(/\s/)[0] : undefined,
@@ -68,10 +71,11 @@ export class Store {
       dedupe_cluster_id: id, created_at: post.created_at ?? new Date().toISOString(), confirmed,
       source_ids: [post.id ?? post.post_id ?? id], channels: [redact(post.channel ?? "web").text],
       parser_mode: mode, human_reviewed: false,
+      ...(demoFor ? { demo_for: demoFor } : {}),
     };
     this.posts++;
     // Drafts remain private until confirmed; one household cannot learn another draft by dedupe.
-    const duplicate = confirmed ? this.records.find(r => r.confirmed && isDuplicate(r, record)) : undefined;
+    const duplicate = confirmed && !demoFor ? this.records.find(r => r.confirmed && !r.demo_for && isDuplicate(r, record)) : undefined;
     if (duplicate) {
       duplicate.source_ids.push(...record.source_ids);
       duplicate.channels = [...new Set([...duplicate.channels, record.channel])];
@@ -114,6 +118,20 @@ export class Store {
     this.access.delete(dropped.id);
   }
   refresh() { this.matches = matchRecords(this.records, this.matches); }
+  addDemoCounterpart(record: AidRecord, aid: AidType) {
+    const direction = record.direction === "offer" ? "need" : "offer";
+    const accessibility = [...record.accessibility];
+    if (direction === "offer" && accessibility.some(a => a === "walker" || a === "wheelchair")
+      && !accessibility.some(a => a === "ground_floor" || a === "ramp")) accessibility.push(aid === "accommodation" ? "ground_floor" : "ramp");
+    const text = "Fictional walkthrough example, configured for this request only. Not a real person or available service.";
+    return this.add({ text, first_name: direction === "offer" ? "Alex" : "Robin", channel: "walkthrough fixture" }, {
+      direction, aid_type: aid, aid_types: [aid], urgency: record.urgency,
+      region_from: record.region_from, region_to: record.region_to,
+      quantity: { ...record.quantity }, accessibility,
+      time_window: record.time_window, lang: "en", safety_flag: "none", confidence: 1,
+      needs_human_review: false, summary_plain: text,
+    }, { text, changed: false }, "rules", true, record.id);
+  }
   log(action: string, record_id: string) {
     this.audit.push({ at: new Date().toISOString(), action, record_id });
     if (this.audit.length > 1000) this.audit.shift();
@@ -157,6 +175,11 @@ export class Store {
         service, aid_type: aid,
         status: human_check ? "human_check" : match ? match.status as OutcomeService["status"] : service === "info" ? "ready" : "requested",
         ...(other && !human_check ? { match: {
+          id: match!.id, reason: match!.reason, demo: other.demo_for === record.id,
+          access: {
+            required: (record.direction === "need" ? record : other).accessibility.filter(a => ["wheelchair", "walker", "ground_floor", "ramp"].includes(a)),
+            offered: (record.direction === "offer" ? record : other).accessibility.filter(a => ["wheelchair", "walker", "ground_floor", "ramp"].includes(a)),
+          },
           region: other.region_to ?? other.region_from, people: other.quantity.people, pets: other.quantity.pets,
           step_free: other.accessibility.some(a => a === "ground_floor" || a === "ramp"),
           consent: { ...match!.consent },
@@ -164,7 +187,10 @@ export class Store {
         } } : {}),
       });
     }
-    return { record_id: record.id, direction: record.direction, confirmed: record.confirmed, human_check, held: held(record), services, simulated: true };
+    return { record_id: record.id, direction: record.direction, confirmed: record.confirmed, human_check, held: held(record), services, simulated: true,
+      request: { region_from: record.region_from, region_to: record.region_to, quantity: { ...record.quantity },
+        accessibility: [...record.accessibility], time_window: record.time_window, human_reviewed: record.human_reviewed,
+        safety_flag: record.safety_flag, redacted_text: record.redacted_text } };
   }
   summary(id: string): HouseholdSummary | undefined {
     const need = this.records.find(r => r.household_id === id && r.direction === "need" && r.confirmed);

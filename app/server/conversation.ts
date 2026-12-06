@@ -28,14 +28,14 @@ export function nextMissingField(record: Facts): MissingField | null {
 const copy = {
   en: {
     service: { need: ["What kind of help do you need most right now?", ["A place to stay", "A ride out", "Food or water", "Medication or prescriptions", "Someone to talk to"]], offer: ["What kind of help can you offer?", ["A room or place to stay", "Rides", "Food or supplies", "Volunteer time"]] },
-    region: { need: ["Which town do you need help in?", ["Edmonton", "Hinton", "Edson"]], transport: ["Where are you now, and where do you need to go?", ["From Hinton to Edmonton", "From Jasper to Hinton", "From Edson to Edmonton"]], offer: ["Which town is your offer in?", ["Edmonton", "Hinton", "Edson"]] },
+    region: { need: ["Which town do you need help in?", ["Edmonton", "Hinton", "Edson"]], transport: ["Where are you now, and where do you need to go?", ["From Hinton to Edmonton", "From Jasper to Hinton", "From Edson to Edmonton"]], transportOffer: ["Which route can you offer?", ["From Hinton to Edmonton", "From Jasper to Hinton", "From Edson to Edmonton"]], offer: ["Which town is your offer in?", ["Edmonton", "Hinton", "Edson"]] },
     people: { need: ["How many people is this for?", ["1 person", "2 people", "3 people"]], offer: ["How many people can you help at once?", ["2 people", "4 people", "6 people"]] },
     pets: { need: ["Are any pets coming with you?", ["No pets", "1 dog", "2 pets"]], offer: ["Can you take pets too?", ["No pets", "1 pet", "2 pets"]] },
     access: { need: ["Is there an access need we should know about?", ["No access needs", "Ground-floor access", "A wheelchair and a ramp"]], offer: ["Is it step-free for someone with a walker or wheelchair?", ["Yes, step-free", "Ramp and ground floor", "No, there are stairs"]] },
   },
   fr: {
     service: { need: ["De quel type d'aide avez-vous le plus besoin maintenant ?", ["Un hébergement", "Un trajet pour partir", "De la nourriture ou de l'eau", "Des médicaments", "Quelqu'un à l'écoute"]], offer: ["Quel type d'aide pouvez-vous offrir ?", ["Un hébergement", "Des trajets", "De la nourriture", "Du temps bénévole"]] },
-    region: { need: ["Dans quelle ville avez-vous besoin d'aide ?", ["Edmonton", "Hinton", "Edson"]], transport: ["Où êtes-vous maintenant, et où devez-vous aller ?", ["De Hinton à Edmonton", "De Jasper à Hinton", "De Hinton à Edson"]], offer: ["Dans quelle ville offrez-vous votre aide ?", ["Edmonton", "Hinton", "Edson"]] },
+    region: { need: ["Dans quelle ville avez-vous besoin d'aide ?", ["Edmonton", "Hinton", "Edson"]], transport: ["Où êtes-vous maintenant, et où devez-vous aller ?", ["De Hinton à Edmonton", "De Jasper à Hinton", "De Hinton à Edson"]], transportOffer: ["Quel trajet pouvez-vous offrir ?", ["De Hinton à Edmonton", "De Jasper à Hinton", "De Edson à Edmonton"]], offer: ["Dans quelle ville offrez-vous votre aide ?", ["Edmonton", "Hinton", "Edson"]] },
     people: { need: ["Pour combien de personnes ?", ["1 personne", "2 personnes", "3 personnes"]], offer: ["Combien de personnes pouvez-vous aider à la fois ?", ["2 personnes", "4 personnes", "6 personnes"]] },
     pets: { need: ["Des animaux vous accompagnent-ils ?", ["Sans animaux", "1 chien", "2 animaux"]], offer: ["Pouvez-vous accueillir des animaux ?", ["Sans animaux", "1 animal", "2 animaux"]] },
     access: { need: ["Avez-vous un besoin d'accès à nous signaler ?", ["Aucun besoin d'accès", "Un accès sans escalier", "Un fauteuil roulant et une rampe"]], offer: ["Est-ce accessible sans marches, avec un déambulateur ou un fauteuil roulant ?", ["Oui, sans escalier", "Rampe et rez-de-chaussée", "Non, il y a des marches"]] },
@@ -45,7 +45,7 @@ const copy = {
 export function followUp(record: Pick<Facts, "direction" | "aid_types">, field: MissingField, lang: UiLang) {
   const set = copy[lang][field] as Record<string, readonly [string, readonly string[]]>;
   const offer = record.direction === "offer";
-  const key = field === "region" && !offer && record.aid_types.some(a => transportAids.includes(a)) ? "transport" : offer ? "offer" : "need";
+  const key = field === "region" && record.aid_types.some(a => transportAids.includes(a)) ? offer ? "transportOffer" : "transport" : offer ? "offer" : "need";
   const [question, replies] = set[key];
   return { question, replies: [...replies] };
 }

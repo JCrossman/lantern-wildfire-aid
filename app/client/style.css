@@ -137,6 +137,18 @@ p { margin: 0 0 20px; max-width: 72ch; }
 .pass-preview > .muted { margin-bottom: 4px; }
 .request-reference { font-size: 16px; }
 .request-reference span, .request-id { overflow-wrap: anywhere; }
+.journey-summary { padding: 24px 0; border-block-end: 1px solid #bacdd9; }
+.journey-summary h2, .reception-handoff h2 { margin-top: 0; }
+.journey-summary .button-row { margin-top: 16px; }
+.focused-request > .muted { margin-top: 32px; }
+.partner-step { margin-top: 20px; padding: 20px; background: #edf3f7; }
+.reception-handoff .review-list { margin-top: 24px; }
+.handoff-original { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reception-handoff .review-list > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+@media print {
+  body:has(.reception-handoff) [role="banner"], body:has(.reception-handoff) .site-footer,
+  .reception-handoff .button-row { display: none; }
+}
 .preview-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 32px; padding: 24px 0; border-bottom: 1px solid #b8b8b8; }
 .preview-row h3 { font-size: 1.2rem; margin: 0 0 6px; }
 .preview-row .where { font-weight: 600; font-size: 16px; margin: 0 0 8px; }

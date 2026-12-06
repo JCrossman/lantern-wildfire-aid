@@ -14,6 +14,7 @@ export function demand(need: AidRecord, aid: AidType) {
   return { people: need.quantity.people, pets: countsPets(aid) ? need.quantity.pets : 0 };
 }
 export function eligible(need: AidRecord, offer: AidRecord, aid: AidType): string | null {
+  if ((need.demo_for && need.demo_for !== offer.id) || (offer.demo_for && offer.demo_for !== need.id)) return null;
   if (!need.confirmed || !offer.confirmed || held(need) || held(offer)) return null;
   if ((need.needs_human_review && !need.human_reviewed) || (offer.needs_human_review && !offer.human_reviewed)) return null;
   if (need.direction !== "need" || offer.direction !== "offer" || !offer.aid_types.includes(aid)) return null;

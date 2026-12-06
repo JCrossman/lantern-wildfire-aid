@@ -10,7 +10,8 @@ import type { AidRecord, AidType, Match } from "../server/model";
 import type { Outcome, Store } from "../server/store";
 import { redact } from "../server/privacy";
 import { followUp, type MissingField } from "./conversation";
-import { agreementStatus, clearChat, loadChat, NextSteps, OutcomeRefreshStatus, PassPreview, RequestReference, saveChat, useOutcomeUpdates, YourPass, type ChatMessage } from "./outcome";
+import { accessName, agreementStatus, clearChat, EvacuationSafety, loadChat, NextSteps, OutcomeRefreshStatus, PassPreview, RequestReference, saveChat, useOutcomeUpdates, YourPass, type ChatMessage } from "./outcome";
+import { api } from "./api";
 import { Dispatch, DispatchPassPage, DispatchProviderPage } from "./Dispatch";
 import { Explainer } from "./Explainer";
 import { SourceMessage } from "./SourceMessage";
@@ -60,16 +61,6 @@ function region(value: string | null, lang: Locale = "en") { return value ? valu
 function Callout({ heading, type = "information", children }: { heading: string; type?: string; emphasis?: string; children: React.ReactNode }) {
   const id = useId();
   return <section className={`callout ${type}`} aria-labelledby={id}><h2 id={id}>{heading}</h2><div>{children}</div></section>;
-}
-async function api<T>(url: string, body?: object, token?: string): Promise<T> {
-  const response = await fetch(url, {
-    method: body ? "POST" : "GET", credentials: "same-origin",
-    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { "x-lantern-intake-token": token } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error ?? "That step did not work. Please try again."), { status: response.status });
-  return result as T;
 }
 
 function App() {
@@ -329,10 +320,12 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
       </div>)}
       {busy && <p className="reply-status"><span className="typing" aria-hidden="true"><i /><i /><i /></span>{fr ? "Lantern lit votre message…" : "Lantern is reading your message…"}</p>}
     </div>
+    {!confirmed && record?.direction === "need" && record.aid_types.some(a => a === "transportation" || a === "accessible_transport") && <EvacuationSafety lang={lang} />}
     {record && !nextField && !editing && !confirmed && !redirected && <section className="chat-confirmation" aria-labelledby="confirmation-title">
       <h2 id="confirmation-title">{fr ? "Est-ce exact ?" : "Does this look right?"}</h2>
-      <p className="confirmation-service"><strong>{offer ? fr ? "Vous offrez : " : "You can offer: " : ""}{record.aid_types.map(a => aidName(a, lang)).join(" · ")}</strong><br />{region(record.region_to ?? record.region_from, lang)} · {record.quantity.people} {fr ? "personne(s)" : record.quantity.people === 1 ? "person" : "people"} · {record.quantity.pets} {fr ? "animal/animaux" : record.quantity.pets === 1 ? "pet" : "pets"}</p>
-      <p className="confirmation-access">{record.accessibility.length ? record.accessibility.map(a => ({ ground_floor: fr ? "Sans escalier" : "Step-free access", walker: fr ? "Déambulateur" : "Walker", ramp: fr ? "Rampe" : "Ramp", wheelchair: fr ? "Fauteuil roulant" : "Wheelchair" }[a] ?? a)).join(" · ") : fr ? "Aucun besoin d'accès indiqué" : "No access needs stated"}{record.time_window ? ` · ${record.time_window}` : ""}</p>
+      <p className="confirmation-service"><strong>{offer ? fr ? "Vous offrez : " : "You can offer: " : ""}{record.aid_types.map(a => aidName(a, lang)).join(" · ")}</strong><br />{record.region_from && record.region_to && record.region_from !== record.region_to ? `${region(record.region_from, lang)} → ${region(record.region_to, lang)}` : region(record.region_to ?? record.region_from, lang)} · {record.quantity.people} {fr ? "personne(s)" : record.quantity.people === 1 ? "person" : "people"} · {record.quantity.pets} {fr ? "animal/animaux" : record.quantity.pets === 1 ? "pet" : "pets"}</p>
+      <p className="confirmation-access">{record.accessibility.length ? record.accessibility.map(a => accessName(a, lang)).join(" · ") : fr ? "Aucun besoin d'accès indiqué" : "No access needs stated"}{record.time_window ? ` · ${record.time_window}` : ""}</p>
+      {record.safety_flag === "child" && <p>{fr ? "Cette demande comprend des besoins liés à un enfant." : "This request includes child-related needs."}</p>}
       {record.needs_human_review && <p className="human-check-note"><strong>{w.safety}</strong> {w.safetyBody}</p>}
       <p className="muted">{fr ? "Rien n'est envoyé au coordonnateur avant votre confirmation." : "Nothing goes to the coordinator until you confirm."}</p>
       <div className="button-row"><GoabButton onClick={confirm} disabled={busy}>{busy ? w.working : fr ? "Confirmer la demande" : "Confirm request"}</GoabButton><GoabButton type="tertiary" onClick={edit} disabled={busy}>{fr ? "Modifier les détails" : "Edit details"}</GoabButton></div>
@@ -368,9 +361,10 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
 }
 
 function Board() {
+  const requestId = new URLSearchParams(location.search).get("request");
   const [data, setData] = useState<BoardData>();
   const [loggedIn, setLoggedIn] = useState(false);
-  const [passcode, setPasscode] = useState("");
+  const [passcode, setPasscode] = useState(requestId ? "lantern-demo" : "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("all");
@@ -393,6 +387,9 @@ function Board() {
   function signIn() { if (passcode && !busy) void action("/api/coordinator/login", { passcode }, "Demo coordinator session started."); }
   if (!loggedIn) return <main id="main" className="public-main"><h1>Coordinator workspace</h1><p className="lead">One clear list. Fewer repeated messages.</p><Callout type="important" heading="Simulated coordinator access">This public demo code is not real staff authentication. All records are fictional. Never enter real personal details.</Callout><p id="demo-passcode">Demo passcode: <strong>lantern-demo</strong></p>{error && <p role="alert">{error}</p>}<form className="coordinator-login" onSubmit={event => { event.preventDefault(); signIn(); }}><label htmlFor="coordinator-passcode">Coordinator passcode</label><input id="coordinator-passcode" type="password" autoComplete="current-password" aria-describedby="demo-passcode" maxLength={128} value={passcode} onChange={event => setPasscode(event.target.value)} /><div className="button-row"><GoabButton disabled={busy || !passcode} onClick={signIn}>{busy ? "Opening..." : "Enter as demo coordinator"}</GoabButton></div></form></main>;
   const records = data?.records ?? [];
+  if (requestId) return <FocusedRequest record={records.find(r => r.id === requestId)} requestId={requestId}
+    matches={data?.matches.filter(m => m.status !== "declined" && (m.need_id === requestId || m.offer_id === requestId)) ?? []}
+    records={records} busy={busy} error={error} notice={notice} action={action} />;
   const shown = records.filter(r => (filter === "all" || r.direction === filter || (filter === "review" && r.needs_human_review && !r.human_reviewed)) && (!accessOnly || r.accessibility.length > 0));
   const matches = data?.matches.filter(m => m.status !== "declined" && (filter === "all" || shown.some(r => r.id === m.need_id || r.id === m.offer_id)) && (!accessOnly || records.some(r => r.id === m.need_id && r.accessibility.length))) ?? [];
   const reviewRecords = shown.filter(r => r.needs_human_review && !r.human_reviewed);
@@ -428,9 +425,67 @@ function Board() {
     <section id="records"><h2>All records <span className="count">{shown.length}</span></h2><div className="table-scroll" role="region" aria-label="All records" tabIndex={0}><table><caption>Redacted fictional needs and offers</caption><thead><tr><th>Reference</th><th>Type</th><th>Support</th><th>Region</th><th>People / pets</th><th>Access</th><th>Sources</th></tr></thead><tbody>{shown.map(r => <tr key={r.id}><td className="request-id">{r.id}</td><td>{r.direction}</td><td>{aidName(r.aid_type)}</td><td>{region(r.region_to)}</td><td>{r.quantity.people} / {r.quantity.pets}</td><td>{r.accessibility.map(a => a.replaceAll("_", " ")).join(", ") || "Not stated"}</td><td>{r.source_ids.length} · {r.channels.join(", ")}</td></tr>)}</tbody></table></div></section>
   </div></GoabWorkspaceLayout>;
 }
-function ReviewAction({ record, busy, onReview }: { record: AidRecord; busy: boolean; onReview: (note: string) => void }) {
+function FocusedRequest({ record, requestId, matches, records, busy, error, notice, action }: {
+  record?: BoardData["records"][number]; requestId: string; matches: Match[]; records: AidRecord[]; busy: boolean; error: string; notice: string;
+  action: (url: string, body: object, message: string) => Promise<void>;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  const mine = loadChat()?.record?.id === requestId;
+  const held = record?.safety_flag === "fraud_suspect" || record?.safety_flag === "prompt_injection";
+  const review = !!record?.needs_human_review && !record.human_reviewed;
+  const exampleAid = record?.aid_types.find(a => ["transportation", "accessible_transport", "accommodation"].includes(a)
+    && !matches.some(m => m.aid_type === a));
+  const offer = record?.direction === "offer";
+  return <main id="main" className="public-main focused-request">
+    <h1 ref={heading} tabIndex={-1}>Coordinate this {offer ? "offer" : "request"}</h1>
+    <p className="conversation-intro">You are the demo coordinator. This is the same request from the conversation.</p>
+    <RequestReference id={requestId} lang="en" offer={offer} />
+    {!record ? <p role="alert" className="error-box">This request is no longer available. The scenario may have been reset. <a href="/">Start a new conversation</a>.</p> : <>
+      {error && <p role="alert" className="error-box">{error}</p>}
+      {notice && <p role="status" className="notice">{notice}</p>}
+      <section aria-label="Request details" className="journey-summary">
+        <h2>{record.aid_types.map(a => aidName(a)).join(" · ")}</h2>
+        <p><strong>{region(record.region_from)}{record.region_to !== record.region_from ? ` to ${region(record.region_to)}` : ""}</strong><br />
+          {record.quantity.people} {record.quantity.people === 1 ? "person" : "people"} · {record.quantity.pets} {record.quantity.pets === 1 ? "pet" : "pets"}<br />
+          {record.accessibility.map(a => accessName(a, "en")).join(" · ") || "No access needs stated"}</p>
+      </section>
+      {review ? <section aria-labelledby="focused-review"><h2 id="focused-review">Check with a person first</h2>
+        <SourceMessage id={record.id} text={record.redacted_text} summary={record.summary_plain} language={record.source_language} />
+        <p>Read this fictional request before recording a simulated check. Health, children and safety are never cleared by a match suggestion.</p>
+        <ReviewAction record={record} busy={busy} walkthrough onReview={note => action(`/api/records/${record.id}/review`, { note }, "Simulated human check recorded. Safety and access constraints are unchanged.")} />
+      </section> : held ? <section><h2>Reviewed and held from matching</h2><p>This message stays with a human support team. No volunteer was contacted or assigned, and no deposit should be sent.</p></section> : <>
+        {matches.map(match => {
+          const other = records.find(r => r.id === (offer ? match.need_id : match.offer_id));
+          const ride = match.aid_type === "transportation" || match.aid_type === "accessible_transport";
+          return <section className="journey-summary" aria-labelledby={`suggestion-${match.id}`} key={match.id}>
+            <h2 id={`suggestion-${match.id}`}>{match.status === "confirmed" ? "Both people agreed (simulated)" : "Lantern's suggested match"}</h2>
+            <p>{match.reason}</p>
+            {ride && <p><strong>Route:</strong> {region(record.region_from)} to {region(record.region_to)}.</p>}
+            {other?.demo_for && <p className="demo-label">This fictional {offer ? "household" : ride ? "driver" : "host"} was added for this walkthrough only. It is not an available real-world service.</p>}
+            <p role="status">{agreementStatus(match.consent, "en")}</p>
+            <div className="button-row">
+              {match.status === "suggested" && <GoabButton disabled={busy} onClick={() => action(`/api/matches/${match.id}/request`, {}, "Both people have been asked in the walkthrough. No messages were sent; neither agreement has been assumed.")}>Ask both people</GoabButton>}
+              {match.status !== "suggested" && mine && <a className="primary-link" href="/your-pass">{offer ? "Continue as the volunteer" : "Return to the resident"}</a>}
+              <GoabButton type="tertiary" disabled={busy} onClick={() => action(`/api/matches/${match.id}/decline`, {}, "Match released. No booking or payment was made. You can review another option.")}>Release this match</GoabButton>
+            </div>
+          </section>;
+        })}
+        {exampleAid && <section className="journey-summary"><h2>No suitable {offer ? "request" : "offer"} yet</h2>
+          <p>Keep the route, capacity and access needs. To continue the demo, you can add one fictional {offer ? "household" : exampleAid === "accommodation" ? "host" : "driver"} configured for this request. This does not find or contact a real person.</p>
+          <GoabButton disabled={busy} onClick={() => action(`/api/records/${record.id}/demo-counterpart`, { aid: exampleAid }, "Fictional counterpart added for this request only. Review the fit before asking either person.")}>{offer ? "Add a fictional household" : exampleAid === "accommodation" ? "Add a fictional host" : "Add a fictional driver"}</GoabButton>
+        </section>}
+        {!matches.length && !exampleAid && <section><h2>{offer ? "Offer listed for coordination" : "Reception handoff needed"}</h2><p>{offer ? "This offer is recorded, but no suitable request is available. No one has been assigned or contacted." : "This request needs a reception or human-support team rather than an automatic volunteer match. Its details are ready to carry forward."}</p></section>}
+      </>}
+      {mine && <div className="button-row"><a href={held || !matches.length ? "/your-pass?stage=handoff" : "/your-pass"}>{review ? "Return to your request" : held ? "Open the human-support handoff" : !matches.length ? offer ? "View your offer outcome" : "Prepare the reception handoff" : "View this request's progress"}</a></div>}
+    </>}
+    <p className="muted">Simulated roles only. No messages, bookings, funding or contact details are sent.</p>
+    <a href="/board">View all coordinator records</a>
+  </main>;
+}
+function ReviewAction({ record, busy, onReview, walkthrough = false }: { record: AidRecord; busy: boolean; onReview: (note: string) => void; walkthrough?: boolean }) {
   const [checked, setChecked] = useState(false);
-  return <div className="row-actions"><label className="checkbox"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />I checked this fictional request and its safety flag with the right person.</label><GoabButton type="secondary" disabled={!checked || busy} onClick={() => onReview(`Manually checked the fictional ${record.safety_flag} request and verified service constraints.`)}>Record human check</GoabButton></div>;
+  return <div className="row-actions"><label className="checkbox"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />{walkthrough ? "Simulate the required human check for this fictional request. No real person has been consulted." : "I checked this fictional request and its safety flag with the right person."}</label><GoabButton type="secondary" disabled={!checked || busy} onClick={() => onReview(`Manually checked the fictional ${record.safety_flag} request and verified service constraints.`)}>Record human check</GoabButton></div>;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

@@ -49,8 +49,15 @@ export function detectLanguage(text: string): Language {
 }
 
 function pruneConstraintAids(aids: AidType[], text: string): AidType[] {
+  const carriesPeople = aids.some(a => ["accommodation", "transportation", "accessible_transport"].includes(a));
+  const petCareText = text.replace(/\b(?:no|not|don't|do not)\s+(?:(?:need|want|offer|offering|provide|providing|separate|any)\s+){0,4}(?:pet|animal)[ -]?care\b/gi, "");
+  const separatePetCare = /\bboard(?:ing)?\b|pet.?care|animal.?care|look after|care for|foster|cuidar|garder.{0,15}(?:chien|chat|anim)/i.test(petCareText);
+  const lodgingText = text.replace(/\b(?:room|space) for (?:about |up to )?(?:\d+|one|two|three|four|five|six)\s*(?:people|persons?|adults?|seats?)?/gi, "")
+    .replace(/\bground.floor\b|\bstairs\b/gi, "");
   const kept = aids.filter(aid => {
-    if (aid === "animal_care" && aids.includes("accommodation") && !/board|pet.?care|animal.?care/i.test(text)) return false;
+    if (aid === "animal_care" && carriesPeople && !separatePetCare) return false;
+    if (aid === "accommodation" && aids.some(a => a === "transportation" || a === "accessible_transport")
+      && !/\b(?:a|spare|private|guest|hotel) room\b/i.test(text) && !rules[0][1].test(lodgingText)) return false;
     if (aid === "mobility_disability_support" && aids.some(a => ["accommodation", "transportation", "accessible_transport"].includes(a)) && !/need.{0,10}(?:a |new )?(?:walker|wheelchair)(?![\s-]*(?:accessible|van|taxi|ride|transport))|spare walker/i.test(text)) return false;
     if (aid === "transportation" && aids.includes("accessible_transport")) return false;
     if (aid === "transportation" && aids.length > 1 && /with (?:a|my|our) (?:car|truck|van)/i.test(text) && !/\bride|\bseats?\b|\blift\b|drive (?:you|people|evacuees)/i.test(text)) return false;

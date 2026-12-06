@@ -13,11 +13,14 @@ export function redact(text: string): { text: string; changed: boolean } {
     .replace(/\b(?:rue|calle|avenida)\s+\d+[\p{L}\d .'-]*/giu, "[address removed]")
     .replace(/\b[A-Z]\d[A-Z][ -]?\d[A-Z]\d\b/gi, "[postal code removed]");
   const places: string[] = [];
+  const protectPlace = (match: string) => {
+    places.push(match);
+    return `__PLACE${places.length - 1}__`;
+  };
+  // A title-cased quick reply after a newline must not turn "Rides\nFrom Hinton" into a surname.
+  safe = safe.replace(new RegExp(`\\b(?:from|to|in|at|near|dans|vers|de|en|desde|sa|mula)[ \\t]+(?:${[...protectedPlaces, ...knownTowns].join("|")})\\b`, "gi"), protectPlace);
   for (const place of protectedPlaces) {
-    safe = safe.replace(new RegExp(place, "gi"), (match) => {
-      places.push(match);
-      return `__PLACE${places.length - 1}__`;
-    });
+    safe = safe.replace(new RegExp(place, "gi"), protectPlace);
   }
   // "I'm sorry you…" or "I'm scared we…" describe feelings, not a first name and surname.
   const notFirstName = /^(?:sorry|glad|scared|afraid|worried|terrified|so|not|really|very|still|just|also|here|there|now|currently|going|trying|sure|ok|okay|fine|safe|alone|stuck|out|on|at|in|with|a|an|the|staying|hoping|waiting|tired|exhausted|desperate|pregnant|sick|new|happy|able|unable|home|back|done|ready|calling|writing|texting|asking)$/i;

@@ -146,6 +146,19 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     if (!record) { res.status(404).json({ error: "This request was not found." }); return; }
     res.json(store.outcome(record));
   });
+  app.post("/api/intake/:id/matches/:matchId/agree", owner, (req, res) => {
+    const record = store.records.find(r => r.id === req.params.id && r.confirmed);
+    const match = store.matches.find(m => m.id === req.params.matchId && m.status !== "declined"
+      && (m.need_id === record?.id || m.offer_id === record?.id));
+    if (!record || !match) { res.status(404).json({ error: "This match is no longer available. Return to the coordinator to review this request." }); return; }
+    if (match.status === "suggested") { res.status(409).json({ error: "The coordinator needs to ask both people first." }); return; }
+    const side = match.need_id === record.id ? "need" : "offer";
+    match.consent[side] = true;
+    match.status = match.consent.need && match.consent.offer ? "confirmed" : "awaiting_consent";
+    match.contact_sharing_authorized = match.status === "confirmed";
+    store.log(`Intake holder recorded ${side} agreement (simulated)`, match.id);
+    res.json(store.outcome(record));
+  });
   app.post("/api/intake/:id/correct", owner, intakeLimit, async (req, res) => {
     const record = store.records.find(r => r.id === req.params.id);
     if (!record) { res.status(404).json({ error: "This request was not found." }); return; }
@@ -190,6 +203,33 @@ export function createApp(initialStore = new Store(), config: Config = {}) {
     void note;
     store.refresh();
     res.json({ record, message: held(record) ? "Manual check recorded. Suspected fraud and instruction attacks stay held from matching; handle them directly." : "Manual check recorded. Matching constraints still apply." });
+  });
+  app.post("/api/records/:id/demo-counterpart", staff, (req, res) => {
+    const { aid } = z.object({ aid: z.enum(["transportation", "accessible_transport", "accommodation"]) }).parse(req.body);
+    const record = store.records.find(r => r.id === req.params.id && r.confirmed && !r.demo_for);
+    if (!record) { res.status(404).json({ error: "This confirmed request was not found." }); return; }
+    if (held(record) || (record.needs_human_review && !record.human_reviewed)) {
+      res.status(409).json({ error: "Complete the human check first. Held messages cannot enter matching." }); return;
+    }
+    if (!record.aid_types.includes(aid) || record.direction === "info" || !record.region_to
+      || (aid !== "accommodation" && !record.region_from) || record.quantity.people > 8 || record.quantity.pets > 4) {
+      res.status(409).json({ error: "This request is outside the small walkthrough example. Keep its constraints and prepare a reception handoff instead." }); return;
+    }
+    const existing = store.matches.find(m => m.status !== "declined" && m.aid_type === aid && (m.need_id === record.id || m.offer_id === record.id));
+    if (!existing) {
+      store.addDemoCounterpart(record, aid);
+      store.log("Coordinator explicitly added a fictional walkthrough counterpart", record.id);
+    }
+    res.json(store.outcome(record));
+  });
+  app.post("/api/matches/:id/request", staff, (req, res) => {
+    const match = store.matches.find(m => m.id === req.params.id && m.status !== "declined");
+    if (!match) { res.status(404).json({ error: "This suggestion is no longer available. Refresh the request." }); return; }
+    if (match.status === "suggested") {
+      match.status = "awaiting_consent";
+      store.log("Coordinator asked both people in the walkthrough; no messages sent", match.id);
+    }
+    res.json(match);
   });
   app.post("/api/matches/:id/accept", staff, (req, res) => {
     const { side } = z.object({ side: z.enum(["need", "offer"]) }).parse(req.body);

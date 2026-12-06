@@ -41,6 +41,8 @@ export interface AidRecord extends Parsed {
   channels: string[];
   parser_mode: "rules" | "azure";
   human_reviewed: boolean;
+  /** An explicitly added walkthrough counterpart, eligible only for this request. */
+  demo_for?: string;
 }
 export interface Match {
   id: string;

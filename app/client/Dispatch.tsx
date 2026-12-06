@@ -336,6 +336,9 @@ export function Dispatch() {
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
   const [residentToken, setResidentToken] = useState(returned?.residentToken ?? "");
+  const [previewToken, setPreviewToken] = useState("");
+  const letterTrigger = useRef<HTMLButtonElement | null>(null);
+  const letterScroll = useRef({ left: 0, top: 0 });
   const [showNext, setShowNext] = useState(false);
   const nextHeading = useRef<HTMLHeadingElement>(null);
   const impactHeading = useRef<HTMLHeadingElement>(null);
@@ -353,6 +356,8 @@ export function Dispatch() {
   const breakdown = Object.fromEntries(services.map(s => [s.id, drafts.reduce((sum, d) => sum + d.amounts[s.id], 0)])) as Record<Service, number>;
   const needsReview = households.filter(h => h.needs.length);
   const selected = dispatched.find(h => h.residentToken === residentToken) ?? dispatched.at(-1);
+  const previewIndex = tab === 1 ? dispatched.findIndex(h => h.residentToken === previewToken) : -1;
+  const preview = dispatched[previewIndex];
   const totals = program?.totals;
   const selectedEvents = program?.events.filter(e => e.rosterId === selected?.rosterId) ?? [];
   const nextHousehold = selected?.state === "ready" && selected.passStatus === "active" && !selected.replaced ? selected : undefined;
@@ -400,7 +405,14 @@ export function Dispatch() {
     return () => { cancelAnimationFrame(frame); clearTimeout(stop); };
   }, [tab, tabsKey]);
 
-  function go(next: number) { setImpact(false); setTab(next); setTabsKey(k => k + 1); focusView.current = true; }
+  function go(next: number) { setPreviewToken(""); setImpact(false); setTab(next); setTabsKey(k => k + 1); focusView.current = true; }
+  function closeLetterPreview() {
+    setPreviewToken("");
+    requestAnimationFrame(() => {
+      letterTrigger.current?.focus({ preventScroll: true });
+      window.scrollTo({ ...letterScroll.current, behavior: "instant" });
+    });
+  }
   function changePlan() { setReview(false); setConfirmed(false); setReviewError(""); setConfirmError(""); setDispatchError(undefined); setNotice(""); }
   function updateArea(list: Household[], next: MapPoint[][]) {
     setBoundaries(next); setAreaHouseholds(list); setIncluded(list.map(h => h.id)); setFocused(list[0]?.id ?? ""); setGenerateError("");
@@ -508,7 +520,11 @@ export function Dispatch() {
                 <td className="dispatch-code">{h.shortCode ?? "Not issued"}{h.replaced && <small>Replaced at a service desk</small>}</td>
                 <td><StateBadge household={h} /></td>
                 <td className="goa-table-number-column">{cad(sumOf(h.services, "available"), unfunded(h.state))}</td>
-                <td><GoabButton type="tertiary" size="compact" onClick={() => { setResidentToken(h.residentToken); go(3); }}>View letter</GoabButton></td>
+                <td onClickCapture={e => {
+                  // Capture the actual GoA shadow-DOM button, including on browsers that do not focus mouse clicks.
+                  letterTrigger.current = e.nativeEvent.composedPath().find((node): node is HTMLButtonElement => node instanceof HTMLButtonElement) ?? null;
+                  letterScroll.current = { left: window.scrollX, top: window.scrollY };
+                }}><GoabButton type="tertiary" size="compact" onClick={() => setPreviewToken(h.residentToken)}>View letter</GoabButton></td>
               </tr>)}</tbody>
             </table>
           </GoabTable>
@@ -781,6 +797,18 @@ export function Dispatch() {
       </div>
     </main>
     <DispatchFooter />
+    {preview && <GoabModal open heading={`${preview.firstName} · ${preview.rosterId}`}
+      maxWidth="850px" onClose={closeLetterPreview}
+      actions={<div className="dispatch-letter-navigation">
+        <GoabButton type="secondary" width="fit-content" ariaLabel="Previous household" disabled={previewIndex === 0}
+          onClick={() => setPreviewToken(dispatched[previewIndex - 1].residentToken)}>Previous</GoabButton>
+        <span role="status" aria-live="polite" aria-atomic="true">Letter {previewIndex + 1} of {dispatched.length}</span>
+        <GoabButton type="secondary" width="fit-content" ariaLabel="Next household" disabled={previewIndex === dispatched.length - 1}
+          onClick={() => setPreviewToken(dispatched[previewIndex + 1].residentToken)}>Next</GoabButton>
+      </div>}>
+      {/* A keyed, open-only letter clears credentials and handoffs between households and owns the only print copy. */}
+      <ResidentPass key={preview.residentToken} token={preview.residentToken} level={3} programId={programId} providers={() => go(4)} />
+    </GoabModal>}
     <GoabModal open={starting} heading="Start a new dispatch?" onClose={() => setStarting(false)}
       actions={<GoabButtonGroup alignment="end">
         <GoabButton type="secondary" onClick={() => setStarting(false)}>Keep this dispatch</GoabButton>

@@ -179,3 +179,146 @@ test('unready, expired and unavailable households never get an invalid next step
   await expect(page.getByRole('link', { name: 'Next: try this pass at checkout' })).toHaveCount(0);
   await expect(page.locator('main .dispatch-phone')).toHaveCount(0);
 });
+
+async function letterFixtures(page, beforePass = async () => {}) {
+  const programId = 'program_letter_preview_fixture';
+  const services = [{ id: 'groceries', label: 'Food & essentials', provider: 'Northfield Market', planned: 21000, allocated: 21000, spent: 0, available: 21000, status: 'active', validTo: '2099-01-01' }];
+  const households = ['Samir', 'Elise', 'Lin'].map((firstName, i) => ({
+    firstName, rosterId: `PINE-0${i + 1}`, residentToken: `resident_letter_fixture_${i}`, householdId: `hh_d_letter_fixture_${i}`,
+    shortCode: `TEST-000${i}`, delivery: 'digital', state: 'ready', passStatus: 'active', services,
+  }));
+  const residents = households.map((h, i) => ({
+    ...h, pin: String(i + 1).repeat(4), pass: { shortCode: h.shortCode, expiresAt: '2099-01-01', status: 'active', replaced: false },
+    qrSvg: '<svg xmlns="http://www.w3.org/2000/svg" width="232" height="232"/>', events: [], sources: { pass: 'ok', pay: 'ok' },
+  }));
+  await page.addInitScript(id => localStorage.setItem('lantern-dispatch-program', id), programId);
+  await page.route('**/api/config', route => route.fulfill({ json: { ai_mode: 'rules', pass_url: url.pass, pay_url: url.pay } }));
+  await page.route('**/api/dispatch/**', async route => {
+    const request = route.request(), path = new URL(request.url()).pathname;
+    if (path.endsWith('/program') && request.method() === 'GET') return route.fulfill({ json: {
+      id: programId, complete: true, households, events: [], sources: { pass: 'ok', pay: 'ok' },
+      totals: { planned: 63000, allocated: 63000, spent: 0, available: 63000, byService: services },
+    } });
+    if (path.includes('/passes/') && request.method() === 'GET') {
+      const index = households.findIndex(h => path.endsWith(`/${h.residentToken}`));
+      expect(index).toBeGreaterThanOrEqual(0);
+      await beforePass(index);
+      return route.fulfill({ json: residents[index] });
+    }
+    if (path.endsWith('/handoff') && request.method() === 'POST') {
+      const body = request.postDataJSON(), h = households.find(h => h.residentToken === body.residentToken);
+      expect(h).toBeTruthy();
+      return route.fulfill({ json: {
+        url: body.target === 'claim' ? `${url.pass}/claim/${h.residentToken}` :
+          `${url.pay}/#dispatch_code=${h.shortCode}&category=groceries&continuation=${body.continuation}`,
+        qrSvg: '<svg xmlns="http://www.w3.org/2000/svg" width="176" height="176"/>',
+      } });
+    }
+    throw new Error(`Unexpected fixture request: ${request.method()} ${path}`);
+  });
+  return { households, residents, programId };
+}
+
+for (const width of [1440, 390]) {
+  test(`table letters browse in a dialog without leaving Government at ${width}px`, async ({ page }) => {
+    test.skip(!local, 'Letter fixtures never access live records.');
+    await page.setViewportSize({ width, height: 900 });
+    const { households, residents, programId } = await letterFixtures(page);
+    await page.goto(`${app}/dispatch`);
+    await expectGovernmentOrder(page);
+    const table = page.getByRole('region', { name: 'Dispatched households', exact: true });
+    const trigger = table.getByRole('button', { name: 'View letter', exact: true }).first();
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.focus();
+    const scroll = await page.evaluate(() => scrollY);
+    const history = await page.evaluate(() => window.history.length);
+    await page.keyboard.press('Enter');
+    const modal = page.locator('goa-modal').filter({ has: page.getByRole('dialog') });
+    await expect(page.getByRole('dialog', { name: 'Samir · PINE-01', exact: true })).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Previous household', exact: true })).toBeDisabled();
+    const previousBox = await modal.getByRole('button', { name: 'Previous household', exact: true }).boundingBox();
+    const nextBox = await modal.getByRole('button', { name: 'Next household', exact: true }).boundingBox();
+    expect(previousBox.y).toBeCloseTo(nextBox.y, 0);
+    let currentIndex = 0;
+    for (const index of [0, 1, 2, 1, 0]) {
+      if (index !== currentIndex) {
+        await modal.getByRole('button', { name: index > currentIndex ? 'Next household' : 'Previous household', exact: true }).click();
+      }
+      currentIndex = index;
+      await expect(modal.locator('.dispatch-letter-navigation [role="status"]')).toHaveText(`Letter ${index + 1} of 3`);
+      await expect(modal.locator('.dispatch-pass-codes dd').nth(0)).toHaveText(households[index].shortCode);
+      await expect(modal.locator('.dispatch-pass-codes dd').nth(1)).toHaveText(residents[index].pin);
+      await expect(modal.locator('.dispatch-phone')).toContainText('Apple Wallet or Google Wallet');
+      await expect(modal.getByRole('link', { name: 'Open on this device', exact: true })).toHaveAttribute('href', `${url.pass}/claim/${households[index].residentToken}`);
+      await expect(modal.locator('.dispatch-partner-qr figcaption')).toHaveText('For partners to scan');
+      await expect(modal.getByRole('link', { name: 'Next: try this pass at checkout', exact: true })).toHaveAttribute('href', new RegExp(`dispatch_code=${households[index].shortCode}`));
+      await expect(page.locator('.dispatch-print-root')).toHaveCount(1);
+      await expect(page.locator('.dispatch-print-root .dispatch-pass-codes dd').nth(0)).toHaveText(households[index].shortCode);
+      expect(await modal.locator('.dispatch-resident').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if (index === 1) await snapshot(page, `letter-dialog-${width}`);
+      if (index === 2) await expect(modal.getByRole('button', { name: 'Next household', exact: true })).toBeDisabled();
+    }
+    await page.evaluate(() => { window.__printCount = 0; window.print = () => { window.__printCount++; }; });
+    await modal.getByRole('button', { name: 'Print letter', exact: true }).click();
+    expect(await page.evaluate(() => window.__printCount)).toBe(1);
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.dispatch-print-root')).toBeVisible();
+    await expect(page.locator('.dispatch-app')).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    for (let i = 0; i < 15; i++) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.activeElement?.closest('goa-modal')?.open)).toBe('true');
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('.dispatch-print-root')).toHaveCount(0);
+    expect(await page.evaluate(() => scrollY)).toBeCloseTo(scroll, 0);
+    expect(await page.evaluate(() => window.history.length)).toBe(history);
+    await expect(page.getByRole('heading', { name: 'Government planning', exact: true })).toBeVisible();
+    await expectGovernmentOrder(page);
+    await trigger.click();
+    await expect(modal.locator('.dispatch-pass-codes dd').nth(0)).toHaveText(households[0].shortCode);
+    await modal.getByTestId('modal-close-button').click();
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('.dispatch-print-root')).toHaveCount(0);
+    // The guided action still changes to Resident, not to the table's preview dialog.
+    await page.getByRole('button', { name: "Next: open Lin's pass", exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your household. One pass.', exact: true })).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('main .dispatch-pass-codes dd').nth(0)).toHaveText(households[2].shortCode);
+    await expect(page.locator('.dispatch-print-root')).toHaveCount(1);
+    expect(await page.evaluate(() => localStorage.getItem('lantern-dispatch-program'))).toBe(programId);
+    await page.goto(`${app}/dispatch/pass/${households[0].residentToken}`);
+    await expect(page.locator('main .dispatch-pass-codes dd').nth(0)).toHaveText(households[0].shortCode);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+}
+
+test('letter navigation clears old credentials during loading and ignores a late household response', async ({ page }) => {
+  test.skip(!local, 'Letter fixtures never access live records.');
+  let release, reached;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const requested = new Promise(resolve => { reached = resolve; });
+  await letterFixtures(page, async index => { if (index === 1) { reached(); await blocked; } });
+  await page.goto(`${app}/dispatch`);
+  await page.getByRole('region', { name: 'Dispatched households', exact: true }).getByRole('button', { name: 'View letter', exact: true }).first().click();
+  const modal = page.locator('goa-modal').filter({ has: page.getByRole('dialog') });
+  await expect(modal.locator('.dispatch-pass-codes dd').nth(1)).toHaveText('1111');
+  await modal.getByRole('button', { name: 'Next household', exact: true }).click();
+  await requested;
+  await expect(modal).toContainText('Loading the household pass');
+  await expect(modal.locator('.dispatch-pass, .dispatch-phone, .dispatch-next')).toHaveCount(0);
+  await expect(page.locator('.dispatch-print-root')).toHaveCount(0);
+  await modal.getByRole('button', { name: 'Previous household', exact: true }).click();
+  await expect(modal.locator('.dispatch-pass-codes dd').nth(1)).toHaveText('1111');
+  const response = page.waitForResponse(r => r.url().endsWith('/passes/resident_letter_fixture_1'));
+  release();
+  await response;
+  await expect(modal.locator('.dispatch-pass-codes dd').nth(1)).toHaveText('1111');
+  await expect(page.locator('.dispatch-print-root .dispatch-pass-codes dd').nth(1)).toHaveText('1111');
+  await modal.getByRole('button', { name: 'Next household', exact: true }).click();
+  await expect(modal.locator('.dispatch-pass-codes dd').nth(1)).toHaveText('2222');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dispatch-print-root')).toHaveCount(0);
+});

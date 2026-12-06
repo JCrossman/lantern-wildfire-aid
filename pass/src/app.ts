@@ -306,6 +306,24 @@ export function createApp(options: Options) {
     const room = await lodging(h, funds);
     res.json({ household: h, pass: pass ?? null, qr_svg: pass ? await QRCode.toString(pass.code, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) : null, ledger: funds, lodging: room, read_only: session(req)?.readOnly ?? false, simulated: true });
   }));
+  app.get("/api/pass/:householdId/letter", wrap(async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const id = String(req.params.householdId);
+    // A letter can reopen the full holder session, so PIN-only read access must not grant it.
+    if (!owner(req, id, true)) { res.status(403).json({ error: "Open the original household letter to continue." }); return; }
+    if (!store.household(id)?.dispatch) { res.status(404).json({ error: "This pass has no dispatch letter." }); return; }
+    try {
+      const base = options.appUrl ?? "http://localhost:4001";
+      const value = await neighbour(`${base}/api/internal/dispatch/households/${encodeURIComponent(id)}/letter`);
+      if (!value || typeof value !== "object" || !("householdId" in value) || value.householdId !== id || !("residentToken" in value) || typeof value.residentToken !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(value.residentToken)) throw new Error("Invalid household letter response");
+      let url = new URL(`/dispatch/pass/${value.residentToken}?next=checkout`, base).href;
+      if (options.gate) url = appendAccessGrant(url, options.gate.issueGrant(url, 600));
+      res.json({ url });
+    } catch (error) {
+      console.warn("Lantern Pass household letter unavailable:", error instanceof Error ? error.message : "Unknown upstream error");
+      res.status(503).json({ error: "Your household letter could not be opened. Try again, or use the letter you received. Your pass and funds are unchanged." });
+    }
+  }));
   app.post("/api/printed/unlock", (req, res) => {
     const pass = activePass(req.body.code, res);
     if (!pass) return;
@@ -344,8 +362,15 @@ export function createApp(options: Options) {
     const h = store.household(pass.household_id)!;
     store.log(h, role, `${role} desk (simulated)`, `${role[0].toUpperCase() + role.slice(1)} desk checked your pass.`);
     const view = store.scope(h, role);
-    if (role === "reception") { res.json({ ...view, lodging: await lodging(h) }); return; }
-    res.json(view);
+    const item = roleService[role];
+    let checkout: { url: string; category: string } | undefined;
+    if (h.dispatch && isDispatchService(item) && h.entitlements.some(e => e.service === item && e.status !== "not_eligible")) {
+      const destination = new URL(options.payUrl ?? "http://localhost:4003");
+      destination.hash = new URLSearchParams({ dispatch_code: pass.short_code, category: item, continuation: randomBytes(16).toString("hex"), return_view: "desk" }).toString();
+      const url = destination.href;
+      checkout = { category: item, url: options.gate ? appendAccessGrant(url, options.gate.issueGrant(url, 600)) : url };
+    }
+    res.json({ ...view, ...(role === "reception" ? { lodging: await lodging(h) } : {}), ...(checkout ? { checkout } : {}) });
   }));
   app.post("/api/desk/upgrade", (req, res) => {
     if (session(req)?.role !== "reception") { res.status(403).json({ error: "Only reception can verify a pass." }); return; }

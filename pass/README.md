@@ -57,6 +57,7 @@ The shared contract is in [`docs/contract.md`](../docs/contract.md).
 - `/pass/:householdId`: owner-only support, category balances, total, opaque QR and activity. Polls every three seconds while visible and refreshes on return to the tab.
 - `/p/:code`: no household information until a correct PIN; creates a read-only session. Print view omits medication, activity and allowances; **keep the PIN separate from the paper pass**.
 - `/desk` and `/scan`: simulated role sign-in, bundled `jsQR` camera reader, manual fallback and role-scoped claims. Camera pixels stay in the browser; no video/photo uploads.
+- Funded dispatch lodging/pharmacy support offers a matching Lantern Pay checkout instead of an impossible desk claim. The handoff contains only the opaque short code, category and return marker, never a household PIN or private letter. Checkout returns the same code and role to `/desk`; rechecking shows current support.
 - `/oidc/authorize`, `/oidc/token`, `/oidc/userinfo`: OIDC-shaped simulation with one-time short-lived authorization codes, not an actual identity provider.
 - `GET /healthz`: service readiness.
 - `POST /api/admin/reset`: re-read seeds and invalidate passes/sessions; service secret required. Answers `409` while PostgreSQL storage is in use.
@@ -116,6 +117,8 @@ Deployments for this flow must preserve the existing Pass state file and Wallet 
 ## Emergency dispatch
 
 The dispatch portal (`lantern-app`) creates real households here through two service-secret endpoints described in [`docs/contract.md`](../docs/contract.md#dispatch-additive). Each dispatched household gets an ordinary pass: the same QR, short code, PIN lockout, desk checks, Wallet options and printed access as any other. Dispatch sends no medical details; only non-medical accessibility needs reach Pass. A dispatched pass is valid for 30 days.
+
+The full holder can continue from the web pass to that same household's checkout choices without finding the original browser tab. `GET /api/pass/:householdId/letter` looks up the existing letter through App's service-secret-protected `GET /api/internal/dispatch/households/:id/letter`, validates the returned household and token, and returns a fixed-origin App link with a short-lived gate grant. It creates no pass, funding or ledger entry. PIN-only read-only sessions and other households cannot obtain the letter. An unavailable or mismatched response gives a retryable error, never a different demo household. The private letter remains the source of the PIN; partners receive only the pass QR and category-relevant checkout details.
 
 ## Government of Alberta design
 

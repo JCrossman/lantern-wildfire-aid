@@ -297,6 +297,8 @@ function YourPass({ householdId }: { householdId: string }) {
   const [closing, setClosing] = useState(false);
   const [wallet, setWallet] = useState({ apple: false, google: false });
   const [walletError, setWalletError] = useState(false);
+  const [openingLetter, setOpeningLetter] = useState(false);
+  const [letterError, setLetterError] = useState("");
   const inFlight = useRef(false);
   const refresh = useCallback(async () => {
     if (inFlight.current) return;
@@ -337,6 +339,13 @@ function YourPass({ householdId }: { householdId: string }) {
     setBusy(true);
     try { await api(`/api/pass/${data.pass.id}/revoke`, {}); setClosing(false); await refresh(); }
     catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+  async function continueWithPass() {
+    setOpeningLetter(true); setLetterError("");
+    try {
+      const next = await api<{ url: string }>(`/api/pass/${encodeURIComponent(householdId)}/letter`);
+      location.assign(next.url);
+    } catch (e) { setLetterError(errorText(e)); setOpeningLetter(false); }
   }
   if (!data) return <main id="main" className="public-page"><h1>{t("Your pass", "Votre laissez-passer")}</h1><ErrorNotice message={error} /><p role="status">{t("Opening your support...", "Ouverture de votre aide...")}</p><a href="/signin">{t("Back to sign-in", "Retour à la connexion")}</a></main>;
   const h = data.household;
@@ -379,6 +388,12 @@ function YourPass({ householdId }: { householdId: string }) {
         {!wallet.apple && !wallet.google && <p className="small" role="status">{walletError ? t("Wallet status is unavailable. Use your web pass or printed pass, or reload this page to try again.", "Le statut Wallet est indisponible. Utilisez votre laissez-passer Web ou imprimé, ou rechargez la page.") : t("Wallet setup is in progress. Your web pass and printed pass work now.", "La configuration Wallet est en cours. Les versions Web et imprimée fonctionnent.")}</p>}
         <details className="no-print"><summary>{t("Use your code without a camera", "Utiliser le code sans caméra")}</summary><p>{t("Ask the desk to enter your short code, or copy the full code.", "Demandez au personnel d'entrer votre code court ou copiez le code complet.")}</p><code className="full-code">{data.pass.code}</code><p><a href={`/p/${encodeURIComponent(data.pass.short_code)}`}>{t("Open printed-pass PIN page", "Ouvrir la page du NIP")}</a></p></details>
       </div>
+    </section>}
+    {dispatched && data.pass && !data.read_only && <section className="no-print pass-continuation">
+      <h2>{t("Next: use your support", "Ensuite : utilisez votre aide")}</h2>
+      <p>{t("Ready to try a provider's role? Choose groceries, pharmacy or another funded service for this same household. The checkout choices open with your private letter and PIN; after the purchase, see the updated balance.", "Prêt à essayer le rôle d'un partenaire ? Choisissez l'épicerie, la pharmacie ou une autre aide financée pour ce même ménage. Les choix de caisse s'ouvrent avec votre lettre privée et votre NIP; après l'achat, consultez le solde actualisé.")}</p>
+      <GoabButton disabled={openingLetter} onClick={() => void continueWithPass()}>{openingLetter ? t("Opening checkout choices...", "Ouverture des choix de caisse...") : t("Choose support for checkout", "Choisir l'aide pour la caisse")}</GoabButton>
+      <ErrorNotice message={letterError} />
     </section>}
     <section className="funds-panel no-print" aria-labelledby="funds-title">
       <h2 id="funds-title">{t("Your available funds", "Vos fonds disponibles")}</h2>
@@ -470,18 +485,37 @@ function ReadableView({ value, field = "" }: { value: unknown; field?: string })
   const t = useWords();
   const names: Record<string, [string, string]> = { size: ["People in household", "Personnes du ménage"], accessibility: ["Accessibility needs", "Besoins d'accessibilité"], lodging: ["Lodging", "Hébergement"], status: ["Status", "Statut"], host_first_name: ["Host first name", "Prénom de l'hôte"], source: ["Information source", "Source"], meals: ["Meals", "Repas"], claimed_count: ["Claims recorded", "Demandes enregistrées"], dietary_notes: ["Dietary notes", "Besoins alimentaires"], identity_verified: ["Identity verified (simulated)", "Identité vérifiée (simulation)"], eligibility_verified: ["Eligibility verified (simulated)", "Admissibilité vérifiée (simulation)"], allowances_issued: ["Allowance marked issued", "Allocation marquée comme accordée"], medication_list: ["Shared medications (patient-reported, unverified)", "Médicaments partagés (non vérifiés)"], verified_evacuee: ["Evacuee verified (simulated)", "Évacuation vérifiée (simulation)"], name: ["Name", "Nom"], verified: ["Clinically verified", "Vérification clinique"], safe_checkin: ["Safe check-in", "Nouvelles aux proches"], consented: ["Holder agreed to share", "Accord de la personne"], audience: ["Share only with", "Partager seulement avec"], region: ["Region (not an address)", "Région (pas une adresse)"] };
   if (Array.isArray(value)) return value.length ? <ul>{value.map((item, i) => <li key={i}><ReadableView value={item} field={field} /></li>)}</ul> : <span>{t("None shared", "Aucun renseignement partagé")}</span>;
-  if (value !== null && typeof value === "object") return <dl className="scoped-fields">{Object.entries(value).filter(([key]) => !["simulated", "medical_advice"].includes(key)).map(([key, v]) => <div key={key}><dt>{names[key] ? t(...names[key]) : key.replaceAll("_", " ")}</dt><dd><ReadableView value={v} field={key} /></dd></div>)}</dl>;
+  if (value !== null && typeof value === "object") return <dl className="scoped-fields">{Object.entries(value).filter(([key]) => !["simulated", "medical_advice", "checkout"].includes(key)).map(([key, v]) => <div key={key}><dt>{names[key] ? t(...names[key]) : key.replaceAll("_", " ")}</dt><dd><ReadableView value={v} field={key} /></dd></div>)}</dl>;
   if (typeof value === "boolean") return <span>{value ? t("Yes", "Oui") : t("No", "Non")}</span>;
   if (field === "status") return <Status value={String(value)} />;
   return <span>{value === null ? t("Not shared", "Non partagé") : String(value).replaceAll("_", " ")}</span>;
 }
 function Desk() {
   const t = useWords(); const lang = useContext(LanguageContext);
-  const [role, setRole] = useState<Role>("reception");
+  const [returned] = useState<{ code: string; role: Role } | undefined>(() => {
+    const params = new URLSearchParams(location.hash.slice(1)), code = params.get("checkout_code"), role = params.get("checkout_role");
+    if (code && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code) && (role === "reception" || role === "pharmacy")) {
+      history.replaceState(null, "", location.pathname + location.search);
+      return { code, role };
+    }
+    return undefined;
+  });
+  const [role, setRole] = useState<Role>(returned?.role ?? "reception");
   const [signedIn, setSignedIn] = useState(false);
-  const [code, setCode] = useState(""); const [view, setView] = useState<Record<string, unknown> | null>(null);
+  type DeskView = Record<string, unknown> & { checkout?: { url: string; category: string } };
+  const [code, setCode] = useState(returned?.code ?? ""); const [view, setView] = useState<DeskView | null>(null);
+  const checkout = view?.checkout;
   const [verifiedCode, setVerifiedCode] = useState("");
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const errorFocus = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = error ? errorFocus.current : view ? resultHeading.current : null;
+    if (!target) return;
+    target.style.scrollMarginTop = `${(document.querySelector(".desk-heading")?.getBoundingClientRect().height ?? 0) + 32}px`;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "start" });
+  }, [view, error]);
   const acceptCode = useCallback((value: string) => { setCode(value); setView(null); setVerifiedCode(""); }, []);
   async function login() {
     setBusy(true); setError(""); setView(null);
@@ -489,7 +523,7 @@ function Desk() {
   }
   async function verify() {
     setBusy(true); setError(""); setNotice(""); setView(null); setVerifiedCode("");
-    try { const result = await api<Record<string, unknown>>("/api/desk/verify", { code: code.trim(), role }); setView(result); setVerifiedCode(code.trim()); }
+    try { const result = await api<DeskView>("/api/desk/verify", { code: code.trim(), role }); setView(result); setVerifiedCode(code.trim()); }
     catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   }
   async function claim() {
@@ -504,11 +538,17 @@ function Desk() {
   }
   return <GoabWorkspaceLayout pageHeader={<div className="desk-heading"><h1>{t("Staff desk", "Poste du personnel")}</h1><p>{t("A small view. Only what this desk needs.", "Seulement les renseignements nécessaires à ce poste.")}</p></div>} sideMenu={<nav className="desk-nav" aria-label={t("Desk navigation", "Navigation du poste")}><strong>Lantern Pass</strong><a href="/signin">{t("Resident sign-in", "Connexion résident")}</a><a href="/desk" aria-current="page">{t("Scan a pass", "Scanner un laissez-passer")}</a><p>{t("All roles are simulated. Do not use real personal information.", "Tous les rôles sont simulés. N'utilisez aucune donnée personnelle réelle.")}</p></nav>}>
     <div id="main" className="desk-content">
+      {returned && <p>{t("Back from checkout. The same pass code is ready below. Use this role, then check the pass to see its current support.", "De retour de la caisse. Le même code est prêt ci-dessous. Utilisez ce rôle, puis vérifiez le laissez-passer pour voir l'aide actuelle.")}</p>}
       <section className="desk-role"><h2>{t("Your desk role (simulated)", "Votre rôle (simulation)")}</h2><label htmlFor="role">{t("Choose a role", "Choisir un rôle")}</label><select id="role" value={role} onChange={e => { setRole(e.target.value as Role); setSignedIn(false); setView(null); setVerifiedCode(""); setNotice(""); }}>{Object.entries(roleLabels).map(([key, labels]) => <option key={key} value={key}>{labels[lang === "fr" ? 1 : 0]}</option>)}</select><GoabButton disabled={busy} onClick={login}>{signedIn ? t("Signed in", "Connecté") : t("Use this role", "Utiliser ce rôle")}</GoabButton></section>
-      <ErrorNotice message={error} />
+      {error && <div ref={errorFocus} tabIndex={-1}><ErrorNotice message={error} /></div>}
       {notice && <div role="status"><Notice type="success" heading={t("Recorded", "Enregistré")}>{notice}</Notice></div>}
       {signedIn && <section className="scan-area"><h2>{t("Scan or enter a pass code", "Scanner ou entrer un code")}</h2><Scanner onCode={acceptCode} /><GoabFormItem label={t("Pass code", "Code du laissez-passer")} helpText={t("Enter XXXX-XXXX or the full LP1. code.", "Entrez XXXX-XXXX ou le code LP1. complet.")}><GoabInput name="code" value={code} width="100%" maxLength={128} ariaLabel={t("Pass code", "Code du laissez-passer")} onChange={d => acceptCode(d.value)} /></GoabFormItem><GoabButton disabled={busy || !code.trim()} onClick={verify}>{busy ? t("Checking...", "Vérification...") : t("Check pass", "Vérifier le laissez-passer")}</GoabButton></section>}
-      {view && <section className="desk-result" aria-live="polite"><h2>{roleLabels[role][lang === "fr" ? 1 : 0]}</h2><p>{t("This check is now visible to the holder. No other desk's information is shown.", "La personne peut voir cette consultation. Aucun renseignement d'un autre poste n'est affiché.")}</p><ReadableView value={view} />{role === "pharmacy" && <Notice type="important" heading={t("A pharmacist must review this", "Un pharmacien doit vérifier")}>{t("Patient-reported and unverified. This pass does not give medical advice or authorize treatment.", "Déclaré par la personne et non vérifié. Ce laissez-passer ne donne pas de conseil médical et n'autorise aucun traitement.")}</Notice>}<GoabButton disabled={busy} onClick={claim}>{role === "pharmacy" ? t("Record pharmacist review", "Enregistrer la vérification") : t("Record support provided", "Enregistrer l'aide fournie")}</GoabButton></section>}
+      {view && <section className="desk-result" aria-live="polite"><h2 ref={resultHeading} tabIndex={-1}>{roleLabels[role][lang === "fr" ? 1 : 0]}</h2><p>{t("This check is now visible to the holder. No other desk's information is shown.", "La personne peut voir cette consultation. Aucun renseignement d'un autre poste n'est affiché.")}</p><ReadableView value={view} />{role === "pharmacy" && <Notice type="important" heading={t("A pharmacist must review this", "Un pharmacien doit vérifier")}>{t("Patient-reported and unverified. This pass does not give medical advice or authorize treatment.", "Déclaré par la personne et non vérifié. Ce laissez-passer ne donne pas de conseil médical et n'autorise aucun traitement.")}</Notice>}
+        {checkout ? <>
+          <p>{t("This support is funded. Continue to the matching provider checkout with this same pass; the resident enters their PIN there. No desk claim or charge has been made.", "Cette aide est financée. Continuez à la caisse du partenaire avec ce même laissez-passer; la personne y entre son NIP. Aucun achat ni aucune demande d'aide n'a été enregistré.")}</p>
+          <GoabButton onClick={() => location.assign(checkout.url)}>{checkout.category === "lodging" ? t("Open lodging checkout", "Ouvrir la caisse d'hébergement") : t("Open pharmacy checkout", "Ouvrir la caisse de pharmacie")}</GoabButton>
+        </> : <GoabButton disabled={busy} onClick={claim}>{role === "pharmacy" ? t("Record pharmacist review", "Enregistrer la vérification") : t("Record support provided", "Enregistrer l'aide fournie")}</GoabButton>}
+      </section>}
       {view && role === "reception" && <section className="reception-verify"><h3>{t("Verify this pass at reception", "Vérifier le laissez-passer à l'accueil")}</h3><p>{t("After your simulated identity check, mark the pass as desk-verified. This does not decide eligibility or add funds.", "Après la vérification simulée, marquez le laissez-passer comme vérifié. Cela ne décide pas l'admissibilité et n'ajoute aucun fonds.")}</p><GoabButton type="secondary" disabled={busy} onClick={upgrade}>{t("Mark pass verified (simulated)", "Marquer comme vérifié (simulation)")}</GoabButton></section>}
     </div>
   </GoabWorkspaceLayout>;

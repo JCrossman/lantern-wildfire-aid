@@ -35,6 +35,49 @@ beforeEach(() => {
 });
 
 describe("government dispatch issues real Lantern Pass records", () => {
+  it("continues the full holder to only their own letter, never a PIN-only viewer or another household", async () => {
+    const fetcher = vi.fn(async (_url: string | URL | Request, _options?: RequestInit) =>
+      new Response(JSON.stringify({ householdId: body().household_id, residentToken: "resident_letter_1234567890" })));
+    const docs = new MemoryDocStore();
+    const { service, app } = await instance(docs, null, fetcher as typeof fetch);
+    const issued = await service("/api/internal/dispatch/households").send(body()).expect(201);
+    const path = `/api/pass/${body().household_id}/letter`;
+    await request(app).get(path).expect(403);
+    const holder = request.agent(app);
+    await holder.post("/api/claim").send({ secret: claimSecret }).expect(200);
+    const writes = docs.writes;
+    const link = await holder.get(path).expect(200);
+    expect(link.body.url).toBe("http://localhost:4001/dispatch/pass/resident_letter_1234567890?next=checkout");
+    expect(link.headers["cache-control"]).toContain("no-store");
+    expect(docs.writes).toBe(writes);
+    expect(fetcher).toHaveBeenCalledWith(`http://localhost:4001/api/internal/dispatch/households/${body().household_id}/letter`,
+      expect.objectContaining({ headers: { "x-lantern-service-secret": secret } }));
+    await holder.get("/api/pass/hh_d_someoneelse/letter").expect(403);
+    const printed = request.agent(app);
+    await printed.post("/api/printed/unlock").send({ code: issued.body.pass.code, pin: body().pin }).expect(200);
+    await printed.get(path).expect(403);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    { householdId: "hh_d_someoneelse", residentToken: "resident_letter_1234567890" },
+    { householdId: body().household_id, residentToken: "https://untrusted.example" },
+    null,
+  ])("does not substitute an invalid or different household letter", async value => {
+    const { service, app } = await instance(undefined, null, (async () => new Response(JSON.stringify(value))) as typeof fetch);
+    await service("/api/internal/dispatch/households").send(body()).expect(201);
+    const holder = request.agent(app);
+    await holder.post("/api/claim").send({ secret: claimSecret }).expect(200);
+    const result = await holder.get(`/api/pass/${body().household_id}/letter`).expect(503);
+    expect(result.body.url).toBeUndefined();
+    expect(result.body.error).toContain("Your pass and funds are unchanged");
+  });
+  it("gives the holder a recoverable error when their letter service is offline", async () => {
+    const { service, app } = await instance();
+    await service("/api/internal/dispatch/households").send(body()).expect(201);
+    const holder = request.agent(app);
+    await holder.post("/api/claim").send({ secret: claimSecret }).expect(200);
+    await holder.get(`/api/pass/${body().household_id}/letter`).expect(503);
+  });
   it("issues once, replays a retry without a second pass or PIN change, and refuses different details", async () => {
     const { service, store, app } = await instance();
     await request(app).post("/api/internal/dispatch/households").send(body()).expect(401);
@@ -80,6 +123,14 @@ describe("government dispatch issues real Lantern Pass records", () => {
     const issued = await service("/api/internal/dispatch/households").send(body()).expect(201);
     const desk = request.agent(app);
     await desk.post("/api/desk/login").send({ role: "reception" }).expect(200);
+    const verified = await desk.post("/api/desk/verify").send({ role: "reception", code: issued.body.pass.code }).expect(200);
+    const checkout = new URL(verified.body.checkout.url);
+    expect(checkout.origin).toBe("http://localhost:4003");
+    expect(Object.fromEntries(new URLSearchParams(checkout.hash.slice(1)))).toEqual({
+      dispatch_code: issued.body.pass.short_code, category: "lodging", return_view: "desk", continuation: expect.any(String),
+    });
+    expect(JSON.stringify(verified.body)).not.toMatch(/4826|claim_secret|residentToken|medication_list/);
+    await desk.post("/api/desk/verify").send({ role: "pharmacy", code: issued.body.pass.code }).expect(403);
     const claim = await desk.post("/api/desk/claim").send({ role: "reception", code: issued.body.pass.code, item: "lodging" }).expect(409);
     expect(claim.body.error).toContain("Lantern Pay");
     const status = async () => (await request(app).get("/api/pass/hh_d_abc123def456").set("x-lantern-service-secret", secret).expect(200)).body.lodging;
@@ -88,6 +139,20 @@ describe("government dispatch issues real Lantern Pass records", () => {
     expect(await status()).toEqual({ status: "in_progress", source: "live" });
     remaining = 0; clock += 5000;
     expect(await status()).toMatchObject({ status: "done" });
+  });
+  it("offers only the signed-in desk's allocated checkout, without making a claim", async () => {
+    const { service, app, store } = await instance();
+    const issued = await service("/api/internal/dispatch/households").send(body({ services: ["pharmacy"] })).expect(201);
+    const desk = request.agent(app);
+    await desk.post("/api/desk/login").send({ role: "pharmacy" }).expect(200);
+    const checked = await desk.post("/api/desk/verify").send({ role: "pharmacy", code: issued.body.pass.code }).expect(200);
+    const params = new URLSearchParams(new URL(checked.body.checkout.url).hash.slice(1));
+    expect(params.get("category")).toBe("pharmacy");
+    expect(params.get("dispatch_code")).toBe(issued.body.pass.short_code);
+    expect(store.state.claims).toEqual([]);
+    await desk.post("/api/desk/login").send({ role: "reception" }).expect(200);
+    const other = await desk.post("/api/desk/verify").send({ role: "reception", code: issued.body.pass.code }).expect(200);
+    expect(other.body.checkout).toBeUndefined();
   });
   it("reports pass state and scan events to the program office, never medical details", async () => {
     const { service } = await instance();

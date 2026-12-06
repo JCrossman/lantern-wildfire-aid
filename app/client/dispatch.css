@@ -204,3 +204,5 @@
   .dispatch-print-root { display: block; }
   .dispatch-print-root .dispatch-pass { box-shadow: none; border-color: #333; }
 }
+.dispatch-service-choice { display: grid; gap: 8px; margin-bottom: 16px; }
+.dispatch-service-choice select { width: 100%; min-width: 0; }

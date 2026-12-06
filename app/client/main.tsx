@@ -10,7 +10,7 @@ import type { AidRecord, AidType, Match } from "../server/model";
 import type { Outcome, Store } from "../server/store";
 import { redact } from "../server/privacy";
 import { followUp, type MissingField } from "./conversation";
-import { clearChat, loadChat, NextSteps, PassPreview, saveChat, YourPass, type ChatMessage } from "./outcome";
+import { agreementStatus, clearChat, loadChat, NextSteps, OutcomeRefreshStatus, PassPreview, RequestReference, saveChat, useOutcomeUpdates, YourPass, type ChatMessage } from "./outcome";
 import { Dispatch, DispatchPassPage, DispatchProviderPage } from "./Dispatch";
 import { Explainer } from "./Explainer";
 
@@ -237,7 +237,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
     if (messages.at(-1)?.role !== "you" && latest) latest.scrollIntoView({ block: "start" });
     else end.current?.scrollIntoView({ block: "nearest" });
   }, [messages.length, confirmed]);
-  useEffect(() => { if (confirmed && outcome && messages.at(-1)?.kind === "confirmed") next.current?.scrollIntoView({ block: "start" }); }, [confirmed, outcome, messages]);
+  useEffect(() => { if (confirmed && messages.at(-1)?.kind === "confirmed") next.current?.scrollIntoView({ block: "start" }); }, [confirmed, messages]);
   useEffect(() => () => speech.current?.stop(), []);
   // Focus after React has rendered the edit composer; GoA button events can flush late.
   useEffect(() => { if (editing) composer.current?.focus(); }, [editing]);
@@ -245,14 +245,10 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
     if (!record && !messages.length) return;
     saveChat({ messages, record, token, nextField, confirmed, outcome });
   }, [messages, record, token, nextField, confirmed, outcome]);
-  // A reload keeps the conversation; refresh the outcome so a coordinator's step since then shows up.
-  useEffect(() => {
-    if (!saved?.confirmed || !saved.record) return;
-    fetch(`/api/intake/${saved.record.id}/outcome`, { headers: { "x-lantern-intake-token": saved.token } }).then(async response => {
-      if (response.status === 403 || response.status === 404) { restart(); setError(fr ? "La démo a été réinitialisée : votre demande précédente n'est plus conservée." : "The demo was reset, so your earlier request is no longer stored."); return; }
-      if (response.ok) setOutcome(await response.json() as Outcome);
-    }).catch(() => { /* keep the last known outcome */ });
-  }, [saved]);
+  const updatesPaused = useOutcomeUpdates({
+    recordId: record?.id, token, enabled: confirmed, onOutcome: setOutcome,
+    onGone: () => { restart(); setError(fr ? "La démo a été réinitialisée : votre demande précédente n'est plus conservée." : "The demo was reset, so your earlier request is no longer stored."); },
+  });
   function restart() {
     clearChat(); setMessages([]); setRecord(undefined); setToken(""); setNextField(null); setOutcome(undefined);
     setConfirmed(false); setEditing(false); setText(""); setError("");
@@ -357,13 +353,14 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
       </form>}
     </>}
     {confirmed && outcome && <div className="conversation-outcome" ref={next}>
+      <OutcomeRefreshStatus paused={updatesPaused} lang={lang} />
       <NextSteps outcome={outcome} lang={lang} />
       <PassPreview outcome={outcome} lang={lang} />
       <div className="outcome-actions">
         {!offer && <a href="/your-pass">{fr ? "Voir le suivi de votre demande" : "View your request status"}</a>}
         <button className="text-button" type="button" onClick={restart}>{fr ? "Commencer une nouvelle conversation" : "Start a new conversation"}</button>
       </div>
-      <p className="muted">{fr ? "Votre demande attend une vérification humaine. Aucun laissez-passer financé ni aucune réservation n'a été créé. Si vous avez reçu une lettre du gouvernement, ouvrez le lien de cette lettre pour votre aide." : "Your request is awaiting human review. It has not issued a funded pass or booked a stay. If you received a government support letter, use the link in that letter for your household's support."}</p>
+      <p className="muted">{fr ? "Ceci est le suivi de votre demande, pas un laissez-passer financé ni une réservation. Si vous avez reçu une lettre du gouvernement, ouvrez le lien de cette lettre pour votre aide." : "This is your request status, not a funded pass or a booking. If you received a government support letter, use the link in that letter for your household's support."}</p>
     </div>}
     <div ref={end} />
   </main>;
@@ -415,19 +412,19 @@ function Board() {
     </dl>
     {data?.ai_mode === "rules" && <Callout type="information" emphasis="low" heading="Scenario posts use simple rules">Seed posts use the local parser so the demo is repeatable. Review uncertain details. Live intake uses Azure AI when available; each understood card labels its actual mode.</Callout>}
     <div className="filters"><label>Show <select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All records</option><option value="need">Needs</option><option value="offer">Offers</option><option value="review">Human checks</option></select></label><label className="checkbox"><input type="checkbox" checked={accessOnly} onChange={e => setAccessOnly(e.target.checked)} />Access needs only</label><button className="text-button" onClick={() => refresh().catch(e => setError(e.message))}>Refresh board</button></div>
-    {reviewRecords.length > 0 && <section aria-labelledby="review-heading"><h2 id="review-heading">Check with a person first <span className="count">{reviewRecords.length}</span></h2><p>Health, children, suspected scams and instruction attacks never enter automatic matching.</p><ol className="action-list">{reviewRecords.map(r => <li key={r.id}><div><span className="status review">{r.safety_flag === "none" ? "Unclear details" : r.safety_flag.replaceAll("_", " ")}</span><h3>{r.first_name ?? "Household"} · {aidName(r.aid_type)}</h3><p>{r.summary_plain}</p><p className="muted">Verify the details and arrange the right human support. This is not medical advice.</p></div><ReviewAction record={r} busy={busy} onReview={note => action(`/api/records/${r.id}/review`, { note }, "Manual check recorded. Access and capacity rules still apply.")} /></li>)}</ol></section>}
+    {reviewRecords.length > 0 && <section aria-labelledby="review-heading"><h2 id="review-heading">Check with a person first <span className="count">{reviewRecords.length}</span></h2><p>Health, children, suspected scams and instruction attacks never enter automatic matching.</p><ol className="action-list">{reviewRecords.map(r => <li key={r.id}><div><span className="status review">{r.safety_flag === "none" ? "Unclear details" : r.safety_flag.replaceAll("_", " ")}</span><h3>{r.first_name ?? "Household"} · {aidName(r.aid_type)}</h3><RequestReference id={r.id} lang="en" offer={r.direction === "offer"} /><p>{r.summary_plain}</p><p className="muted">Verify the details and arrange the right human support. This is not medical advice.</p></div><ReviewAction record={r} busy={busy} onReview={note => action(`/api/records/${r.id}/review`, { note }, "Manual check recorded. Access and capacity rules still apply.")} /></li>)}</ol></section>}
     <section aria-labelledby="match-heading"><h2 id="match-heading">Suitable suggestions <span className="count">{matches.length}</span></h2><p>Ranked by urgency, then waiting time. A suggestion is not a confirmed booking.</p>
       {matches.length === 0 ? <div className="empty-state"><h3>No suitable suggestion yet</h3><p>Check the records below. Never relax an access need just to make a match.</p></div> : <ol className="action-list">{matches.map(m => {
         const need = records.find(r => r.id === m.need_id), offer = records.find(r => r.id === m.offer_id);
-        return <li key={m.id}><div><span className={`status ${m.status}`}>{m.status === "confirmed" ? "Both agreed" : m.status === "awaiting_consent" ? "Waiting for one person" : "Consent needed"}</span><h3>{need?.first_name ?? "Household"} → {offer?.first_name ?? "Host"} · {aidName(m.aid_type)}</h3><p>{m.reason}</p><p className="muted">{need?.urgency === "immediate" ? "Needed as soon as possible" : "Short-term need"} · {need?.source_ids.length} source message(s)</p>{m.status === "confirmed" && <p className="notice">Arrange a safe handoff outside this demo. No contact details have been shared.</p>}</div><div className="row-actions">
+        return <li key={m.id}><div><span className={`status ${m.status}`}>{agreementStatus(m.consent, "en")}</span><h3>{need?.first_name ?? "Household"} → {offer?.first_name ?? "Host"} · {aidName(m.aid_type)}</h3><RequestReference id={m.need_id} lang="en" /><RequestReference id={m.offer_id} lang="en" offer /><p>{m.reason}</p><p className="muted">{need?.urgency === "immediate" ? "Needed as soon as possible" : "Short-term need"} · {need?.source_ids.length} source message(s)</p>{m.status === "confirmed" && <p className="notice">Arrange a safe handoff outside this demo. No contact details have been shared.</p>}</div><div className="row-actions" role="group" aria-label={`Actions for request ${m.need_id}`}>
           {!m.consent.need && <GoabButton type="secondary" disabled={busy} onClick={() => action(`/api/matches/${m.id}/accept`, { side: "need" }, "Household consent recorded (simulated).")}>Record household consent</GoabButton>}
           {!m.consent.offer && <GoabButton type="secondary" disabled={busy} onClick={() => action(`/api/matches/${m.id}/accept`, { side: "offer" }, "Host consent recorded (simulated).")}>Record host consent</GoabButton>}
           <GoabButton type="tertiary" disabled={busy} onClick={() => action(`/api/matches/${m.id}/decline`, {}, "Match declined. Other suitable offers can now be considered.")}>Decline match</GoabButton>
         </div></li>;
       })}</ol>}
     </section>
-    {unmatched.length > 0 && <section><h2>Still looking for an offer <span className="count">{unmatched.length}</span></h2>{unmatched.map(r => <div className="unmatched-row" key={r.id}><strong>{aidName(r.aid_type)} · {region(r.region_to)}</strong><p>{r.summary_plain}</p></div>)}</section>}
-    <section id="records"><h2>All records <span className="count">{shown.length}</span></h2><div className="table-scroll" role="region" aria-label="All records" tabIndex={0}><table><caption>Redacted fictional needs and offers</caption><thead><tr><th>Type</th><th>Support</th><th>Region</th><th>People / pets</th><th>Access</th><th>Sources</th></tr></thead><tbody>{shown.map(r => <tr key={r.id}><td>{r.direction}</td><td>{aidName(r.aid_type)}</td><td>{region(r.region_to)}</td><td>{r.quantity.people} / {r.quantity.pets}</td><td>{r.accessibility.map(a => a.replaceAll("_", " ")).join(", ") || "Not stated"}</td><td>{r.source_ids.length} · {r.channels.join(", ")}</td></tr>)}</tbody></table></div></section>
+    {unmatched.length > 0 && <section><h2>Still looking for an offer <span className="count">{unmatched.length}</span></h2>{unmatched.map(r => <div className="unmatched-row" key={r.id}><strong>{aidName(r.aid_type)} · {region(r.region_to)}</strong><RequestReference id={r.id} lang="en" /><p>{r.summary_plain}</p></div>)}</section>}
+    <section id="records"><h2>All records <span className="count">{shown.length}</span></h2><div className="table-scroll" role="region" aria-label="All records" tabIndex={0}><table><caption>Redacted fictional needs and offers</caption><thead><tr><th>Reference</th><th>Type</th><th>Support</th><th>Region</th><th>People / pets</th><th>Access</th><th>Sources</th></tr></thead><tbody>{shown.map(r => <tr key={r.id}><td className="request-id">{r.id}</td><td>{r.direction}</td><td>{aidName(r.aid_type)}</td><td>{region(r.region_to)}</td><td>{r.quantity.people} / {r.quantity.pets}</td><td>{r.accessibility.map(a => a.replaceAll("_", " ")).join(", ") || "Not stated"}</td><td>{r.source_ids.length} · {r.channels.join(", ")}</td></tr>)}</tbody></table></div></section>
   </div></GoabWorkspaceLayout>;
 }
 function ReviewAction({ record, busy, onReview }: { record: AidRecord; busy: boolean; onReview: (note: string) => void }) {

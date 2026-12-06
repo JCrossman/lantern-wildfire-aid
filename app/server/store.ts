@@ -25,7 +25,9 @@ export interface OutcomeService {
   service: PassService; aid_type: AidType;
   status: "human_check" | "requested" | "suggested" | "awaiting_consent" | "confirmed" | "ready";
   /** The other side of a suggested match; a first name only once both sides have agreed. */
-  match?: { region: string | null; people: number; pets: number; step_free: boolean; first_name?: string };
+  match?: { region: string | null; people: number; pets: number; step_free: boolean; first_name?: string;
+    /** Older tab-cached previews may not include consent details yet. */
+    consent?: { need: boolean; offer: boolean } };
 }
 export interface Outcome {
   record_id: string; direction: AidRecord["direction"]; confirmed: boolean; human_check: boolean; held: boolean;
@@ -157,6 +159,7 @@ export class Store {
         ...(other && !human_check ? { match: {
           region: other.region_to ?? other.region_from, people: other.quantity.people, pets: other.quantity.pets,
           step_free: other.accessibility.some(a => a === "ground_floor" || a === "ramp"),
+          consent: { ...match!.consent },
           ...(match!.status === "confirmed" && other.first_name ? { first_name: other.first_name } : {}),
         } } : {}),
       });

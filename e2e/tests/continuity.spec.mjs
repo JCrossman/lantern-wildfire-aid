@@ -1,15 +1,161 @@
 import { test, expect } from '@playwright/test';
-import { passcode, setChecked, url } from './helpers.mjs';
+import { gateState, passcode, setChecked, url } from './helpers.mjs';
 
 const app = process.env.DISPATCH_PREVIEW_URL || url.app;
 const local = [app, url.pass, url.pay].every(u => /^http:\/\/(localhost|127\.0\.0\.1|(?:pass|pay)\.localhost):\d+\/?$/.test(u));
 const writesAllowed = local || process.env.LANTERN_QA_MUTATE === '1';
 const shots = process.env.CONTINUITY_SHOTS;
+const isolatedContext = (browser, width) => browser.newContext({
+  viewport: { width, height: 900 }, storageState: process.env.LANTERN_ACCESS_TOKEN ? gateState : undefined,
+});
 const digits = async (page, value) => { for (const digit of value) await page.getByRole('button', { name: digit, exact: true }).click(); };
 const snapshot = async (page, name) => {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
 };
 const sections = ['1. Select the affected area', 'Response budget', '2. Review households and support', 'Program visibility', '3. Dispatch the support, not another form'];
+
+for (const width of [1440, 390]) {
+  test(`targeted state: live lodging balance and reception payment distinction at ${width}px`, async ({ page, browser }) => {
+    test.skip(!local, 'Creates and spends only disposable local data.');
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 900 });
+    const issued = await page.request.post(`${app}/api/dispatch/programs`, { data: {
+      days: 3, delivery: 'digital', households: [{ householdId: 'PINE-01', services: ['lodging', 'groceries'] }],
+    } });
+    expect(issued.status()).toBe(201);
+    const household = (await issued.json()).program.households[0];
+    await page.goto(`${app}/dispatch/pass/${household.residentToken}?next=checkout`);
+    const pin = (await page.locator('main .dispatch-pass-codes dd').nth(1).innerText()).trim();
+    const picker = page.getByRole('combobox', { name: 'Support to try', exact: true });
+    await picker.selectOption('lodging');
+    await expect(picker.locator('option:checked')).toHaveText('Lodging · $540.00');
+    await picker.focus();
+    const deskContext = await isolatedContext(browser, width);
+    try {
+      const desk = await deskContext.newPage();
+      await desk.goto(`${url.pass}/desk`);
+      await desk.getByRole('button', { name: 'Use this role', exact: true }).click();
+      await desk.getByRole('textbox', { name: 'Pass code', exact: true }).fill(household.shortCode);
+      await desk.getByRole('button', { name: 'Check pass', exact: true }).click();
+      await desk.getByRole('button', { name: 'Open lodging checkout', exact: true }).click();
+      await desk.getByTestId('merchant-cashier').fill('Targeted lodging fixture');
+      await desk.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));
+      await desk.getByTestId('merchant-signin').click();
+      await desk.getByTestId('merchant-check').click();
+      await expect(desk.getByTestId('merchant-available')).toHaveText('$540.00');
+      await desk.getByTestId('merchant-enter-total').click();
+      await expect(desk.locator('#total-h')).toBeFocused();
+      await desk.keyboard.type('5000');
+      await expect(desk.getByTestId('merchant-total')).toHaveText('$50.00');
+      await desk.getByTestId('merchant-continue').click();
+      await digits(desk, pin);
+      await desk.getByTestId('merchant-confirm').click();
+      await expect(desk.getByTestId('merchant-remaining')).toHaveText('$490.00');
+      const receipt = await desk.getByTestId('merchant-receipt').innerText();
+      await expect(picker.locator('option:checked')).toHaveText('Lodging · $490.00', { timeout: 15_000 });
+      await expect(picker).toBeFocused();
+      await expect(page.locator('main .dispatch-pass').getByRole('row', { name: /Lodging/ })).toContainText('$490.00');
+      if (shots) await page.screenshot({ path: `${shots}/current-balance-${width}.png`, fullPage: true,
+        mask: [page.locator('.dispatch-pass-codes'), page.locator('.dispatch-partner-qr')] });
+      await desk.getByLabel('Approved (simulated)', { exact: true }).getByRole('button', { name: 'Back to the service desk', exact: true }).click();
+      await desk.getByRole('button', { name: 'Use this role', exact: true }).click();
+      await desk.getByRole('button', { name: 'Check pass', exact: true }).click();
+      const result = desk.locator('.desk-result');
+      await expect(result).toContainText('In progress');
+      await expect(result).toContainText('Checking this pass records a desk check, not a support claim or payment.');
+      await expect(result).toContainText('Any provider payment is recorded separately in Lantern Pay.');
+      await expect(result).toContainText('This desk cannot see its receipt or amount');
+      await expect(result).not.toContainText('No desk claim or charge has been made');
+      await expect(result).not.toContainText(receipt);
+      await expect(result).not.toContainText('$50.00');
+      await expect(result).not.toContainText('$490.00');
+      await result.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+      await snapshot(desk, `desk-payment-distinction-${width}`);
+      expect(await desk.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      // A failed balance read must not keep an old amount presented as available checkout support.
+      const pattern = `**/api/dispatch/passes/${household.residentToken}`;
+      await page.route(pattern, route => route.fulfill({ status: 503, json: { error: 'Targeted balance outage' } }));
+      await expect(page.getByText('Current balances are unavailable.', { exact: false })).toBeVisible({ timeout: 15_000 });
+      await expect(picker).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Next: try this pass at checkout', exact: true })).toHaveCount(0);
+      await page.unroute(pattern);
+      await expect(picker.locator('option:checked')).toHaveText('Lodging · $490.00', { timeout: 15_000 });
+    } finally { await deskContext.close(); }
+  });
+}
+
+test('targeted state: similar requests keep distinct references and update consent without reload', async ({ page: board, browser }) => {
+  test.skip(!local, 'Creates only disposable local intake and consent records.');
+  test.setTimeout(120_000);
+  const offer = await board.request.post(`${app}/api/intake`, { data: { text: 'I can host 8 people and 4 pets in Edmonton in a ground-floor room with a ramp.' } });
+  expect(offer.status()).toBe(201);
+  const offered = await offer.json();
+  expect((await board.request.post(`${app}/api/intake/${offered.id}/confirm`, {
+    headers: { 'x-lantern-intake-token': offered.intake_token }, data: {},
+  })).status()).toBe(200);
+  const contexts = await Promise.all([isolatedContext(browser, 390), isolatedContext(browser, 1440)]);
+  try {
+    const residents = [], references = [];
+    for (const context of contexts) {
+      const resident = await context.newPage();
+      await resident.goto(`${app}/`);
+      await resident.getByRole('textbox', { name: 'Your message', exact: true }).fill('I need a wheelchair-accessible room in Edmonton for 2 people and 1 dog.');
+      await resident.getByRole('button', { name: 'Send', exact: true }).click();
+      await resident.getByRole('button', { name: 'Confirm request', exact: true }).click();
+      await expect(resident.locator('.request-reference span')).toHaveCount(1);
+      references.push((await resident.locator('.request-reference span').innerText()).trim());
+      residents.push(resident);
+    }
+    expect(references[0]).not.toBe(references[1]);
+    await residents[1].getByRole('link', { name: 'View your request status', exact: true }).click();
+    await expect(residents[1].locator('.request-reference span')).toHaveText(references[1]);
+    await board.setViewportSize({ width: 1440, height: 1000 });
+    await board.goto(`${app}/board`);
+    await board.getByLabel('Coordinator passcode', { exact: true }).fill(passcode('COORDINATOR_PASSCODE'));
+    await board.getByRole('button', { name: 'Enter as demo coordinator', exact: true }).click();
+    const candidate = ref => board.locator('.action-list > li').filter({ has: board.getByText(ref, { exact: true }) });
+    for (const ref of references) {
+      await expect(candidate(ref)).toHaveCount(1);
+      await expect(board.getByRole('region', { name: 'All records', exact: true })).toContainText(ref);
+    }
+    await residents[0].getByRole('button', { name: 'Start a new conversation', exact: true }).focus();
+    await candidate(references[0]).getByRole('button', { name: 'Record household consent', exact: true }).click();
+    await expect(residents[0].locator('.pill')).toHaveText('Waiting for provider agreement', { timeout: 15_000 });
+    await expect(residents[0].getByRole('button', { name: 'Start a new conversation', exact: true })).toBeFocused();
+    await expect(residents[0].locator('.pass-preview')).toContainText('Your agreement is recorded (simulated).');
+    await expect(residents[1].locator('.pill')).toHaveText('Waiting for both agreements');
+    await candidate(references[1]).getByRole('button', { name: 'Record host consent', exact: true }).click();
+    await expect(residents[1].locator('.pill')).toHaveText('Waiting for your agreement', { timeout: 15_000 });
+    await expect(residents[1].locator('.pass-preview')).toContainText("The provider's agreement is recorded (simulated).");
+    await expect(candidate(references[1])).toContainText('Waiting for household agreement');
+    await snapshot(residents[0], 'request-waiting-provider-390');
+    await snapshot(residents[1], 'request-waiting-household-1440');
+    await candidate(references[0]).getByRole('button', { name: 'Record host consent', exact: true }).click();
+    await expect(residents[0].locator('.pill')).toHaveText('Confirmed', { timeout: 15_000 });
+    await expect(residents[0].locator('.pass-preview')).toContainText('You both agreed');
+    await expect(residents[1].locator('.pill')).toHaveText('Waiting for your agreement');
+    await expect(residents[0].locator('.next-steps')).toContainText('The agreements are recorded.');
+    await expect(residents[0].locator('.next-steps')).toContainText('No booking or payment has been made.');
+    await snapshot(residents[0], 'request-confirmed-390');
+    await candidate(references[1]).scrollIntoViewIfNeeded();
+    await snapshot(board, 'coordinator-request-references-1440');
+    await board.setViewportSize({ width: 390, height: 900 });
+    await candidate(references[1]).scrollIntoViewIfNeeded();
+    await snapshot(board, 'coordinator-request-references-390');
+    expect(await board.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    // Keep the exact request and consent during an interrupted refresh, then recover automatically.
+    const pattern = `**/api/intake/${references[1]}/outcome`;
+    await residents[1].route(pattern, route => route.fulfill({ status: 503, json: { error: 'Targeted status outage' } }));
+    await expect(residents[1].getByRole('status')).toContainText('Updates paused.', { timeout: 15_000 });
+    await expect(residents[1].locator('.pill')).toHaveText('Waiting for your agreement');
+    await residents[1].unroute(pattern);
+    await expect(residents[1].getByRole('status')).toContainText('Status updates automatically', { timeout: 15_000 });
+    for (let i = 0; i < residents.length; i++) {
+      await expect(residents[i].locator('.request-reference span')).toHaveText(references[i]);
+      expect(await residents[i].evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    }
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});
 const expectGovernmentOrder = async page => {
   const headings = page.locator('main h3.dispatch-container-heading');
   await expect(headings).toHaveText(sections);

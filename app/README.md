@@ -48,6 +48,10 @@ Open `http://localhost:4001/` for the English/French conversational intake and `
 
 `npm test --prefix app` runs the privacy, parser, dedupe, matching, auth and consent tests. `npm run dev:ui --prefix app` starts Vite with an API proxy to port 4001; run `npm run dev --prefix app` alongside it.
 
+Confirmed intake and the coordinator's candidate/review/table views share the full, non-secret request UUID. It is only a reference: reading an outcome still requires the separate owner token. Resident conversation and request-status views refresh every five seconds while visible and on return to the tab, showing the recorded household/provider consent and whose agreement remains. An interrupted refresh is labelled as last-known status. References and simulated agreement never issue a funded pass or book a stay.
+
+The resident letter's support picker uses the same current Pay `available` values as its table. It updates the selected label without resetting selection or focus; unknown or failed balance reads disable checkout rather than presenting the initial allocation as available.
+
 ## Configuration
 
 Read from environment, never committed: `PORT` (4001), `PASS_URL`, `PAY_URL`, `SERVICE_SECRET`, `DATABASE_URL` (PostgreSQL for dispatch records; required in production), `SEED_DIR`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_CLIENT_ID`, optional `AZURE_OPENAI_API_KEY`, `COORDINATOR_PASSCODE` (required in production, at least 12 characters), `INTAKE_LIMIT_PER_ADDRESS` (30 per 10 minutes), `AI_CALLS_PER_HOUR` (300; beyond it intake uses local rules). At 2,000 records the oldest unconfirmed draft is dropped to make room.

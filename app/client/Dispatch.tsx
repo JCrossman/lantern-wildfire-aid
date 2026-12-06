@@ -198,8 +198,8 @@ function PassCard({ pass, headingId, level }: { pass: ResidentView; headingId?: 
   </article>;
 }
 
-function CheckoutNext({ pass, token, programId = "", focus = false }: { pass: ResidentView; token: string; programId?: string; focus?: boolean }) {
-  const available = pass.services.filter(spendable);
+function CheckoutNext({ pass, token, balancesCurrent, programId = "", focus = false }: { pass: ResidentView; token: string; balancesCurrent: boolean; programId?: string; focus?: boolean }) {
+  const available = balancesCurrent ? pass.services.filter(spendable) : [];
   const [chosen, setChosen] = useState<Service>();
   const service = available.find(s => s.id === chosen) ?? available.find(s => s.id === "groceries") ?? available[0];
   const [continuation] = useState(requestKey);
@@ -223,13 +223,13 @@ function CheckoutNext({ pass, token, programId = "", focus = false }: { pass: Re
   useInterval(prepare, usable, 60_000);
   return <section className="dispatch-next dispatch-no-print" aria-labelledby="checkout-next-heading">
     <h3 id="checkout-next-heading" ref={heading} tabIndex={-1}>Next: use {pass.firstName}'s pass</h3>
-    {!usable ? <p>{pass.state !== "ready" ? "Funding is not complete yet. Return to Government and retry the incomplete household." : "There is no confirmed, active support available to spend. Check the pass and balances above before continuing."}</p> : <>
+    {!usable ? <p>{!balancesCurrent ? "Current balances are unavailable. Checkout will be ready when the balances refresh." : pass.state !== "ready" ? "Funding is not complete yet. Return to Government and retry the incomplete household." : "There is no confirmed, active support available to spend. Check the pass and balances above before continuing."}</p> : <>
       <p>Try a small demo purchase. Checkout opens in a new tab with this pass and a matching store already selected. Keep this letter open for the household PIN.</p>
-      {available.length > 1 && <GoabFormItem label="Support to try">
-        <GoabDropdown native name="journey-service" value={service.id} width="100%" onChange={d => { setUrl(""); setChosen(available.find(s => s.id === d.value)?.id); }}>
-          {available.map(s => <GoabDropdownItem key={s.id} value={s.id} label={`${s.label} · ${cad(s.available)}`} />)}
-        </GoabDropdown>
-      </GoabFormItem>}
+      {available.length > 1 && <label className="dispatch-service-choice">Support to try
+        <select name="journey-service" value={service.id} onChange={e => { setUrl(""); setChosen(available.find(s => s.id === e.target.value)?.id); }}>
+          {available.map(s => <option key={s.id} value={s.id}>{s.label} · {cad(s.available)}</option>)}
+        </select>
+      </label>}
       {url ? <a className="story-primary" href={url} target="_blank" rel="noopener noreferrer" onClick={e => {
         try { localStorage.setItem(JOURNEY_KEY + continuation, JSON.stringify({ programId, residentToken: token })); }
         catch { e.preventDefault(); setError("This browser cannot remember your return to this household. Allow site storage, then try again."); }
@@ -266,13 +266,13 @@ export function ResidentPass({ token, level = 2, providers, programId, checkoutF
       {error && <GoabCallout type="important" emphasis="low"><strong>Showing the last loaded balances.</strong> {error}</GoabCallout>}
       {!error && pass.sources.message && <GoabCallout type="important" emphasis="low"><strong>Some details are unavailable.</strong> {pass.sources.message}</GoabCallout>}
     </div>
-    {checkoutFirst && <CheckoutNext pass={pass} token={token} programId={programId} focus />}
+    {checkoutFirst && <CheckoutNext pass={pass} token={token} balancesCurrent={!error && pass.sources.pay === "ok"} programId={programId} focus />}
     {!checkoutFirst && pass.pass?.status === "active" && !pass.pass.replaced && <PhoneStart token={token} firstName={pass.firstName} level={level} />}
     <PassCard pass={pass} level={level} headingId={`pass-heading-${token}`} />
     {new URLSearchParams(location.search).has("used") && <GoabCallout type="information" heading="Back with the same household">
       Check the balances above and Pass activity below for the checkout result. No real money moved.
     </GoabCallout>}
-    {!checkoutFirst && <CheckoutNext pass={pass} token={token} programId={programId} />}
+    {!checkoutFirst && <CheckoutNext pass={pass} token={token} balancesCurrent={!error && pass.sources.pay === "ok"} programId={programId} />}
     <div className="dispatch-actions dispatch-no-print">
       <GoabButton type="secondary" leadingIcon="print" onClick={() => window.print()}>Print letter</GoabButton>
       {providers ? <GoabButton type="tertiary" onClick={providers}>Where to use this pass</GoabButton> : <a href="/dispatch/provider">Where to use this pass</a>}

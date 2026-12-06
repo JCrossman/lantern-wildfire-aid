@@ -130,6 +130,8 @@ p { margin: 0 0 20px; max-width: 72ch; }
 .next-steps .demo-label { margin: 14px 0 0; }
 .pass-preview { margin: 8px 0 28px; }
 .pass-preview > .muted { margin-bottom: 4px; }
+.request-reference { font-size: 16px; }
+.request-reference span, .request-id { overflow-wrap: anywhere; }
 .preview-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 32px; padding: 24px 0; border-bottom: 1px solid #b8b8b8; }
 .preview-row h3 { font-size: 1.2rem; margin: 0 0 6px; }
 .preview-row .where { font-weight: 600; font-size: 16px; margin: 0 0 8px; }

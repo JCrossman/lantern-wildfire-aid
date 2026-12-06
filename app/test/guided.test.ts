@@ -112,6 +112,40 @@ describe("guided intake conversation", () => {
     expect(confirmed.body.outcome.services.map((s: { service: string }) => s.service)).toEqual(expect.arrayContaining(["food", "pharmacy"]));
     expect(confirmed.body.outcome.services.every((s: { status: string; match?: object }) => s.status === "human_check" && !s.match)).toBe(true);
   });
+  it("keeps similar requests distinct and reports each recorded consent only to its owner", async () => {
+    const store = new Store();
+    await store.intake({ text: "I can host 8 people and 4 pets in Edmonton in a ground-floor room with a ramp.", first_name: "Dale" }, true);
+    const app = createApp(store, { coordinatorPasscode: "test-coordinator" });
+    const staff = request.agent(app);
+    await staff.post("/api/coordinator/login").send({ passcode: "test-coordinator" }).expect(200);
+    const drafts: { id: string; token: string; matchId: string }[] = [];
+    for (let i = 0; i < 2; i++) {
+      const draft = await request(app).post("/api/intake").send({ text: "I need a wheelchair-accessible room in Edmonton for 2 people and 1 dog." }).expect(201);
+      const { id, intake_token: token } = draft.body;
+      const confirmed = await request(app).post(`/api/intake/${id}/confirm`).set("x-lantern-intake-token", token).send({}).expect(200);
+      expect(confirmed.body.outcome.record_id).toBe(id);
+      expect(confirmed.body.outcome.services[0].match.consent).toEqual({ need: false, offer: false });
+      drafts.push({ id, token, matchId: confirmed.body.matches[0].id });
+    }
+    expect(drafts[0].id).not.toBe(drafts[1].id);
+    const board = await staff.get("/api/board").expect(200);
+    for (const draft of drafts) expect(board.body.records.some((r: { id: string }) => r.id === draft.id)).toBe(true);
+    await request(app).get(`/api/intake/${drafts[0].id}/outcome`).expect(403);
+    await request(app).get(`/api/intake/${drafts[0].id}/outcome`).set("x-lantern-intake-token", drafts[1].token).expect(403);
+    const outcome = async (index: number) => (await request(app).get(`/api/intake/${drafts[index].id}/outcome`)
+      .set("x-lantern-intake-token", drafts[index].token).expect(200)).body;
+    await staff.post(`/api/matches/${drafts[0].matchId}/accept`).send({ side: "need" }).expect(200);
+    await staff.post(`/api/matches/${drafts[1].matchId}/accept`).send({ side: "offer" }).expect(200);
+    const first = await outcome(0), second = await outcome(1);
+    expect(first.services[0]).toMatchObject({ status: "awaiting_consent", match: { consent: { need: true, offer: false } } });
+    expect(second.services[0]).toMatchObject({ status: "awaiting_consent", match: { consent: { need: false, offer: true } } });
+    expect(first.services[0].match.first_name).toBeUndefined();
+    expect(second.services[0].match.first_name).toBeUndefined();
+    expect(JSON.stringify(first)).not.toContain(drafts[0].token);
+    await staff.post(`/api/matches/${drafts[0].matchId}/accept`).send({ side: "offer" }).expect(200);
+    expect((await outcome(0)).services[0]).toMatchObject({ status: "confirmed", match: { first_name: "Dale", consent: { need: true, offer: true } } });
+    expect((await outcome(1)).services[0].status).toBe("awaiting_consent");
+  });
 });
 
 describe("AI conversation guardrails", () => {

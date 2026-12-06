@@ -62,6 +62,20 @@ describe("local privacy and safety boundary", () => {
 });
 
 describe("fallback labelled examples", () => {
+  it("keeps an evacuation request a need despite an incidental 'we have' pet detail", () => {
+    const parsed = parseRules("I'm Avery. We are two adults who have evacuated and need wheelchair-accessible temporary lodging in Edmonton. We have one dog with us.");
+    expect(parsed).toMatchObject({
+      direction: "need", aid_type: "accommodation", aid_types: ["accommodation"],
+      region_to: "edmonton", quantity: { people: 2, pets: 1 }, accessibility: ["wheelchair"],
+    });
+  });
+  it("keeps accessible-room offers and separate mobility-equipment requests distinct", () => {
+    expect(parseRules("We have a wheelchair-accessible room in Edmonton for people who need temporary lodging.")).toMatchObject({
+      direction: "offer", aid_types: ["accommodation"],
+    });
+    expect(parseRules("I need a wheelchair and a room in Edmonton.").aid_types).toContain("mobility_disability_support");
+    expect(parseRules("We have free meals in Edmonton; take what you need.").direction).toBe("offer");
+  });
   it.each([
     ["I need a ground-floor room in Edmonton tonight for 2 people and 1 dog.", "en", "accommodation", "need", "none"],
     ["Je cherche une chambre à Edmonton ce soir pour deux personnes.", "fr", "accommodation", "need", "none"],

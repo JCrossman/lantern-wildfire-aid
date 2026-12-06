@@ -51,7 +51,7 @@ export function detectLanguage(text: string): Language {
 function pruneConstraintAids(aids: AidType[], text: string): AidType[] {
   const kept = aids.filter(aid => {
     if (aid === "animal_care" && aids.includes("accommodation") && !/board|pet.?care|animal.?care/i.test(text)) return false;
-    if (aid === "mobility_disability_support" && aids.some(a => ["accommodation", "transportation", "accessible_transport"].includes(a)) && !/need.{0,10}(?:a |new )?(?:walker|wheelchair)(?!\s*(?:accessible|van|taxi|ride|transport))|spare walker/i.test(text)) return false;
+    if (aid === "mobility_disability_support" && aids.some(a => ["accommodation", "transportation", "accessible_transport"].includes(a)) && !/need.{0,10}(?:a |new )?(?:walker|wheelchair)(?![\s-]*(?:accessible|van|taxi|ride|transport))|spare walker/i.test(text)) return false;
     if (aid === "transportation" && aids.includes("accessible_transport")) return false;
     if (aid === "transportation" && aids.length > 1 && /with (?:a|my|our) (?:car|truck|van)/i.test(text) && !/\bride|\bseats?\b|\blift\b|drive (?:you|people|evacuees)/i.test(text)) return false;
     return true;
@@ -62,7 +62,7 @@ function pruneConstraintAids(aids: AidType[], text: string): AidType[] {
 const comesToPerson = /\bdrop.?offs?\b|\bdeliver(?:y|ies|ed|s)?\b|bring (?:it|them) to you|by phone|over the phone|\bonline\b|\bvirtual(?:ly)?\b|à domicile|\blivr(?:aison|er|ons)\b|par téléphone|en ligne|a domicilio|por teléfono|\bentrega(?:mos)?\b/i;
 
 // A direct request beats incidental offer words ("I can make it to Edson - does anyone have space?").
-const requestCue = /\b(?:i|we|they|she|he) (?:still |really |urgently )?need\b|\bstill need (?:a|an|the|some)\b|^\s*need\b|\bneed (?:a|an|somewhere|some|help)\b|\bdoes anyone\b|\b(?:can|could) (?:anyone|someone|somebody)\b|\banyone (?:have|got|able)\b|\bplease help\b|\bhelp us\b|\blooking for\b|\bseeking\b|besoin d|je cherche|nous cherchons|quelqu.un (?:qui )?(?:peut|a|aurait)|necesit|alguien|busco|buscamos|kailangan|ਚਾਹੀਦ|ਮਦਦ ਕਰੋ|نحتاج|أحتاج|يحتاج/i;
+const requestCue = /\b(?:i|we|they|she|he) (?:still |really |urgently )?need\b|\band (?:still |really |urgently )?need\b|\bstill need (?:a|an|the|some)\b|^\s*need\b|\bneed (?:a|an|somewhere|some|help)\b|\bdoes anyone\b|\b(?:can|could) (?:anyone|someone|somebody)\b|\banyone (?:have|got|able)\b|\bplease help\b|\bhelp us\b|\blooking for\b|\bseeking\b|besoin d|je cherche|nous cherchons|quelqu.un (?:qui )?(?:peut|a|aurait)|necesit|alguien|busco|buscamos|kailangan|ਚਾਹੀਦ|ਮਦਦ ਕਰੋ|نحتاج|أحتاج|يحتاج/i;
 const infoCue = /\bwhere (?:should|do|can) (?:we|i)\b|\bwho is (?:actually )?coordinating\b|\bis there (?:one|a) place\b|\bwhich (?:channel|site|place)\b|\bnobody (?:seems to )?knows?\b|\bhonest question\b|où (?:doit|faut|envoyer)|dónde (?:debemos|podemos|enviar)/i;
 const offerCue = /\b(?:i|we) (?:can|have)\b|\bcan (?:host|take|offer|drive|help|lend)\b|\bavailable\b|\boffering\b|\bspare\b|\bhappy to\b|\bfree (?:\w+ ){0,2}(?:meals?|boarding|seats?|rides?|rooms?)\b|\b(?:room|space|cots?) for (?:about |up to )?\d|\bsleeps \d|\bstocked\b|\btake what you need\b|\bis open\b|\bwelcome\b|je (?:peux|propose)|on (?:peut|offre)|disponible|puedo (?:ofrecer|llevar|hospedar|dar)|tenemos|ofrezco|mayroon kami|maaari|أستطيع|متاح|نقدم/i;
 const helpWords = /\bhelp\b|\baide\b|aidez|ayuda|ayúdenos|tulong|tulungan|ਮਦਦ|مساعدة|ساعد/i;

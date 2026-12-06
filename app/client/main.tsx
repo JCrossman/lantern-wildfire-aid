@@ -328,7 +328,7 @@ function Citizen({ lang, config }: { lang: Locale; config?: Config }) {
       {record.safety_flag === "child" && <p>{fr ? "Cette demande comprend des besoins liés à un enfant." : "This request includes child-related needs."}</p>}
       {record.needs_human_review && <p className="human-check-note"><strong>{w.safety}</strong> {w.safetyBody}</p>}
       <p className="muted">{fr ? "Rien n'est envoyé au coordonnateur avant votre confirmation." : "Nothing goes to the coordinator until you confirm."}</p>
-      <div className="button-row"><GoabButton onClick={confirm} disabled={busy}>{busy ? w.working : fr ? "Confirmer la demande" : "Confirm request"}</GoabButton><GoabButton type="tertiary" onClick={edit} disabled={busy}>{fr ? "Modifier les détails" : "Edit details"}</GoabButton></div>
+      <div className="button-row"><GoabButton onClick={confirm} disabled={busy}>{busy ? w.working : record.direction === "offer" ? fr ? "Confirmer l'offre" : "Confirm offer" : fr ? "Confirmer la demande" : "Confirm request"}</GoabButton><GoabButton type="tertiary" onClick={edit} disabled={busy}>{fr ? "Modifier les détails" : "Edit details"}</GoabButton></div>
     </section>}
     {error && <div className="error-box" role="alert">{error} {text ? fr ? "Votre brouillon est conservé." : "Your draft is still here." : ""}</div>}
     {!confirmed && <>

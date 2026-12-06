@@ -33,7 +33,7 @@ const numberWords: Record<string, number> = {
 const countWords = Object.keys(numberWords).join("|");
 function number(text: string) { return numberWords[text.toLowerCase()] ?? Number(text); }
 function count(text: string, nouns: string, fallback: number) {
-  const found = text.match(new RegExp(`(?<![\\p{L}\\d])(\\d+|${countWords})\\s+(?:(?:small|little|petit|big|free|more|extra|spare|empty)\\s+)?(?:${nouns})(?![\\p{L}])`, "iu"));
+  const found = text.match(new RegExp(`(?<![\\p{L}\\d])(\\d+|${countWords})\\s+(?:(?:small|little|petit|big|free|more|extra|spare|empty|accompanying)\\s+)?(?:${nouns})(?![\\p{L}])`, "iu"));
   return found ? Math.min(1000, number(found[1])) : fallback;
 }
 
@@ -133,7 +133,7 @@ export function parseRules(redactedText: string, lang = detectLanguage(redactedT
   const accessibility: string[] = [];
   if (/walker|déambulateur|andador/i.test(text)) accessibility.push("walker");
   if (/wheelchair|fauteuil roulant/i.test(text)) accessibility.push("wheelchair");
-  if (/ground.floor|step.free|no stairs|sans escalier|rez.de.chaussée|sin escalera/i.test(text) && !/no ground.floor|not step.free/i.test(text)) accessibility.push("ground_floor");
+  if (/ground.floor|step.free|no stairs|(?:cannot|can't|unable to) (?:manage|use|climb) stairs|sans escalier|rez.de.chaussée|sin escalera/i.test(text) && !/no ground.floor|not step.free/i.test(text)) accessibility.push("ground_floor");
   if (/\bramp\b|rampe/i.test(text) && !/no ramp|without (?:a )?ramp|sans rampe/i.test(text)) accessibility.push("ramp");
   if (/oxygen|oxygène/i.test(text)) accessibility.push("oxygen");
   // An offer that comes to the person (drop-off, delivery, phone or online) needs no visit, so no step-free entrance.

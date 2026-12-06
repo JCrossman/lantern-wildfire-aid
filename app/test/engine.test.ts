@@ -72,6 +72,7 @@ describe("fallback labelled examples", () => {
   it.each([
     "I can offer help\nRides\nFrom Hinton to Edmonton\n3 people and 2 pets, in a wheelchair-accessible vehicle with a ramp.",
     "I can offer a ride from Hinton to Edmonton. Room for 3 people and 2 pets. Wheelchair-accessible vehicle with a ramp.",
+    "I can offer a ride from Hinton to Edmonton, with space for 3 people and 2 accompanying pets, in a wheelchair-accessible vehicle with a ramp.",
     "I can offer only a ride from Hinton to Edmonton for 3 people and 2 pets, wheelchair ramp. I am not offering pet care.",
     "We need a ride from Hinton to Edmonton for 3 people and 2 pets travelling with us, wheelchair ramp. We do not need separate pet care.",
   ])("keeps ride capacity and accompanying pets out of additional service commitments: %s", text => {
@@ -83,6 +84,10 @@ describe("fallback labelled examples", () => {
   it("retains explicitly requested separate lodging and pet boarding alongside a ride", () => {
     const parsed = parseRules("I need a ride from Hinton to Edmonton and a room for 3 people. I also need pet boarding for 2 dogs.");
     expect(parsed.aid_types).toEqual(expect.arrayContaining(["transportation", "accommodation", "animal_care"]));
+  });
+  it("preserves a family's explicit inability to manage stairs in the initial summary", () => {
+    const parsed = parseRules("We need somewhere to stay tonight in Edmonton. There are 3 of us, including one child, and one dog. One adult uses a walker and cannot manage stairs.");
+    expect(parsed).toMatchObject({ aid_types: ["accommodation"], quantity: { people: 3, pets: 1 }, accessibility: ["walker", "ground_floor"], time_window: "tonight", safety_flag: "child" });
   });
   it("keeps an evacuation request a need despite an incidental 'we have' pet detail", () => {
     const parsed = parseRules("I'm Avery. We are two adults who have evacuated and need wheelchair-accessible temporary lodging in Edmonton. We have one dog with us.");

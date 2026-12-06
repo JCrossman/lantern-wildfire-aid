@@ -285,6 +285,7 @@ export function YourPass({ lang }: { lang: Locale }) {
   const [chat] = useState(loadChat);
   const [outcome, setOutcome] = useState(chat?.outcome);
   const [gone, setGone] = useState(false);
+  const offer = outcome?.direction === "offer";
   const handoff = new URLSearchParams(location.search).get("stage") === "handoff";
   const update = (next: Outcome) => { setOutcome(next); if (chat) saveChat({ ...chat, outcome: next }); };
   const paused = useOutcomeUpdates({
@@ -293,8 +294,8 @@ export function YourPass({ lang }: { lang: Locale }) {
     onGone: () => { setGone(true); clearChat(); },
   });
   return <main id="main" className="public-main conversation-main">
-    <h1>{fr ? "Le suivi de votre demande" : "Your request status"}</h1>
-    <p className="conversation-intro">{fr ? "La demande fictive confirmée dans cet onglet. Aucun laissez-passer financé n'a été créé." : "The fictional request you confirmed in this tab. No funded pass has been issued."}</p>
+    <h1>{offer ? fr ? "Le suivi de votre offre" : "Your offer status" : fr ? "Le suivi de votre demande" : "Your request status"}</h1>
+    <p className="conversation-intro">{offer ? fr ? "L'offre fictive confirmée dans cet onglet. Aucun service réel n'a été promis." : "The fictional offer you confirmed in this tab. No real service has been promised." : fr ? "La demande fictive confirmée dans cet onglet. Aucun laissez-passer financé n'a été créé." : "The fictional request you confirmed in this tab. No funded pass has been issued."}</p>
     {gone ? <p className="error-box" role="alert">{fr ? "La démo a été réinitialisée : votre demande précédente n'est plus conservée." : "The demo was reset, so your earlier request is no longer stored."} <a href="/">{fr ? "Recommencer" : "Start again"}</a></p>
       : !outcome ? <p>{fr ? "Aucune demande confirmée dans cet onglet." : "There is no confirmed request in this tab yet."} <a href="/">{fr ? "Commencer une conversation" : "Start a conversation"}</a></p>
       : <><OutcomeRefreshStatus paused={paused} lang={lang} />{handoff ? <ReceptionHandoff outcome={outcome} lang={lang} /> : <>

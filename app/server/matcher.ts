@@ -31,7 +31,7 @@ export function eligible(need: AidRecord, offer: AidRecord, aid: AidType): strin
   if (need.accessibility.some(a => !stepFree.has(a) && !offer.accessibility.includes(a)) && (lodgingOrTransport(aid) || aid === "medical_health")) return null;
   const pets = countsPets(aid) ? ` and ${wanted.pets} ${wanted.pets === 1 ? "pet" : "pets"}` : "";
   const access = !stepFreeNeeded ? "" : comesToThem ? " They come to you, so no stairs are involved." : " Step-free access is required and offered.";
-  return `Same ${aid.replaceAll("_", " ")} service in ${destination(need)?.replaceAll("_", " ")}. Room for ${wanted.people} ${wanted.people === 1 ? "person" : "people"}${pets}.${access} Both sides must agree.`;
+  return `Same ${aid.replaceAll("_", " ")} service in ${destination(need)?.replaceAll("_", " ")}. Room for ${wanted.people} ${wanted.people === 1 ? "person" : "people"}${pets}.${access}`;
 }
 
 export function matchRecords(records: AidRecord[], prior: Match[] = []): Match[] {

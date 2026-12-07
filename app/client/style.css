@@ -178,8 +178,12 @@ p { margin: 0 0 20px; max-width: 72ch; }
 .review-list > div { display: grid; grid-template-columns: 1fr 1.6fr; gap: 20px; padding: 16px 0; border-bottom: 1px solid #dbe1e5; }
 .review-list dt { font-weight: 600; }
 .review-list dd { margin: 0; }
-.primary-link { display: inline-block; color: #fff; background: #0070c4; padding: 12px 24px; text-decoration: none; margin: 12px 0 20px; border-radius: 4px; }
-.primary-link:hover { background: #005fa5; color: #fff; }
+.primary-link { display: inline-block; padding: 12px 24px; text-decoration: none; margin: 12px 0 20px; border-radius: 4px; }
+/* Links styled as primary buttons. GoA's global `a, a:visited` link colour outranks a bare class, so every link state is pinned
+   here with literal GoA primary colours (interactive default #006dcc, hover #045092) rather than tokens a theme could redefine. */
+.primary-link, .primary-link:link, .primary-link:visited, .primary-link:focus, .primary-link:focus-visible,
+.story-primary, .story-primary:link, .story-primary:visited, .story-primary:focus, .story-primary:focus-visible { color: #fff; background-color: #006dcc; }
+.primary-link:hover, .primary-link:active, .story-primary:hover, .story-primary:active { color: #fff; background-color: #045092; }
 .site-footer { background: #f1f4f6; border-top: 1px solid #d9e2e7; padding: 32px max(24px, calc((100vw - 1120px) / 2)); font-size: 16px; }
 .site-footer strong { display: block; font-size: 24px; color: var(--lantern-ink); }
 .site-footer p { margin: 20px 0 4px; }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { WorkspaceShell } from "@lantern/ui-kit";
 import {
@@ -11,7 +11,7 @@ import { Keypad } from "../Keypad";
 import { clearDispatchJourney, journeyReturn, readDispatchJourney, type DispatchJourney } from "../dispatchJourney";
 
 type Me = { merchant_id: string; name: string; store: string; category: string; status: string; cashier: string; cap_cents: number };
-type Ctx = { redemption_context_id: string; first_name: string; verified: true; category: string; available_cents: number; tier: string };
+type Ctx = { redemption_context_id: string; first_name: string; verified: true; category: string; available_cents: number; tier: string; journey_match?: boolean };
 type Decline = { declined?: true; status?: "declined"; reason: string; message: string; say: string; next: string; available_cents?: number; attempts_remaining?: number; cap_cents?: number };
 type Captured = { status: "captured"; redemption_id: string; covered_cents: number; remaining_cents: number; pay_other_cents: number; receipt_no: string; void_deadline: string; at: string };
 type Tx = { redemption_id: string; status: string; amount_cents: number; requested_cents?: number; decline_reason?: string; cashier?: string; at: string; receipt_no?: string; pass_ref: string; can_void: boolean };
@@ -88,6 +88,7 @@ export function MerchantApp() {
     <p>You are signed in at a different kind of store. Switch stores to use the support selected for this pass.</p>
     <GoabButton onClick={signOut}>Choose the matching store</GoabButton>
     {returnBase && <GoabButton type="secondary" onClick={() => returnTo("resident")}>{journey.returnView === "desk" ? "Back to the service desk" : "Change the support to try"}</GoabButton>}
+    <GoabButton type="tertiary" onClick={leaveJourney} testId="merchant-leave-journey">Scan any pass at this store instead</GoabButton>
   </section>;
   else if (path === "/payable") body = <Payable />;
   else if (path === "/transactions") body = <Transactions me={me} />;
@@ -98,7 +99,7 @@ export function MerchantApp() {
     <WorkspaceShell serviceName="Lantern Pay for merchants" homeUrl="/" sideMenu={sideMenu}>
       <div className="lp-max">
         {journey && <GoabCallout type="information" emphasis="low" heading={journey.returnView === "desk" ? "Use the pass from the service desk" : "Step 3 of 4: use the household's pass"}>
-          <p>Pass <strong>{journey.code}</strong> · {categoryLabel[journey.category]} support. The same pass is ready below. The resident enters their private PIN; after approval, {journey.returnView === "desk" ? "return to the service desk" : `continue to the ${journey.returnView === "resident" ? "household" : "government"} update`}.</p>
+          <p>Pass <strong>{journey.code}</strong> · {categoryLabel[journey.category]} support is filled in below. You can also scan or type any other Lantern pass. The resident enters their private PIN; after approval of this pass, {journey.returnView === "desk" ? "return to the service desk" : `continue to the ${journey.returnView === "resident" ? "household" : "government"} update`}.</p>
           {returnBase && <GoabButton type="tertiary" size="compact" onClick={() => returnTo("resident")}>{journey.returnView === "desk" ? "Back to the service desk" : "Change the support to try"}</GoabButton>}
         </GoabCallout>}
         {journeyError && <GoabCallout type="important" heading="Check the journey link">{journeyError}</GoabCallout>}
@@ -299,17 +300,17 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
           {journey && <p>Hold the household's phone up to this device's camera. Scan the QR code in Apple Wallet, Google Wallet or Lantern Pass. Use the partner QR on a printed letter if there is no phone.</p>}
           {cameraOn
             ? <Scanner onCode={scan} label={journey ? "Point this camera at the household's phone or Wallet pass QR code" : undefined}
-                fallbackText={journey ? "Use the filled-in code below to check the same household's pass." : undefined} />
+                fallbackText={journey ? "Check the filled-in pass code below, or type the code from any Lantern pass." : undefined} />
             : busy
               ? <p role="status">Checking the household's pass…</p>
               : <GoabButton onClick={() => { setStep({ s: "scan" }); setCameraOn(true); }}>Scan again</GoabButton>}
           <form onSubmit={(e) => { e.preventDefault(); scan(manual); }} className="lp-stack">
-            {journey && <h2>No camera? Use the filled-in code</h2>}
-            <GoabFormItem label={journey ? "This household's pass code" : "Or type the code under the QR"}
-              helpText={journey ? "If permission is denied, your device has no camera or scanning is difficult, this checks the same pass without a camera." : "For example ABCD-2345. Letters are not case-sensitive."}>
-              <GoabInput name="code" value={manual} readonly={!!journey} onChange={(d) => setManual(d.value)} width="100%" testId="merchant-code" autoCapitalize="characters" onKeyPress={(d) => d.key === "Enter" && scan(String(d.value))} />
+            {journey && <h2>No camera? Type the pass code</h2>}
+            <GoabFormItem label={journey ? "Pass code" : "Or type the code under the QR"}
+              helpText={journey ? `Filled in with ${journey.code} from the household letter as a demo shortcut. Replace it with the code under any Lantern pass QR. Letters are not case-sensitive.` : "For example ABCD-2345. Letters are not case-sensitive."}>
+              <GoabInput name="code" value={manual} onChange={(d) => setManual(d.value)} width="100%" testId="merchant-code" autoCapitalize="characters" onKeyPress={(d) => d.key === "Enter" && scan(String(d.value))} />
             </GoabFormItem>
-            <div className="lp-actions"><GoabButton type={journey ? "secondary" : "primary"} onClick={() => scan(manual)} disabled={busy || !manual.trim()} testId="merchant-check">{journey ? "Check this household's pass" : "Check pass"}</GoabButton></div>
+            <div className="lp-actions"><GoabButton type={journey ? "secondary" : "primary"} onClick={() => scan(manual)} disabled={busy || !manual.trim()} testId="merchant-check">Check pass</GoabButton></div>
           </form>
         </section>
       );
@@ -318,6 +319,7 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
         <section className="lp-stack" aria-labelledby="ready-h">
           <h1 id="ready-h">{step.ctx.first_name}</h1>
           <GoabBadge type="success" content="Verified evacuee (simulated)" icon />
+          {journey && step.ctx.journey_match !== true && <OtherHousehold journey={journey} match={step.ctx.journey_match} />}
           <div className="lp-card">
             <h2>{categoryLabel[step.ctx.category] ?? step.ctx.category} allowance available</h2>
             <p className="lp-big" data-testid="merchant-available" aria-live="polite">{fmt(step.ctx.available_cents)}</p>
@@ -371,8 +373,11 @@ function Checkout({ me, journey, onReturn, onLeaveJourney }: { me: Me; journey?:
         </section>
       );
     }
-    case "approved":
-      return <Approved st={step} me={me} busy={busy} onVoid={() => voidSale(step)} onNext={() => { reset(); if (journey) { onLeaveJourney(); setManual(""); } }} onReturn={journey ? onReturn : undefined} returnLabel={journey?.returnView === "desk" ? "Back to the service desk" : journey?.returnView === "resident" ? "See the household update" : "See the government update"} />;
+    case "approved": {
+      // The letter's return shows that household's update, so offer it only after a sale on that same household's pass.
+      const letterSale = !!journey && step.ctx.journey_match === true;
+      return <Approved st={step} me={me} busy={busy} onVoid={() => voidSale(step)} onNext={() => { reset(); if (letterSale) { onLeaveJourney(); setManual(""); } }} onReturn={letterSale ? onReturn : undefined} otherHousehold={journey && !letterSale ? <OtherHousehold journey={journey} match={step.ctx.journey_match} /> : undefined} returnLabel={journey?.returnView === "desk" ? "Back to the service desk" : journey?.returnView === "resident" ? "See the household update" : "See the government update"} />;
+    };
     case "declined": {
       const d = step.d;
       const canSplit = !!step.ctx && !!step.total && (d.reason === "insufficient" || d.reason === "over_cap") && (d.available_cents ?? 1) > 0;
@@ -417,7 +422,13 @@ function ReceiptDetails({ st, me, printable = false }: { st: Extract<Step, { s: 
   </dl>;
 }
 
-function Approved({ st, me, busy, onVoid, onNext, onReturn, returnLabel }: { st: Extract<Step, { s: "approved" }>; me: Me; busy: boolean; onVoid: () => void; onNext: () => void; onReturn?: () => void; returnLabel: string }) {
+function OtherHousehold({ journey, match }: { journey: DispatchJourney; match?: boolean }) {
+  return <GoabCallout type="information" emphasis="low" heading={match === false ? "A different household from the letter" : "Not matched to the letter"} testId="merchant-other-household">
+    <p>{match === false ? "This is another household's pass" : "This pass could not be compared with the letter's pass"}, so its own allowance and balance are shown. The update for pass {journey.code} will not include this sale. Choose Next customer to check {journey.code} afterwards.</p>
+  </GoabCallout>;
+}
+
+function Approved({ st, me, busy, onVoid, onNext, onReturn, returnLabel, otherHousehold }: { st: Extract<Step, { s: "approved" }>; me: Me; busy: boolean; onVoid: () => void; onNext: () => void; onReturn?: () => void; returnLabel: string; otherHousehold?: ReactNode }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = Math.max(0, Date.parse(st.r.void_deadline) - now);
@@ -440,6 +451,7 @@ function Approved({ st, me, busy, onVoid, onNext, onReturn, returnLabel }: { st:
       <GoabCallout type="success" heading={`${fmt(st.r.covered_cents)} covered by the ${cat} allowance`} ariaLive="polite" testId="merchant-approved">
         {st.r.pay_other_cents > 0 ? <>Collect <strong>{fmt(st.r.pay_other_cents)}</strong> another way.</> : "Nothing else to collect for this total."}
       </GoabCallout>
+      {otherHousehold}
       <ReceiptDetails st={st} me={me} />
       <p className="lp-help">The store is paid by the program in a later settlement batch (simulated).</p>
       <div className="lp-actions">

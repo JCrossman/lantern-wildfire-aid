@@ -98,32 +98,49 @@ describe("http api", () => {
     const m = await merchantAgent();
     const wallet = mock.passes.find(p => p.household_id === "hh_marguerite")!;
     const result = await m.post("/api/merchant/scan").send({ code: wallet.code, expected_code: "DEMO-0200" }).expect(200);
-    expect(Object.keys(result.body).sort()).toEqual(["available_cents", "category", "first_name", "redemption_context_id", "tier", "verified"]);
-    expect(result.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000 });
+    expect(Object.keys(result.body).sort()).toEqual(["available_cents", "category", "first_name", "journey_match", "redemption_context_id", "tier", "verified"]);
+    expect(result.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000, journey_match: true });
     const fallback = await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code: "DEMO-0200" }).expect(200);
-    expect(fallback.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000 });
+    expect(fallback.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000, journey_match: true });
   });
 
-  it("rejects a different household before creating a context, decline or ledger record", async () => {
+  it("looks up any valid pass during a journey, with that household's own records and balance", async () => {
     const m = await merchantAgent();
-    const other = mock.passes.find(p => p.household_id !== "hh_marguerite")!;
-    const before = ledger.exportState();
-    const result = await m.post("/api/merchant/scan").send({ code: other.code, expected_code: "DEMO-0200" }).expect(409);
-    expect(result.body).toMatchObject({ error: "journey_pass_mismatch" });
-    expect(JSON.stringify(result.body)).not.toContain(other.household_id);
-    expect(JSON.stringify(result.body)).not.toContain(other.first_name);
-    expect(ledger.exportState()).toEqual(before);
-    expect(mock.activityLog).toEqual([]);
+    const scan = await m.post("/api/merchant/scan").send({ code: "toma-0002", expected_code: "DEMO-0200" }).expect(200);
+    expect(scan.body).toMatchObject({ first_name: "Tomas", available_cents: 4015, category: "groceries", journey_match: false, verified: true });
+    expect(JSON.stringify(scan.body)).not.toMatch(/hh_tomas|hh_marguerite|Marguerite/);
+    const live = await m.get(`/api/merchant/scan/${scan.body.redemption_context_id}`).expect(200);
+    expect(live.body).toMatchObject({ first_name: "Tomas", available_cents: 4015, journey_match: false });
+    const wrongPin = await m.post("/api/merchant/charge").send({ redemption_context_id: scan.body.redemption_context_id, total_cents: 500, idempotency_key: "idem-other-hh-1", pin: "0000" }).expect(200);
+    expect(wrongPin.body).toMatchObject({ status: "declined", reason: "bad_pin" });
+    const charge = await m.post("/api/merchant/charge").send({ redemption_context_id: scan.body.redemption_context_id, total_cents: 500, idempotency_key: "idem-other-hh-2", pin: "1234" }).expect(200);
+    expect(charge.body).toMatchObject({ status: "captured", remaining_cents: 3515 });
+    expect(ledger.allowances.get("al_marguerite_groceries")!.remaining_cents).toBe(20000);
   });
 
-  it("does not continue when the expected journey pass is unavailable or malformed", async () => {
+  it("never blocks on a journey code that is malformed, unknown or not a string", async () => {
     const m = await merchantAgent();
-    const before = ledger.exportState();
-    await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code: "XXXX-9999" }).expect(409);
+    const unknown = await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code: "XXXX-9999" }).expect(200);
+    expect(unknown.body).toMatchObject({ first_name: "Marguerite" });
+    expect(unknown.body).not.toHaveProperty("journey_match");
     for (const expected_code of ["", "not-a-pass", null, ["DEMO-0200"]]) {
-      await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code }).expect(400);
+      const r = await m.post("/api/merchant/scan").send({ code: "DEMO-0200", expected_code }).expect(200);
+      expect(r.body).toMatchObject({ first_name: "Marguerite", available_cents: 20000 });
+      expect(r.body).not.toHaveProperty("journey_match");
     }
-    expect(ledger.exportState()).toEqual(before);
+  });
+
+  it("keeps declining unknown, revoked and wrong-category passes during a journey, with nothing charged", async () => {
+    const m = await merchantAgent();
+    const before = ledger.exportState().redemptions;
+    const unknown = await m.post("/api/merchant/scan").send({ code: "ZZZZ-0000", expected_code: "DEMO-0200" }).expect(200);
+    expect(unknown.body).toMatchObject({ declined: true, reason: "unknown_pass" });
+    const wrong = await m.post("/api/merchant/scan").send({ code: "DALE-0007", expected_code: "DEMO-0200" }).expect(200);
+    expect(wrong.body).toMatchObject({ declined: true, reason: "wrong_category" });
+    mock.passes.find(p => p.short_code === "TOMA-0002")!.status = "revoked";
+    const revoked = await m.post("/api/merchant/scan").send({ code: "TOMA-0002", expected_code: "DEMO-0200" }).expect(200);
+    expect(revoked.body).toMatchObject({ declined: true, reason: "revoked" });
+    expect(ledger.exportState().redemptions).toEqual(before);
   });
 
   it("admin reset re-seeds", async () => {

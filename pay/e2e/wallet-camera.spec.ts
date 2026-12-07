@@ -100,7 +100,7 @@ for (const width of [1440, 390]) {
       page.on("request", req => { if (req.url().endsWith("/api/merchant/scan")) scans.push(req.postDataJSON()); });
       await page.goto(journey(baseURL!));
       await expect(page.getByText("Point this camera at the household's phone or Wallet pass QR code", { exact: true })).toBeVisible();
-      await expect(page.getByTestId("merchant-code")).toHaveAttribute("readonly", "");
+      await expect(page.getByTestId("merchant-code")).not.toHaveAttribute("readonly");
       await capture(page, `camera-${width}`);
       await expect(page.getByRole("heading", { name: "Marguerite", exact: true })).toBeVisible();
       expect(scans).toEqual([{ code: walletCode, expected_code: "DEMO-0200" }]);
@@ -122,14 +122,15 @@ for (const errorName of ["NotAllowedError", "NotFoundError"]) {
       navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Test camera unavailable", name); };
     }, errorName);
     await page.goto(journey(baseURL!));
-    await expect(page.getByText(/Use the filled-in code below to check the same household's pass/)).toBeVisible();
+    await expect(page.getByText(/Check the filled-in pass code below, or type the code from any Lantern pass/)).toBeVisible();
     await expect(page.getByTestId("merchant-code")).toHaveValue("DEMO-0200");
-    await page.getByRole("button", { name: "Check this household's pass", exact: true }).click();
+    await page.getByRole("button", { name: "Check pass", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Marguerite", exact: true })).toBeVisible();
+    await expect(page.getByTestId("merchant-other-household")).toHaveCount(0);
   });
 }
 
-test("another household's Wallet QR is rejected, then the journey fallback works", async ({ baseURL }) => {
+test("another household's Wallet QR loads that household's own pass, without the letter's return", async ({ baseURL }) => {
   const browser = await cameraBrowser();
   try {
     const context = await browser.newContext({ permissions: ["camera"] });
@@ -137,19 +138,37 @@ test("another household's Wallet QR is rejected, then the journey fallback works
     await observeTracks(context);
     const page = await context.newPage();
     const scan = page.waitForResponse(r => r.url().endsWith("/api/merchant/scan"));
-    await page.goto(journey(baseURL!, "TOMA-0002"));
+    await page.goto(journey(baseURL!, "TOMA-0004"));
     const response = await scan;
-    expect(response.status()).toBe(409);
-    expect(await response.json()).toMatchObject({ error: "journey_pass_mismatch" });
-    expect(response.request().postDataJSON()).toEqual({ code: walletCode, expected_code: "TOMA-0002" });
-    await expect(page.getByText(/That QR code belongs to a different household/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Scan again", exact: true })).toBeVisible();
-    await expect(page.getByTestId("merchant-available")).toHaveCount(0);
-    await expect(page.getByTestId("merchant-code")).toHaveValue("TOMA-0002");
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({ first_name: "Marguerite", available_cents: 20000, journey_match: false });
+    expect(response.request().postDataJSON()).toEqual({ code: walletCode, expected_code: "TOMA-0004" });
+    await expect(page.getByRole("heading", { name: "Marguerite", exact: true })).toBeVisible();
+    await expect(page.getByTestId("merchant-available")).toHaveText("$200.00");
+    await expect(page.getByTestId("merchant-other-household")).toContainText("A different household from the letter");
+    await expect(page.getByRole("button", { name: /See the (government|household) update|Back to the service desk/ })).toHaveCount(0);
     await tracksStopped(page);
-    await page.getByRole("button", { name: "Check this household's pass", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Tomas", exact: true })).toBeVisible();
   } finally { await browser.close(); }
+});
+
+test("a typed code from any household replaces the letter's prefill", async ({ page, context, baseURL }) => {
+  await signedIn(context, baseURL!);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Test camera unavailable", "NotFoundError"); };
+  });
+  await page.goto(journey(baseURL!));
+  const code = page.getByTestId("merchant-code");
+  await expect(code).toHaveValue("DEMO-0200");
+  await code.fill("toma-0004");
+  await page.getByRole("button", { name: "Check pass", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tomas", exact: true })).toBeVisible();
+  await expect(page.getByTestId("merchant-available")).toHaveText("$67.65");
+  await expect(page.getByTestId("merchant-other-household")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByTestId("merchant-code")).toHaveValue("DEMO-0200");
+  await page.getByRole("button", { name: "Check pass", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Marguerite", exact: true })).toBeVisible();
+  await expect(page.getByTestId("merchant-other-household")).toHaveCount(0);
 });
 
 for (const action of ["leave", "fallback"] as const) {
@@ -169,7 +188,7 @@ for (const action of ["leave", "fallback"] as const) {
             await page.getByRole("navigation", { name: "Merchant pages", exact: true }).getByRole("link", { name: "Transactions", exact: true }).click();
             await expect(page).toHaveURL(/\/transactions$/);
           } else {
-            await page.getByRole("button", { name: "Check this household's pass", exact: true }).click();
+            await page.getByRole("button", { name: "Check pass", exact: true }).click();
             await expect(page.getByRole("heading", { name: "Marguerite", exact: true })).toBeVisible();
           }
           if (hold) await page.evaluate(() => window.releaseCamera!());

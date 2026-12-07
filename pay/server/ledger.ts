@@ -94,6 +94,7 @@ interface ScanContext {
   first_name: string;
   tier: string;
   created_at: number;
+  journey_match?: boolean;
 }
 
 export interface ScanOk {
@@ -103,6 +104,8 @@ export interface ScanOk {
   category: Category;
   available_cents: number;
   tier: string;
+  /** Present only when a journey code was supplied and could be checked; never restricts the scan. */
+  journey_match?: boolean;
 }
 
 export interface ChargeRequest {
@@ -381,11 +384,9 @@ export class Ledger {
   }
 
   // ---------------------------------------------------------------- scan
-  async scan(actor: MerchantActor, code: string, expectedCode?: string): Promise<ScanOk | DeclineInfo> {
+  /** Looks up whichever valid pass is presented, as at any store. A journey code only reports whether this is the letter's household. */
+  async scan(actor: MerchantActor, code: string, journeyCode?: string): Promise<ScanOk | DeclineInfo> {
     const m = this.merchant(actor.merchant_id);
-    if (expectedCode !== undefined && !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(expectedCode)) {
-      throw new LedgerError(400, "invalid_journey_pass", "Return to the household letter and open checkout again.");
-    }
     if (typeof code !== "string" || code.trim().length < 4 || code.length > 512) {
       return declineInfo("unknown_pass");
     }
@@ -397,27 +398,13 @@ export class Ledger {
       resolved = null;
     }
     if (!resolved) return declineInfo("unknown_pass");
-    if (expectedCode !== undefined) {
-      let expected: ResolveResult | null;
-      try {
-        expected = code.trim().toUpperCase() === expectedCode ? resolved : await this.pass.resolve(expectedCode);
-      } catch {
-        throw new LedgerError(503, "journey_pass_unavailable", "The journey's pass could not be checked. Try again, or return to the household letter.");
-      }
-      if (!expected || expected.status !== "active") {
-        throw new LedgerError(409, "journey_pass_unavailable", "The journey's pass is no longer available. Return to the household letter to check it.");
-      }
-      // Wallet QR payloads and printed short codes differ; compare the resolved household before creating a checkout context.
-      if (resolved.household_id !== expected.household_id) {
-        throw new LedgerError(409, "journey_pass_mismatch", "That QR code belongs to a different household. Scan the pass from this journey, or use the filled-in code below. Nothing was charged.");
-      }
-    }
     if (resolved.status === "revoked") return this.scanDecline(resolved.household_id, m, "revoked");
     if (resolved.status === "expired") return this.scanDecline(resolved.household_id, m, "expired");
     const a = this.findAllowance(resolved.household_id, m.category);
     if (!a) return this.scanDecline(resolved.household_id, m, "wrong_category");
     const problem = this.allowanceProblem(a);
     if (problem) return this.scanDecline(resolved.household_id, m, problem);
+    const journey_match = await this.journeyMatch(resolved, code, journeyCode);
     this.firstNames.set(resolved.household_id, resolved.first_name);
     const ctx: ScanContext = {
       id: newId("rctx"),
@@ -428,6 +415,7 @@ export class Ledger {
       first_name: resolved.first_name,
       tier: resolved.tier,
       created_at: this.nowMs(),
+      ...(journey_match === undefined ? {} : { journey_match }),
     };
     this.contexts.set(ctx.id, ctx);
     this.log("scan", { merchant_id: m.merchant_id, pass_ref: passRef(resolved.household_id) });
@@ -438,7 +426,20 @@ export class Ledger {
       category: a.category,
       available_cents: a.remaining_cents,
       tier: resolved.tier,
+      ...(journey_match === undefined ? {} : { journey_match }),
     };
+  }
+
+  // Wallet QR payloads and printed short codes differ, so compare resolved households. Unknown stays undefined, never a refusal.
+  private async journeyMatch(resolved: ResolveResult, code: string, journeyCode?: string): Promise<boolean | undefined> {
+    if (typeof journeyCode !== "string" || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(journeyCode)) return undefined;
+    if (code.trim().toUpperCase() === journeyCode) return true;
+    try {
+      const journey = await this.pass.resolve(journeyCode);
+      return journey ? journey.household_id === resolved.household_id : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Live view of a scanned pass for the cashier: same minimal fields, current balance. */
@@ -455,6 +456,7 @@ export class Ledger {
       category: a.category,
       available_cents: a.status === "active" ? a.remaining_cents : 0,
       tier: ctx.tier,
+      ...(ctx.journey_match === undefined ? {} : { journey_match: ctx.journey_match }),
     };
   }
 

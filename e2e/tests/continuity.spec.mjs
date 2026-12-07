@@ -273,7 +273,7 @@ for (const width of [1440, 390]) {
       await cashier.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));
       await cashier.getByTestId('merchant-signin').click();
       await expect(cashier.getByTestId('merchant-code')).toHaveValue(code);
-      await cashier.getByRole('button', { name: "Check this household's pass", exact: true }).click();
+      await cashier.getByRole('button', { name: 'Check pass', exact: true }).click();
       await expect(cashier.getByTestId('merchant-available')).toHaveText('$210.00');
       await expect(cashier.locator('#ready-h')).toBeFocused();
       expect(await cashier.evaluate(() => document.querySelector('#ready-h').getBoundingClientRect().top >
@@ -359,7 +359,7 @@ test('a separately delivered phone letter returns from Pass and checkout to the 
   await cashier.getByTestId('merchant-cashier').fill('Resident return fixture');
   await cashier.getByTestId('merchant-passcode').fill(passcode('MERCHANT_PASSCODE'));
   await cashier.getByTestId('merchant-signin').click();
-  await cashier.getByRole('button', { name: "Check this household's pass", exact: true }).click();
+  await cashier.getByRole('button', { name: 'Check pass', exact: true }).click();
   await cashier.getByRole('button', { name: 'Try a $10.00 demo purchase', exact: true }).click();
   await digits(cashier, pin);
   await cashier.getByTestId('merchant-confirm').click();

@@ -9,9 +9,27 @@
 
 Use synthetic data only. All three new apps and the dedicated registry, model account and Lantern identities live in `rg-lantern-hackathon` in Canada Central. Pass uses the existing `cae-homeward` environment for private Wallet vault access. The other two apps use `cae-poc-factory`. The dedicated Basic registry has admin login disabled; the apps use a managed identity with registry-scoped `AcrPull`. App, Pass and Pay keep their records in PostgreSQL (see [Durable records](#durable-records)), so restarts and new revisions keep them. Each still runs at most one replica: it serves from an in-memory copy of its record, and App intake and matching and the sign-in rate counters stay in memory only.
 
-The paths directory is a separate Container App with no demo data or API. Its image contains a static Vite build, served by a small Node server ([`paths/server.ts`](paths/server.ts)) behind the shared access gate, and links to the live app, Pass and Pay. Rebuild it with `VITE_LANTERN_DIRECTORY_ONLY=true` and `VITE_LANTERN_APP_URL`, `VITE_LANTERN_PASS_URL`, and `VITE_LANTERN_PAY_URL` set to the intended origins (without trailing slashes). Build to a separate output directory so the regular app preview is not overwritten; that directory is the build context. Next to its `index.html` and `assets/`, place `infra/templates/Dockerfile.paths` as `Dockerfile`, `infra/paths/server.ts` as `server.ts` and `app/server/gate.ts` as `gate.ts` before building the image. Update only `lantern-paths`, never the three stateful services, to publish directory changes.
+The paths directory is a separate Container App with no demo data or application API. Its image serves a static Vite build through a small non-root Node 24 server ([`paths/server.ts`](paths/server.ts)) on port 8080, not NGINX, and links to the live app, Pass and Pay. `/healthz` is public; directory pages and assets require the shared [access gate](#access-gate).
 
-The image listens on port 8080 (`PORT`), not nginx's 80, so the first time it replaces the nginx image also run `az containerapp ingress update --name lantern-paths --resource-group rg-lantern-hackathon --target-port 8080`; `--target-port` must always match `PORT`. With `NODE_ENV=production` it refuses to start unless `LANTERN_ACCESS_TOKEN` and `LANTERN_GATE_KEY` (at least 32 random characters) are set, as Container Apps secret references holding the same values as on the other three apps. Also set `LANTERN_GATE_HUB` to the app origin and `LANTERN_GATE_ORIGINS` to the four public origins, comma-separated: in a shell that defines `azl` and sources `infra/secrets.sh`, `lantern_ensure_gate rg-lantern-hackathon lantern-paths apply` stores the secrets and `lantern_gate_env rg-lantern-hackathon` prints the values for `--set-env-vars`. Only `/healthz` is public.
+### Paths build context
+
+Rebuild with `VITE_LANTERN_DIRECTORY_ONLY=true` and `VITE_LANTERN_APP_URL`, `VITE_LANTERN_PASS_URL`, and `VITE_LANTERN_PAY_URL` set to the intended origins (without trailing slashes). Build to a separate output directory so the regular app preview is not overwritten. From the repository root, after installing the app's locked dependencies and exporting those URL variables:
+
+```sh
+paths_context=$(mktemp -d "${TMPDIR:-/tmp}/lantern-paths-build.XXXXXXXX")
+VITE_LANTERN_DIRECTORY_ONLY=true npm --prefix app run build -- --outDir "$paths_context"
+cp infra/templates/Dockerfile.paths "$paths_context/Dockerfile"
+cp infra/paths/server.ts "$paths_context/server.ts"
+cp app/server/gate.ts "$paths_context/gate.ts"
+```
+
+The complete build context is `index.html`, `assets/`, `Dockerfile`, `server.ts`, and `gate.ts`. Submit **that directory**, not the repository or `app/`, to the image builder. Node runs the TypeScript directly with type stripping; no server dependencies or credentials belong in the context. Keep all three source files from the same source revision. Remove the temporary build context after the build.
+
+Production startup requires `LANTERN_ACCESS_TOKEN` and `LANTERN_GATE_KEY` (at least 32 characters) through existing secret references. Preserve `LANTERN_GATE_HUB`, the comma-separated `LANTERN_GATE_ORIGINS`, and any `SERVICE_SECRET` reference: these retain hub sign-in, signed host-bound grants/cookies, and the trusted service bypass. Do not copy secret values into the image or build arguments. `PORT` defaults to 8080 and `PATHS_ROOT` to `/srv/paths`. Ingress must target 8080 (`--target-port` must always match `PORT`); if an older revision still served on port 80, run `az containerapp ingress update --name lantern-paths --resource-group rg-lantern-hackathon --target-port 8080` once. In a shell that defines `azl` and sources `infra/secrets.sh`, `lantern_ensure_gate rg-lantern-hackathon lantern-paths apply` stores the gate secrets and `lantern_gate_env rg-lantern-hackathon` prints the values for `--set-env-vars`. The server, gate and Dockerfile match deployed source commit `a7564e450ef1210b89cc763dd057284512de41c3`, and `app/server/gate.ts` is the same file the app serves behind.
+
+Run `node --test infra/paths/server.test.mjs` with Node 24 or newer to exercise the staged context, access gate and static server locally. With Docker available, `PATHS_TEST_DOCKER=1 node --test infra/paths/server.test.mjs` builds the actual template with fixture assets and runs the same HTTP checks in the non-root Node 24 image. These checks do not contact Azure.
+
+`deploy.sh` does not package or deploy Paths. Publish directory changes by updating only `lantern-paths`, never the three stateful services.
 
 ## Ship a service
 

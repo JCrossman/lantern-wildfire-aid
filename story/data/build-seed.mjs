@@ -16,7 +16,7 @@ const passRef = (householdId) => {
 };
 
 const VALID_FROM = "2026-11-27T16:00:00Z";
-const VALID_TO = "2026-12-12T06:59:59Z"; // end of Dec 11 in Alberta (MST)
+const VALID_TO = "2028-01-01T06:59:59Z"; // end of Dec 31, 2027 in Alberta (MST); keeps the fictional seed usable after the hackathon
 const ISSUER = "Government of Alberta (simulated)";
 
 // ---------- households ----------

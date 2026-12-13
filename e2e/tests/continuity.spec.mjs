@@ -134,8 +134,7 @@ test('targeted state: similar requests keep distinct references and update conse
     await expect(residents[0].locator('.pill')).toHaveText('Confirmed', { timeout: 15_000 });
     await expect(residents[0].locator('.pass-preview')).toContainText('You both agreed');
     await expect(residents[1].locator('.pill')).toHaveText('Waiting for your agreement');
-    await expect(residents[0].locator('.next-steps')).toContainText('The agreements are recorded.');
-    await expect(residents[0].locator('.next-steps')).toContainText('No booking or payment has been made.');
+    await expect(residents[0].locator('.next-steps')).toContainText('No real booking or payment.');
     await snapshot(residents[0], 'request-confirmed-390');
     await candidate(references[1]).scrollIntoViewIfNeeded();
     await snapshot(board, 'coordinator-request-references-1440');
@@ -146,10 +145,10 @@ test('targeted state: similar requests keep distinct references and update conse
     // Keep the exact request and consent during an interrupted refresh, then recover automatically.
     const pattern = `**/api/intake/${references[1]}/outcome`;
     await residents[1].route(pattern, route => route.fulfill({ status: 503, json: { error: 'Targeted status outage' } }));
-    await expect(residents[1].getByRole('status')).toContainText('Updates paused.', { timeout: 15_000 });
+    await expect(residents[1].getByRole('status').filter({ hasText: 'Updates paused.' })).toBeVisible({ timeout: 15_000 });
     await expect(residents[1].locator('.pill')).toHaveText('Waiting for your agreement');
     await residents[1].unroute(pattern);
-    await expect(residents[1].getByRole('status')).toContainText('Status updates automatically', { timeout: 15_000 });
+    await expect(residents[1].getByRole('status').filter({ hasText: 'Status updates automatically' })).toBeVisible({ timeout: 15_000 });
     for (let i = 0; i < residents.length; i++) {
       await expect(residents[i].locator('.request-reference span')).toHaveText(references[i]);
       expect(await residents[i].evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);

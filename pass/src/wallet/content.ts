@@ -1,4 +1,5 @@
 // Words and amounts shared by both wallets. English only for the prototype. Fictional merchants only.
+import { allowanceCategories } from "../types.js";
 import type { PassView } from "./types.js";
 
 export const DISCLAIMER = "Prototype for a hackathon. Simulated data. Not a Government of Alberta service.";
@@ -53,15 +54,23 @@ const where: Record<string, string> = {
 };
 export const whereToUse = (service: string): string => where[service] ?? "Show this QR at the service desk.";
 
-/** The balance shown first: groceries when present. */
-export function headlineBalance(view: PassView): PassView["balances"][number] | undefined {
-  return view.balances.find((b) => b.category === "groceries") ?? view.balances[0];
-}
+// A funded balance is spent at a partner's checkout through Lantern Pay, never claimed at a desk.
+const spend: Record<string, string> = {
+  lodging: "Pine Lodge (simulated). Show this QR at the front desk and enter your 4-digit PIN.",
+  transport: "Ridewell (simulated). Show this QR when you book and enter your 4-digit PIN.",
+  pets: "Pine Pet Centre (simulated). Show this QR at the counter and enter your 4-digit PIN.",
+  pharmacy: "Riverbend Pharmacy (simulated). Show this QR at the counter and enter your 4-digit PIN.",
+};
+export const whereToSpend = (category: string): string => spend[category] ?? whereToUse(category);
 
-/** Entitlements for the front, never the headline balance's own category, ready ones first. */
+export const totalBalance = (view: PassView): number => view.balances.reduce((sum, balance) => sum + balance.remaining_cents, 0);
+
+export const orderedBalances = (view: PassView): PassView["balances"] =>
+  allowanceCategories.flatMap(category => view.balances.filter(balance => balance.category === category));
+
+/** Nonmonetary services only; a Ready status is not an allowance. */
 export function frontEntitlements(view: PassView, max: number): PassView["entitlements"] {
-  const headline = headlineBalance(view)?.category;
-  const rest = view.entitlements.filter((e) => e.service !== headline && e.service !== "groceries");
+  const rest = view.entitlements.filter((e) => !view.balances.some(b => b.category === e.service));
   const ready = rest.filter((e) => e.status === "ready");
   const others = rest.filter((e) => e.status !== "ready");
   return [...ready, ...others].slice(0, max);

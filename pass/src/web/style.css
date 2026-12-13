@@ -46,24 +46,18 @@ goa-form-item { display: block; margin-bottom: 24px; }
 .qr-panel img { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 8px; }
 .qr-panel .small { margin-bottom: 0; }
 .short-code { font-size: 28px; font-weight: 700; letter-spacing: 2px; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
-.live-code-value { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 26px; letter-spacing: 1px; margin-bottom: 8px; }
-.live-code .small { margin-bottom: 16px; }
-.countdown { font-weight: 700; font-variant-numeric: tabular-nums; }
-.offline-note { text-align: left; padding: 12px 14px; margin-bottom: 16px; background: #fdf0c6; border: 1px solid #c9a227; border-radius: 4px; }
-.offline-note p { margin-bottom: 8px; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.holder-pin { margin-top: 40px; padding: 24px 28px; border: 1px solid #8fb4d6; background: #f1f7fc; }
-.holder-pin h2 { font-size: 23px; }
 .pass-actions { padding: 30px; min-width: 0; }
 .pass-actions h2 { font-size: 26px; }
 .pass-actions .small { margin-top: 20px; }
 .button-stack { gap: 12px; }
-.wallet-link { display: inline-flex; min-height: 48px; align-items: center; padding: 10px 20px; background: #111; color: #fff; border-radius: 5px; font-weight: 600; text-decoration: none; }
-.wallet-link:hover { color: #fff; background: #333; }
 /* Apple's badge: unmodified artwork, at least 0.1x its height of clear space, never the dominant element. */
 .apple-wallet-action { display: inline-flex; padding: 6px; margin: -6px; border: 0; background: none; border-radius: 10px; cursor: pointer; line-height: 0; }
 .apple-wallet-badge { display: block; height: 48px; width: auto; }
-.apple-wallet-action:focus-visible { outline: 3px solid #feba35; outline-offset: 2px; }
+/* Google's badge: unmodified artwork, at least 48px tall, the same height as Apple's, with 8px of clear space. */
+.google-wallet-action { display: inline-flex; padding: 8px; margin: -8px; border: 0; background: none; border-radius: 12px; cursor: pointer; line-height: 0; }
+.google-wallet-badge { display: block; height: 48px; width: auto; }
+.apple-wallet-action:focus-visible, .google-wallet-action:focus-visible { outline: 3px solid #feba35; outline-offset: 2px; }
+.wallet-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .pass-actions .handoff-hint { margin-top: 4px; }
 .handoff { display: grid; gap: 4px; }
 .handoff-main { display: grid; gap: 8px; }

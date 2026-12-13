@@ -3,17 +3,16 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import QRCode from "qrcode";
-import { LIVE_LIFETIME_MS, LiveCodes, liveCodeOf, type ConsumeResult } from "./rotation.js";
-import { createLimiter, isGuess, LOGIN_FAILURE_LIMIT, LOGIN_WINDOW_MS, passcodeMatches } from "./security.js";
+import { durableMiddleware, type Persister } from "./durable.js";
+import type { PassDoc } from "./persistence.js";
 import { appendAccessGrant, type Gate } from "./gate.js";
-import { PassStore } from "./store.js";
-import { roles, type Allowance, type Household, type PassRecord, type Role, type Service, type Tier } from "./types.js";
+import { SessionStore, type Session } from "./sessions.js";
+import { dispatchServices, PassStore, type DispatchService } from "./store.js";
+import { roles, type Allowance, type Household, type Role, type Service, type Tier } from "./types.js";
 
-interface Session { householdId?: string; role?: Role; readOnly?: boolean; passId?: string; expires: number }
 /** A short-lived handoff from the owner's signed-in screen to one phone. claim holds the SHA-256 of the secret given to the one phone that opened it. */
-interface InstallTransfer { householdId: string; passId: string; expires: number; handle: string; status: "waiting" | "opened" | "downloaded"; ended?: "replaced" | "cancelled"; claim?: string }
-interface DeskCheck { householdId: string; passId: string; role: Role; desk: string; expires: number }
-type Credential = "one_time" | "static_pin";
+interface InstallTransfer { householdId: string; passId: string; platform: WalletPlatform; expires: number; handle: string; status: "waiting" | "opened" | "downloaded"; ended?: "replaced" | "cancelled"; claim?: string }
+type WalletPlatform = "apple" | "google";
 interface Options {
   store: PassStore;
   serviceSecret?: string;
@@ -21,15 +20,22 @@ interface Options {
   payUrl?: string;
   passUrl?: string;
   demoAuth?: boolean;
-  /** Desk sign-in stays closed when this is not set. */
-  deskPasscode?: string;
   seedDir?: string;
   fetcher?: typeof fetch;
   walletRouter?: Router & { availability?: () => { apple: boolean; google: boolean }; refreshPass?: (householdId: string) => Promise<unknown> };
   staticDir?: string;
   /** Shared access gate; mounted after the canonical-host guard and before every other route. */
   gate?: Gate;
+  /** Browser sessions; durable mode passes one that it persists. */
+  sessions?: SessionStore;
+  /** Durable mode: every API response waits until the state it reflects is committed. */
+  durable?: Persister<PassDoc>;
 }
+/** Access needs a dispatch may share with a reception desk. Service-relevant only; medical details never reach Lantern Pass. */
+export const dispatchAccessibility = ["Step-free access", "Assisted transport"] as const;
+const dispatchHouseholdId = /^hh_d_[a-z0-9]{12,32}$/;
+const programId = /^[A-Za-z0-9_-]{1,64}$/;
+const isDispatchService = (value: unknown): value is DispatchService => dispatchServices.some(service => service === value);
 const roleService: Record<Role, Service> = { reception: "lodging", food: "food", funding: "funding", pharmacy: "pharmacy", tracing: "safe_checkin" };
 const text = (value: unknown, max = 160): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const isRole = (value: unknown): value is Role => roles.some(role => role === value);
@@ -37,20 +43,11 @@ const isRole = (value: unknown): value is Role => roles.some(role => role === va
 export const passGateExempt = (method: string, pathname: string) =>
   pathname.startsWith("/api/wallet/apple/v1/") || (method === "GET" && ["/api/wallet/availability", "/api/wallet/assets/logo.png"].includes(pathname));
 const isTier = (value: unknown): value is Tier => ["guest", "signed_in", "desk_verified"].includes(String(value));
-const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-const liveFailure: Record<Extract<ConsumeResult, { ok: false }>["reason"], [number, string]> = {
-  unknown: [404, "This code was not found. Ask the holder to show the live code on their pass again."],
-  expired: [410, "This code has expired. Ask the holder for the next code on their pass."],
-  used: [409, "This code was already used. Ask the holder for the next code on their pass."],
-  changed: [409, "This pass was replaced or closed. Ask reception for help."],
-};
-const holderCheck = { holder_check: "pin", error: "This is a printed, saved or Wallet pass. Ask the holder to enter their PIN." };
 
 export function createApp(options: Options) {
   const app = express();
   const { store } = options;
-  const sessions = new Map<string, Session>();
-  const loginFailures = createLimiter({ limit: LOGIN_FAILURE_LIMIT, windowMs: LOGIN_WINDOW_MS, now: () => store.now() });
+  const sessions = options.sessions ?? new SessionStore();
   const authCodes = new Map<string, { householdId: string; redirectUri: string; expires: number }>();
   const accessTokens = new Map<string, Session>();
   const installTransfers = new Map<string, InstallTransfer>();
@@ -59,9 +56,6 @@ export function createApp(options: Options) {
   const installCookiePath = "/api/wallet/install";
   const installLifetime = 3 * 60000;
   const installClaimWindow = 2 * 60000;
-  const live = new LiveCodes(() => store.now(), householdId => store.active(householdId)?.id);
-  const deskChecks = new Map<string, DeskCheck>();
-  const deskCheckLifetime = 10 * 60000;
   const ledgerCache = new Map<string, { allowances: Allowance[]; recent: unknown[]; refreshed_at: string }>();
   const passUrl = options.passUrl ?? "http://localhost:4002";
   const fetcher = options.fetcher ?? fetch;
@@ -90,6 +84,9 @@ export function createApp(options: Options) {
     }
     next();
   });
+  // Read-only POSTs (the program office polls status) must not rewrite the document; real changes mark it through onChange.
+  const readOnlyPost = new Set(["/api/internal/dispatch/status"]);
+  if (options.durable) app.use(durableMiddleware(options.durable as Persister<unknown>, { autoDirty: (path, method, status) => !["GET", "HEAD", "OPTIONS"].includes(method) && status < 500 && !readOnlyPost.has(path) }));
   function serviceAllowed(req: Request) {
     const supplied = req.get("x-lantern-service-secret");
     const expected = options.serviceSecret;
@@ -100,11 +97,8 @@ export function createApp(options: Options) {
     if (!serviceAllowed(req)) { res.status(401).json({ error: "Service authentication is required." }); return; }
     next();
   }
-  function cookie(req: Request, name: string) {
-    return req.headers.cookie?.split(";").map(c => c.trim()).find(c => c.startsWith(`${name}=`))?.slice(name.length + 1);
-  }
   function session(req: Request) {
-    const token = cookie(req, "lantern_pass_session");
+    const token = req.headers.cookie?.split(";").map(c => c.trim()).find(c => c.startsWith("lantern_pass_session="))?.slice("lantern_pass_session=".length);
     const current = token ? sessions.get(token) : undefined;
     if (current && current.expires > store.now()) return current;
     if (token) sessions.delete(token);
@@ -112,7 +106,7 @@ export function createApp(options: Options) {
   }
   function setSession(res: Response, value: Omit<Session, "expires">) {
     const token = randomBytes(32).toString("base64url");
-    for (const [key, current] of sessions) if (current.expires <= store.now()) sessions.delete(key);
+    sessions.prune(store.now());
     sessions.set(token, { ...value, expires: store.now() + 12 * 3600000 });
     res.cookie("lantern_pass_session", token, { httpOnly: true, sameSite: "lax", secure: passUrl.startsWith("https:"), maxAge: 12 * 3600000, path: "/" });
   }
@@ -120,6 +114,7 @@ export function createApp(options: Options) {
     const current = session(req);
     return serviceAllowed(req) || (current?.householdId === householdId && (!write || !current.readOnly) && (!current.readOnly || store.active(householdId)?.id === current.passId));
   }
+  const digest = (value: string) => createHash("sha256").update(value).digest("hex");
   function currentTransfer(transfer: InstallTransfer | undefined): transfer is InstallTransfer {
     return !!transfer && !transfer.ended && transfer.expires > store.now() && store.active(transfer.householdId)?.id === transfer.passId;
   }
@@ -134,7 +129,7 @@ export function createApp(options: Options) {
   }
   /** The transfer this phone claimed, if any. The cookie holds a claim secret, never the QR token. */
   function claimedTransfer(req: Request) {
-    const secret = cookie(req, installCookie);
+    const secret = req.headers.cookie?.split(";").map(value => value.trim()).find(value => value.startsWith(`${installCookie}=`))?.slice(installCookie.length + 1);
     if (!secret || !/^[A-Za-z0-9_-]{43}$/.test(secret)) return undefined;
     const claim = digest(secret);
     for (const transfer of installTransfers.values()) if (transfer.claim === claim) return currentTransfer(transfer) ? transfer : undefined;
@@ -142,8 +137,13 @@ export function createApp(options: Options) {
   }
   function walletOwner(req: Request, householdId: string) {
     const transfer = installRequests.get(req);
-    return owner(req, householdId) || (currentTransfer(transfer) && !!transfer.claim && transfer.householdId === householdId);
+    // A claimed phone may fetch only its own household's pass, and only for the Wallet it was issued for.
+    return owner(req, householdId) || (currentTransfer(transfer) && !!transfer.claim && transfer.householdId === householdId && req.path.startsWith(`/${transfer.platform}/`));
   }
+  const walletName = (platform: WalletPlatform) => platform === "google" ? "Google Wallet" : "Apple Wallet";
+  const walletAvailable = (platform: WalletPlatform) => options.walletRouter?.availability?.()[platform] === true;
+  /** Where to send a phone whose code ended. The Apple address is unchanged from the Apple-only release. */
+  const installExpired = (platform: WalletPlatform) => platform === "google" ? "/wallet/install?expired=1&wallet=google" : "/wallet/install?expired=1";
   function installOwner(req: Request, res: Response) {
     const transfer = typeof req.params.handle === "string" ? transferByHandle(req.params.handle) : undefined;
     const current = session(req);
@@ -157,41 +157,6 @@ export function createApp(options: Options) {
     if (store.status(pass) !== "active") { res.status(409).json({ error: `This pass is ${store.status(pass)}. Ask reception for help.`, status: store.status(pass) }); return; }
     return pass;
   }
-  function pinFailure(res: Response, result: ReturnType<PassStore["verifyPin"]>) {
-    res.status(result.locked ? 429 : 401).json({ ...result, error: result.locked ? "The PIN is paused for 10 minutes after 3 tries. Ask reception for help." : "That PIN did not match. Try again." });
-  }
-  /**
-   * One rule for every place that releases support: a live code is used up here and now, or a static code
-   * (printed, saved or Wallet) needs the holder's PIN. A static code alone never opens anything.
-   */
-  function present(req: Request, res: Response, consumer: string, where: string): { pass: PassRecord; credential: Credential; replay: boolean } | undefined {
-    const code = req.body.code;
-    if (!text(code, 128)) { res.status(400).json({ error: "Enter the pass code." }); return; }
-    if (liveCodeOf(code)) {
-      const used = live.consume(code, consumer, where);
-      if (!used.ok) { const [status, error] = liveFailure[used.reason]; res.status(status).json({ error, code_status: used.reason }); return; }
-      return { pass: store.active(used.householdId)!, credential: "one_time", replay: used.replay };
-    }
-    const pass = activePass(code, res);
-    if (!pass) return;
-    if (req.body.pin === undefined || req.body.pin === "") { res.status(428).json(holderCheck); return; }
-    const result = store.verifyPin(pass.household_id, req.body.pin);
-    if (!result.ok) { pinFailure(res, result); return; }
-    return { pass, credential: "static_pin", replay: false };
-  }
-  function deskKey(req: Request) { return `desk:${digest(cookie(req, "lantern_pass_session") ?? "")}`; }
-  function deskCheck(req: Request, res: Response) {
-    const id = req.body.check_id;
-    if (!text(id, 64)) { res.status(400).json({ error: "Check the pass first, then record support." }); return; }
-    const check = deskChecks.get(id);
-    if (!check || check.expires <= store.now() || check.desk !== deskKey(req) || check.role !== session(req)?.role) {
-      deskChecks.delete(id);
-      res.status(410).json({ error: "This check has ended. Check the pass again.", check: "expired" }); return;
-    }
-    const pass = store.active(check.householdId);
-    if (pass?.id !== check.passId) { deskChecks.delete(id); res.status(409).json({ error: "This pass was replaced or closed. Ask reception for help." }); return; }
-    return pass;
-  }
   const wrap = (handler: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => { handler(req, res).catch(next); };
   async function neighbour(url: string): Promise<unknown> {
     if (!options.serviceSecret) throw new Error("Service secret is not configured");
@@ -199,7 +164,17 @@ export function createApp(options: Options) {
     if (!response.ok) throw new Error(`Neighbour responded ${response.status}`);
     return response.json();
   }
-  async function lodging(h: Household) {
+  /** Lodging status. For a dispatched household it follows the funded lodging balance that Pine Lodge spends through Lantern Pay. */
+  async function lodging(h: Household, funds?: Awaited<ReturnType<typeof ledger>>) {
+    if (h.dispatch) {
+      const entitlement = h.entitlements.find(e => e.service === "lodging");
+      if (!entitlement) return { status: "not_eligible", source: "live" };
+      const current = funds ?? await ledger(h);
+      const lodgingFunds = current.allowances.filter(a => a.category === "lodging");
+      const amount = lodgingFunds.reduce((sum, a) => sum + a.amount_cents, 0), remaining = lodgingFunds.reduce((sum, a) => sum + a.remaining_cents, 0);
+      if (!lodgingFunds.length || current.source === "unavailable") return { status: entitlement.status, source: current.source === "live" ? "live" : "unavailable" };
+      return { status: remaining === 0 ? "done" : remaining < amount ? "in_progress" : "ready", source: current.source };
+    }
     try {
       const value = await neighbour(`${options.appUrl ?? "http://localhost:4001"}/api/households/${encodeURIComponent(h.household_id)}/summary`);
       if (!value || typeof value !== "object" || !("lodging" in value) || !value.lodging || typeof value.lodging !== "object" || !("status" in value.lodging) || typeof value.lodging.status !== "string") throw new Error("Invalid lodging response");
@@ -222,6 +197,8 @@ export function createApp(options: Options) {
       console.warn("Lantern Pass ledger unavailable:", error instanceof Error ? error.message : "Unknown upstream error");
       const previous = ledgerCache.get(h.household_id);
       if (previous) return { ...previous, source: "stale" };
+      // A dispatched household's funds exist only in the Lantern Pay ledger: never show example amounts for it.
+      if (h.dispatch) return { allowances: [] as Allowance[], recent: [], source: "unavailable", refreshed_at: null };
       const file = options.seedDir ? resolve(options.seedDir, "allowances.json") : "";
       const seeded: Allowance[] = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
       const allowances = seeded.filter(a => a.household_id === h.household_id);
@@ -230,7 +207,10 @@ export function createApp(options: Options) {
     }
   }
 
-  app.get("/healthz", (_req, res) => { res.json({ ok: true, service: "lantern-pass" }); });
+  app.get("/healthz", (_req, res) => {
+    const durable = options.durable;
+    res.status(durable && !durable.healthy ? 503 : 200).json({ ok: !durable || durable.healthy, service: "lantern-pass", storage: durable ? durable.store.kind : "file" });
+  });
   app.get("/favicon.ico", (_req, res) => { res.status(204).end(); });
   app.get("/api/config", (_req, res) => {
     const wallet = options.walletRouter?.availability?.();
@@ -238,7 +218,8 @@ export function createApp(options: Options) {
   });
   app.get("/api/auth/identities", (_req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated sign-in is turned off." }); return; }
-    res.json({ identities: store.state.identities, simulated: true });
+    res.json({ identities: store.state.identities.map(identity => identity.identity_id === "id_priya" && identity.household_id === "hh_marguerite"
+      ? { ...identity, display_name: "Marguerite" } : identity), simulated: true });
   });
   app.post("/api/auth/demo", (req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated sign-in is turned off." }); return; }
@@ -304,7 +285,7 @@ export function createApp(options: Options) {
     } else if (!h) { res.status(404).json({ error: "Household not found." }); return; }
     else if (!owner(req, h.household_id, true) && current?.role !== "reception") { res.status(403).json({ error: "Sign in to manage your own pass." }); return; }
     if (tier === "desk_verified" && current?.role !== "reception" && !serviceAllowed(req)) { res.status(403).json({ error: "Reception must verify this pass." }); return; }
-    if (tier === "signed_in" && !store.state.identities.some(i => i.household_id === h.household_id) && !serviceAllowed(req)) { res.status(403).json({ error: "Use simulated sign-in or ask reception to verify your guest pass." }); return; }
+    if (tier === "signed_in" && !h.dispatch && !store.state.identities.some(i => i.household_id === h.household_id) && !serviceAllowed(req)) { res.status(403).json({ error: "Use simulated sign-in or ask reception to verify your guest pass." }); return; }
     const pass = store.issue(h, tier, pin);
     res.status(201).json({ code: pass.code, short_code: pass.short_code, household_id: h.household_id, id: pass.id, tier: pass.tier });
   });
@@ -322,47 +303,50 @@ export function createApp(options: Options) {
     const h = store.household(id);
     if (!h) { res.status(404).json({ error: "Household not found." }); return; }
     const pass = store.active(id);
-    const [funds, room] = await Promise.all([ledger(h), lodging(h)]);
+    const funds = await ledger(h);
+    const room = await lodging(h, funds);
     res.json({ household: h, pass: pass ?? null, qr_svg: pass ? await QRCode.toString(pass.code, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) : null, ledger: funds, lodging: room, read_only: session(req)?.readOnly ?? false, simulated: true });
   }));
-  // The holder asks for a fresh one-time code whenever they need to show it. Read-only printed-pass sessions may too:
-  // they already proved the PIN.
-  app.post("/api/pass/:householdId/use-code", wrap(async (req, res) => {
+  app.get("/api/pass/:householdId/letter", wrap(async (req, res) => {
+    res.set("Cache-Control", "no-store");
     const id = String(req.params.householdId);
-    if (!owner(req, id)) { res.status(401).json({ error: "Sign in to see your pass." }); return; }
-    const pass = store.active(id);
-    if (!pass) { res.status(409).json({ error: "This pass is no longer active." }); return; }
-    const issued = live.issue(id, pass.id);
-    res.status(201).json({ code: issued.display, value: issued.value, handle: issued.handle, expires_at: new Date(issued.expires).toISOString(), lifetime_seconds: LIVE_LIFETIME_MS / 1000, qr_svg: await QRCode.toString(issued.value, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) });
+    // A letter can reopen the full holder session, so PIN-only read access must not grant it.
+    if (!owner(req, id, true)) { res.status(403).json({ error: "Open the original household letter to continue." }); return; }
+    if (!store.household(id)?.dispatch) { res.status(404).json({ error: "This pass has no dispatch letter." }); return; }
+    try {
+      const base = options.appUrl ?? "http://localhost:4001";
+      const value = await neighbour(`${base}/api/internal/dispatch/households/${encodeURIComponent(id)}/letter`);
+      if (!value || typeof value !== "object" || !("householdId" in value) || value.householdId !== id || !("residentToken" in value) || typeof value.residentToken !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(value.residentToken)) throw new Error("Invalid household letter response");
+      let url = new URL(`/dispatch/pass/${value.residentToken}?next=checkout`, base).href;
+      if (options.gate) url = appendAccessGrant(url, options.gate.issueGrant(url, 600));
+      res.json({ url });
+    } catch (error) {
+      console.warn("Lantern Pass household letter unavailable:", error instanceof Error ? error.message : "Unknown upstream error");
+      res.status(503).json({ error: "Your household letter could not be opened. Try again, or use the letter you received. Your pass and funds are unchanged." });
+    }
   }));
-  app.get("/api/pass/:householdId/use-code/:handle", (req, res) => {
-    const id = String(req.params.householdId);
-    if (!owner(req, id)) { res.status(401).json({ error: "Sign in to see your pass." }); return; }
-    const state = live.status(String(req.params.handle), id);
-    if (!state) { res.status(404).json({ error: "This code is no longer available. Get the next code.", status: "expired" }); return; }
-    res.json(state);
-  });
   app.post("/api/printed/unlock", (req, res) => {
     const pass = activePass(req.body.code, res);
     if (!pass) return;
     const result = store.verifyPin(pass.household_id, req.body.pin);
-    if (!result.ok) { pinFailure(res, result); return; }
+    if (!result.ok) { res.status(result.locked ? 429 : 401).json({ ...result, error: result.locked ? "Try again in 10 minutes, or ask reception for help." : "That PIN did not match. Try again." }); return; }
     setSession(res, { householdId: pass.household_id, readOnly: true, passId: pass.id });
     store.log(store.household(pass.household_id)!, "holder", "Printed pass", "Opened the read-only pass using the PIN.");
     res.json({ ok: true, redirect: `/pass/${encodeURIComponent(pass.household_id)}` });
   });
 
+  // A dispatched household opens its pass from the link in its household letter (delivery is simulated). The secret is in the
+  // URL fragment, so it never appears in request URLs or logs; only this page's script sends it here.
+  app.post("/api/claim", (req, res) => {
+    const h = typeof req.body.secret === "string" ? store.claim(req.body.secret) : undefined;
+    if (!h) { res.status(410).json({ error: "This link no longer opens a pass. The pass may be closed or expired. Ask reception for help.", status: "expired" }); return; }
+    setSession(res, { householdId: h.household_id });
+    store.log(h, "holder", "Pass holder", "Opened the pass from the household letter link.");
+    res.json({ household_id: h.household_id, redirect: `/pass/${encodeURIComponent(h.household_id)}` });
+  });
   app.post("/api/desk/login", (req, res) => {
     if (options.demoAuth === false) { res.status(503).json({ error: "Simulated desk sign-in is turned off." }); return; }
-    if (!options.deskPasscode) { res.status(503).json({ error: "Desk sign-in is not set up." }); return; }
-    const address = req.ip ?? "unknown";
-    const wait = loginFailures.retryAfter(address);
-    if (wait) { res.set("Retry-After", String(wait)).status(429).json({ error: "Too many sign-in attempts. Wait 15 minutes and try again." }); return; }
     if (!isRole(req.body.role)) { res.status(400).json({ error: "Choose a desk role." }); return; }
-    if (!passcodeMatches(req.body.passcode, options.deskPasscode)) {
-      if (isGuess(req.body.passcode)) loginFailures.hit(address);
-      res.status(401).json({ error: "That desk passcode did not match. Try again." }); return;
-    }
     setSession(res, { role: req.body.role });
     res.json({ role: req.body.role, simulated: true });
   });
@@ -374,24 +358,24 @@ export function createApp(options: Options) {
   });
   app.post("/api/desk/verify", wrap(async (req, res) => {
     const role = session(req)!.role!;
-    const desk = deskKey(req);
-    const presented = present(req, res, desk, `${role} desk`);
-    if (!presented) return;
-    const { pass, credential, replay } = presented;
+    const pass = activePass(req.body.code, res);
+    if (!pass) return;
     const h = store.household(pass.household_id)!;
-    if (!replay) store.log(h, role, `${role} desk (simulated)`, `${role[0].toUpperCase() + role.slice(1)} desk checked your pass.`);
-    for (const [key, check] of deskChecks) if (check.expires <= store.now()) deskChecks.delete(key);
-    const checkId = randomBytes(18).toString("base64url");
-    const expires = store.now() + deskCheckLifetime;
-    deskChecks.set(checkId, { householdId: h.household_id, passId: pass.id, role, desk, expires });
-    const check = { check_id: checkId, check_expires_at: new Date(expires).toISOString(), credential };
+    store.log(h, role, `${role} desk (simulated)`, `${role[0].toUpperCase() + role.slice(1)} desk checked your pass.`);
     const view = store.scope(h, role);
-    if (role === "reception") { res.json({ ...view, lodging: await lodging(h), ...check }); return; }
-    res.json({ ...view, ...check });
+    const item = roleService[role];
+    let checkout: { url: string; category: string } | undefined;
+    if (h.dispatch && isDispatchService(item) && h.entitlements.some(e => e.service === item && e.status !== "not_eligible")) {
+      const destination = new URL(options.payUrl ?? "http://localhost:4003");
+      destination.hash = new URLSearchParams({ dispatch_code: pass.short_code, category: item, continuation: randomBytes(16).toString("hex"), return_view: "desk" }).toString();
+      const url = destination.href;
+      checkout = { category: item, url: options.gate ? appendAccessGrant(url, options.gate.issueGrant(url, 600)) : url };
+    }
+    res.json({ ...view, ...(role === "reception" ? { lodging: await lodging(h) } : {}), ...(checkout ? { checkout } : {}) });
   }));
   app.post("/api/desk/upgrade", (req, res) => {
     if (session(req)?.role !== "reception") { res.status(403).json({ error: "Only reception can verify a pass." }); return; }
-    const pass = deskCheck(req, res);
+    const pass = activePass(req.body.code, res);
     if (!pass) return;
     const h = store.household(pass.household_id)!;
     h.pass_tier = "desk_verified";
@@ -401,12 +385,13 @@ export function createApp(options: Options) {
   });
   app.post("/api/desk/claim", (req, res) => {
     const role = session(req)!.role!;
-    const pass = deskCheck(req, res);
+    const pass = activePass(req.body.code, res);
     if (!pass) return;
     const item = roleService[role];
     if (req.body.item !== item) { res.status(403).json({ error: "This item belongs to another desk." }); return; }
     const h = store.household(pass.household_id)!;
     const entitlement = h.entitlements.find(e => e.service === item);
+    if (h.dispatch && entitlement && isDispatchService(item)) { res.status(409).json({ error: "This support is funded. The partner records it at checkout with Lantern Pay, so the household balance updates. No desk claim was made." }); return; }
     if (!entitlement || entitlement.status === "not_eligible" || (role === "funding" && pass.tier === "guest")) { res.status(403).json({ error: "This support is not allocated. Ask reception for help." }); return; }
     if ((role === "pharmacy" && !entitlement.consented_to_roles.includes(role)) || (role === "tracing" && !h.safe_checkin.consented)) { res.status(403).json({ error: "The holder has not agreed to share this information." }); return; }
     const key = `${h.household_id}:${item}`;
@@ -420,38 +405,12 @@ export function createApp(options: Options) {
 
   app.use("/api/internal", serviceOnly);
   app.post("/api/internal/resolve", (req, res) => {
-    const { code, purpose = "redeem", consumer } = req.body;
-    if (!text(code, 128)) { res.status(400).json({ error: "A pass code is required." }); return; }
-    if (purpose !== "redeem" && purpose !== "lookup") { res.status(400).json({ error: "purpose must be redeem or lookup." }); return; }
-    const reply = (pass: PassRecord, credential: Credential | "static", extra: Record<string, unknown> = {}) => {
-      const h = store.household(pass.household_id)!;
-      if (!extra.replay) store.log(h, "service", "Lantern service", purpose === "lookup" ? "A program officer looked up your pass." : "A service checked your pass.");
-      res.json({ household_id: h.household_id, tier: pass.tier, status: store.status(pass), first_name: h.first_name, lang: h.lang, credential, ...extra });
-    };
-    // Program officers look a pass up to help the holder; a lookup never releases support, so it never uses up a live code.
-    if (purpose === "lookup") {
-      if (liveCodeOf(code)) {
-        const seen = live.peek(code);
-        if (!seen) { res.status(404).json({ error: "Pass not found.", code_status: "unknown" }); return; }
-        reply(store.active(seen.householdId)!, "one_time", { code_status: seen.status }); return;
-      }
-      const pass = store.find(code);
-      if (!pass) { res.status(404).json({ error: "Pass not found." }); return; }
-      reply(pass, "static"); return;
-    }
-    const who = `svc:${text(consumer, 120) ? consumer : "service"}`;
-    if (liveCodeOf(code)) {
-      const used = live.consume(code, who, "service");
-      if (!used.ok) { const [status, error] = liveFailure[used.reason]; res.status(status).json({ error, code_status: used.reason }); return; }
-      reply(store.active(used.householdId)!, "one_time", { replay: used.replay }); return;
-    }
-    const pass = store.find(code);
+    if (!text(req.body.code, 128)) { res.status(400).json({ error: "A pass code is required." }); return; }
+    const pass = store.find(req.body.code);
     if (!pass) { res.status(404).json({ error: "Pass not found." }); return; }
-    if (store.status(pass) !== "active") { reply(pass, "static"); return; }
-    if (req.body.pin === undefined || req.body.pin === "") { res.status(428).json(holderCheck); return; }
-    const result = store.verifyPin(pass.household_id, req.body.pin);
-    if (!result.ok) { pinFailure(res, result); return; }
-    reply(pass, "static_pin");
+    const h = store.household(pass.household_id)!;
+    store.log(h, "service", "Lantern service", "A service checked your pass.");
+    res.json({ household_id: h.household_id, tier: pass.tier, status: store.status(pass), first_name: h.first_name, lang: h.lang });
   });
   app.post("/api/internal/verify-pin", (req, res) => {
     if (!text(req.body.household_id)) { res.status(400).json({ error: "A household reference is required." }); return; }
@@ -470,8 +429,32 @@ export function createApp(options: Options) {
     store.log(h, role, actor, what);
     res.status(201).json({ ok: true });
   });
+  // Government emergency dispatch issues one pass per synthetic household. Idempotent on household_id: a retry with the same
+  // details returns the existing pass without changing its PIN; different details are refused.
+  app.post("/api/internal/dispatch/households", (req, res) => {
+    const b = req.body ?? {};
+    const services: unknown[] = Array.isArray(b.services) ? b.services : [];
+    const accessibility: unknown[] = Array.isArray(b.accessibility) ? b.accessibility : [];
+    const valid = dispatchHouseholdId.test(String(b.household_id)) && programId.test(String(b.program_id)) && text(b.program_name, 120) && text(b.first_name, 60)
+      && (b.lang === "en" || b.lang === "fr") && Number.isInteger(b.size) && b.size >= 1 && b.size <= 20 && Number.isInteger(b.pets) && b.pets >= 0 && b.pets <= 10
+      && text(b.region_from, 120) && services.length >= 1 && services.length <= dispatchServices.length && services.every(isDispatchService) && new Set(services).size === services.length
+      && accessibility.length <= dispatchAccessibility.length && accessibility.every(a => dispatchAccessibility.some(allowed => allowed === a)) && new Set(accessibility).size === accessibility.length
+      && typeof b.pin === "string" && /^\d{4}$/.test(b.pin) && typeof b.claim_secret === "string" && /^[A-Za-z0-9_-]{43}$/.test(b.claim_secret);
+    if (!valid) { res.status(400).json({ error: "Provide a dispatch household id, program, first name, language, size, pets, region, funded services, non-medical access needs, a 4-digit PIN and a claim secret." }); return; }
+    const result = store.dispatchHousehold({ household_id: b.household_id, program_id: b.program_id, program_name: b.program_name, first_name: b.first_name, lang: b.lang, size: b.size, pets: b.pets, accessibility: accessibility as string[], region_from: b.region_from, services: services as DispatchService[], pin: b.pin, claim_secret: b.claim_secret });
+    if ("conflict" in result) { res.status(409).json({ error: result.conflict, code: "idempotency_conflict" }); return; }
+    const { pass } = result;
+    res.status(result.replayed ? 200 : 201).json({ status: "issued", replayed: result.replayed, household_id: result.household.household_id, pass: { id: pass.id, code: pass.code, short_code: pass.short_code, expires_at: pass.expires_at, tier: pass.tier, status: store.status(pass) } });
+  });
+  // What a program office may see: pass state, desk support status and service scan events. Never medical details or location.
+  app.post("/api/internal/dispatch/status", (req, res) => {
+    const ids: unknown[] = Array.isArray(req.body?.household_ids) ? req.body.household_ids : [];
+    if (!ids.length || ids.length > 1000 || !ids.every(id => typeof id === "string" && dispatchHouseholdId.test(id))) { res.status(400).json({ error: "Provide 1 to 1000 dispatch household ids." }); return; }
+    res.json({ households: (ids as string[]).map(id => store.dispatchStatus(id)) });
+  });
   app.post("/api/admin/reset", serviceOnly, (_req, res) => {
-    store.reset(); sessions.clear(); authCodes.clear(); accessTokens.clear(); ledgerCache.clear(); installTransfers.clear(); live.clear(); deskChecks.clear();
+    if (options.durable) { res.status(409).json({ error: "Reset is disabled while Lantern Pass keeps durable records. Issued passes are never wiped automatically." }); return; }
+    store.reset(); sessions.clear(); authCodes.clear(); accessTokens.clear(); ledgerCache.clear(); installTransfers.clear();
     res.json({ ok: true, simulated: true });
   });
   app.post("/api/wallet/install-transfers", wrap(async (req, res) => {
@@ -480,20 +463,23 @@ export function createApp(options: Options) {
     if (!text(id) || current?.householdId !== id || current.readOnly) {
       res.status(403).json({ error: "Sign in as the pass owner to create an installation QR." }); return;
     }
+    const platform = req.body.platform ?? "apple";
+    if (platform !== "apple" && platform !== "google") { res.status(400).json({ error: "Choose Apple Wallet or Google Wallet." }); return; }
     const pass = store.active(id);
     if (!pass) { res.status(409).json({ error: "This pass is no longer active." }); return; }
-    if (!options.walletRouter?.availability?.().apple) {
-      res.status(503).json({ error: "Apple Wallet is unavailable. Your web and printed pass still work." }); return;
+    if (!walletAvailable(platform)) {
+      res.status(503).json({ error: `${walletName(platform)} is unavailable. Your web and printed pass still work.` }); return;
     }
+    // One live code per household, whichever Wallet it is for.
     for (const [hash, transfer] of installTransfers) {
       if (transfer.expires + installLifetime <= store.now()) installTransfers.delete(hash);
       else if (transfer.householdId === id && !transfer.ended) transfer.ended = "replaced";
     }
     const token = randomBytes(32).toString("base64url");
-    const transfer: InstallTransfer = { householdId: id, passId: pass.id, expires: store.now() + installLifetime, handle: randomBytes(16).toString("base64url"), status: "waiting" };
+    const transfer: InstallTransfer = { householdId: id, passId: pass.id, platform, expires: store.now() + installLifetime, handle: randomBytes(16).toString("base64url"), status: "waiting" };
     installTransfers.set(digest(token), transfer);
-    // A fragment keeps the bearer out of HTTP request URLs, access logs and link previews.
-    const plainInstallUrl = `${new URL("/wallet/install", passUrl).href}#${token}`;
+    // A fragment keeps the bearer out of HTTP request URLs, access logs and link previews. The query only names the Wallet.
+    const plainInstallUrl = `${new URL(platform === "google" ? "/wallet/install?wallet=google" : "/wallet/install", passUrl).href}#${token}`;
     // The phone has no access cookie yet: a grant valid as long as the code lets it through the gate once.
     const installUrl = options.gate ? appendAccessGrant(plainInstallUrl, options.gate.issueGrant(plainInstallUrl, installLifetime / 1000)) : plainInstallUrl;
     res.status(201).json({ install_url: installUrl, handle: transfer.handle, expires_at: new Date(transfer.expires).toISOString(), qr_svg: await QRCode.toString(installUrl, { type: "svg", margin: 4, errorCorrectionLevel: "M" }) });
@@ -516,17 +502,20 @@ export function createApp(options: Options) {
   // the token is in the URL fragment and only the install page's script sends it here.
   app.post("/api/wallet/install/exchange", (req, res) => {
     const mine = claimedTransfer(req);
-    const ok = (transfer: InstallTransfer) => res.json({ expires_at: new Date(transfer.expires).toISOString() });
+    const ok = (transfer: InstallTransfer) => res.json({ expires_at: new Date(transfer.expires).toISOString(), platform: transfer.platform });
+    // An unknown code does not reveal which Wallet it was for.
+    const select = (platform?: WalletPlatform) => platform ? `Add to ${walletName(platform)}` : walletAvailable("google") ? "Add to Apple Wallet or Add to Google Wallet" : "Add to Apple Wallet";
+    const expired = () => res.status(410).json({ error: `This code expired. On your computer, select ${select()} to show a new code.`, status: "expired" });
     if (req.body.token === undefined) {
       if (mine) ok(mine);
-      else res.status(410).json({ error: "This code expired. On your computer, select Add to Apple Wallet to show a new code.", status: "expired" });
+      else expired();
       return;
     }
     const transfer = transferFor(req.body.token);
-    if (!transfer) { res.status(410).json({ error: "This code expired. On your computer, select Add to Apple Wallet to show a new code.", status: "expired" }); return; }
+    if (!transfer) { expired(); return; }
     if (transfer === mine) { ok(transfer); return; }
-    if (transfer.claim) { res.status(410).json({ error: "This code was already used on another phone. On your computer, select Add to Apple Wallet to show a new code.", status: "used" }); return; }
-    if (!options.walletRouter?.availability?.().apple) { res.status(503).json({ error: "Apple Wallet is temporarily unavailable. Try again or use the web pass." }); return; }
+    if (transfer.claim) { res.status(410).json({ error: `This code was already used on another phone. On your computer, select ${select(transfer.platform)} to show a new code.`, status: "used" }); return; }
+    if (!walletAvailable(transfer.platform)) { res.status(503).json({ error: `${walletName(transfer.platform)} is temporarily unavailable. Try again or use the web pass.` }); return; }
     const secret = randomBytes(32).toString("base64url");
     transfer.claim = digest(secret);
     transfer.status = "opened";
@@ -536,14 +525,28 @@ export function createApp(options: Options) {
   });
   app.get("/api/wallet/install/apple.pkpass", (req, res, next) => {
     const transfer = claimedTransfer(req);
-    if (!transfer) {
-      res.clearCookie(installCookie, { path: installCookiePath });
-      res.redirect(303, "/wallet/install?expired=1"); return;
+    if (transfer?.platform !== "apple") {
+      if (!transfer) res.clearCookie(installCookie, { path: installCookiePath });
+      res.redirect(303, installExpired("apple")); return;
     }
     if (!options.walletRouter) { res.status(503).json({ error: "Apple Wallet is unavailable." }); return; }
     installRequests.set(req, transfer);
     res.on("finish", () => { if (res.statusCode === 200) transfer.status = "downloaded"; });
     req.url = `/apple/${encodeURIComponent(transfer.householdId)}.pkpass`;
+    options.walletRouter(req, res, next);
+  });
+  // Sends the claimed Android phone to Google's signed save link for its household's pass. Retries are allowed in the claim window.
+  app.get("/api/wallet/install/google", (req, res, next) => {
+    const transfer = claimedTransfer(req);
+    if (transfer?.platform !== "google") {
+      if (!transfer) res.clearCookie(installCookie, { path: installCookiePath });
+      res.redirect(303, installExpired("google")); return;
+    }
+    if (!options.walletRouter) { res.status(503).json({ error: "Google Wallet is unavailable." }); return; }
+    installRequests.set(req, transfer);
+    res.on("finish", () => { if (res.statusCode === 302) transfer.status = "downloaded"; });
+    req.url = `/google/${encodeURIComponent(transfer.householdId)}?redirect=1`;
+    req.query = { redirect: "1" };
     options.walletRouter(req, res, next);
   });
   if (options.walletRouter) {
@@ -555,7 +558,7 @@ export function createApp(options: Options) {
   app.use("/api", (_req, res) => { res.status(404).json({ error: "This endpoint was not found." }); });
   if (options.staticDir) {
     app.use(express.static(options.staticDir, { index: false }));
-    app.get(["/", "/signin", "/pass/:householdId", "/p/:code", "/desk", "/scan", "/wallet/install"], (_req, res) => { res.sendFile(resolve(options.staticDir!, "index.html")); });
+    app.get(["/", "/signin", "/pass/:householdId", "/p/:code", "/desk", "/scan", "/wallet/install", "/claim"], (_req, res) => { res.sendFile(resolve(options.staticDir!, "index.html")); });
   }
   app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     if (error instanceof SyntaxError) { res.status(400).json({ error: "Send valid JSON." }); return; }

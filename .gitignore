@@ -31,3 +31,7 @@ test-results/
 
 # Signed access-gate cookies from e2e runs
 e2e/.auth/
+
+# Local design-tool caches and personal scratch scripts
+.impeccable/
+*.local.mjs

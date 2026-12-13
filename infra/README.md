@@ -46,11 +46,10 @@ An unshipped service intentionally responds **503** to page requests and marks `
 | Service | Environment variable | Container Apps secret | Protects |
 |---|---|---|---|
 | app | `COORDINATOR_PASSCODE` | `coordinator-passcode` | `/board` and coordinator actions |
-| pass | `DESK_PASSCODE` | `desk-passcode` | `/desk` and `/scan` |
-| pay | `MERCHANT_PASSCODE` | `merchant-passcode` | cashier sign-in |
-| pay | `GOV_PASSCODE` | `gov-passcode` | `/gov` |
 
-There are no default values. With `NODE_ENV=production` a service refuses to start if its passcode is missing or shorter than 12 characters; longer than 128 is refused everywhere. Local runs without one generate a random passcode and print it.
+The app has no default value. With `NODE_ENV=production` it refuses to start if the passcode is missing or shorter than 12 characters; longer than 128 is refused everywhere. Local runs without one generate a random passcode and print it.
+
+The `pass/` and `pay/` sources are the deployed releases, which predate configured passcodes. Pass desk sign-in is a one-click simulated sign-in. Pay's cashier and `/gov` sign-ins use built-in fictional demo passcodes unless `MERCHANT_PASSCODE` or `GOV_PASSCODE` is set. All of them sit behind the shared access gate. Release Pass with `LANTERN_NO_DESK_PASSCODE=1` for `pass-lossless.sh stage` and Pay with `LANTERN_NO_PASSCODES=1` for `deploy.sh`; otherwise the scripts store and reference passcode secrets these sources do not read. An earlier configured-passcode hardening of Pass and Pay was never deployed and is not in the current tree (see the root README).
 
 Keep the values in a private file outside the repository, one `NAME=value` per line (other lines are ignored), `chmod 600`. `deploy.sh` and `pass-lossless.sh stage` read each value from the environment, else from `LANTERN_SECRETS_FILE`, store it as a Container Apps secret and reference it from the new revision. If neither supplies a value, the secret already on the app is kept; if there is none, the script stops before building or staging.
 
@@ -60,7 +59,7 @@ LANTERN_SECRETS_FILE=/path/to/private-file ./infra/deploy.sh app
 
 To rotate, change the file and deploy again (for `pass`, use the lossless rollout). Deploying `app` or `pay` restarts it: App dispatch records and the Pay ledger reload from PostgreSQL, while App intake and matching re-seed.
 
-Wrong passcodes are limited to 30 per client address per 15 minutes on each service; everyone behind one network shares that count, so sign in before presenting. Restarting clears it, but never restart `pass` for that (see below). A board filled to its 2,000 record limit with confirmed records is recovered with **Reload fictional scenario**. Intake allows 30 messages per address per 10 minutes (`INTAKE_LIMIT_PER_ADDRESS`), and at most 300 AI parsing calls per hour in total (`AI_CALLS_PER_HOUR`), after which intake uses the local rules. Counters are in memory and reset on restart.
+Wrong coordinator passcodes are limited to 30 per client address per 15 minutes on the app; everyone behind one network shares that count, so sign in before presenting. Restarting clears it, but never restart `pass` for that (see below). A board filled to its 2,000 record limit with confirmed records is recovered with **Reload fictional scenario**. Intake allows 30 messages per address per 10 minutes (`INTAKE_LIMIT_PER_ADDRESS`), and at most 300 AI parsing calls per hour in total (`AI_CALLS_PER_HOUR`), after which intake uses the local rules. Counters are in memory and reset on restart.
 
 ## Access gate
 

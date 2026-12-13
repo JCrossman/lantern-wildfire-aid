@@ -4,18 +4,16 @@ Simulated wildfire mutual aid. Not a Government of Alberta service. No real book
 
 ## Local connected dispatch
 
-Dispatch issues real Lantern Pass records and funds Lantern Pay allowances, so it needs all three services. The connected Pass and Pay releases are on their own branches; the `pass/` and `pay/` folders on this branch do not have the dispatch endpoints.
+Dispatch issues real Lantern Pass records and funds Lantern Pay allowances, so it needs all three services. The `pass/` and `pay/` folders on `main` are the connected releases.
 
-1. Check out both beside this worktree and install everything (Node 24, npm):
+1. From the repository root, install and build everything (Node 24, npm):
 
    ```sh
-   git worktree add ../lantern-pass origin/jcrossman-microsoft-lantern-pass-gate
-   git worktree add ../lantern-pay origin/jcrossman-microsoft-lantern-pay-gate
-   for d in app ../lantern-pass/pass ../lantern-pay/pay; do (cd "$d" && npm ci && npm run build); done
+   for d in app pass pay; do (cd "$d" && npm ci && npm run build); done
    ```
 
 2. Give all three the same `SERVICE_SECRET` (any random string) and `APP_URL=http://localhost:4001`, `PASS_URL=http://pass.localhost:4002`, `PAY_URL=http://pay.localhost:4003`. Use distinct loopback hostnames when testing the access gate: cookies do not isolate services by port. Include those origins in the local gate configuration. For records that survive restarts, create the PostgreSQL databases `lantern_app`, `lantern_pass` and `lantern_pay` and give each service its own `DATABASE_URL` (add `?sslmode=disable` for a local server). Without one, development keeps App and Pay records in memory and Pass in a local file.
-3. Start `PORT=4002 npm start` in `../lantern-pass/pass`, `PORT=4003 PASS_MOCK=off npm start` in `../lantern-pay/pay` and `PORT=4001 npm start` in `app/`, then open `http://localhost:4001/dispatch` (or `/about` for the explainer). Pay's local cashier passcode is `2468`.
+3. Start `PORT=4002 npm start` in `pass/`, `PORT=4003 PASS_MOCK=off npm start` in `pay/` and `PORT=4001 npm start` in `app/`, then open `http://localhost:4001/dispatch` (or `/about` for the explainer). Pay's local cashier passcode is `2468`.
 
 ## Dispatch walkthrough
 

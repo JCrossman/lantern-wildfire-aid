@@ -49,8 +49,11 @@ test.beforeAll(async () => {
   await writeFile(blankFeed, videoFeed(false));
 });
 test.afterAll(async () => { await rm(fixtureDir, { recursive: true }); });
-test.beforeEach(async ({ baseURL }) => {
+test.beforeEach(async ({ baseURL, request }) => {
   test.skip(!baseURL || !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(baseURL), "Camera journeys run only against the isolated local mock.");
+  // The smoke spec shares this in-memory server and spends Marguerite's allowance; start from the fictional seed.
+  const reset = await request.post(`${baseURL}/api/admin/reset`, { headers: { "x-lantern-service-secret": "e2e-secret" } });
+  expect(reset.status()).toBe(200);
 });
 
 async function signedIn(context: BrowserContext, baseURL: string) {

@@ -7,6 +7,8 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,
   retries: 0,
+  // Every spec shares one in-memory server and its fictional ledger, so run them one at a time.
+  workers: 1,
   reporter: [["list"]],
   use: { baseURL: BASE, trace: "retain-on-failure" },
   projects: [{ name: "phone", use: { ...devices["Pixel 7"] } }],

@@ -1,4 +1,4 @@
-export type Category = "groceries" | "pharmacy" | "fuel";
+export type Category = "groceries" | "pharmacy" | "fuel" | "lodging" | "transport" | "pets";
 
 export interface Allowance {
   allowance_id: string;
@@ -12,6 +12,8 @@ export interface Allowance {
   valid_to: string;
   issued_by: string;
   status: "active" | "paused" | "revoked" | "expired";
+  /** Emergency dispatch program that created this allowance, when there is one. */
+  program_id?: string;
 }
 
 export interface Merchant {
@@ -36,12 +38,7 @@ export type DeclineReason =
   | "pin_locked"
   | "bad_pin"
   | "unknown_pass"
-  | "insufficient"
-  /** A printed, saved or Wallet pass number: the holder must enter their PIN before anything is shown. */
-  | "holder_check"
-  /** A one-time code from the holder's phone that was already used somewhere else. */
-  | "code_used"
-  | "code_expired";
+  | "insufficient";
 
 export interface Redemption {
   redemption_id: string;
@@ -90,23 +87,6 @@ export interface ResolveResult {
   status: "active" | "revoked" | "expired";
   first_name: string;
   lang: string;
-  /** How the holder presented the pass: a one-time code from their phone, or a static code plus PIN. */
-  credential?: "one_time" | "static_pin" | "static";
-}
-
-export interface ResolveOptions {
-  /** redeem (default) uses up a one-time code and needs the PIN for a static code; lookup does neither. */
-  purpose?: "redeem" | "lookup";
-  /** Who is using the code, so a retry from the same till is safe. */
-  consumer?: string;
-  pin?: string;
-}
-
-/** Lantern Pass would not release the pass until the holder acts: enter a PIN, or show their next code. */
-export class PassRefusal extends Error {
-  constructor(public reason: "holder_check" | "bad_pin" | "pin_locked" | "code_used" | "code_expired" | "revoked", public attempts_remaining?: number) {
-    super(reason);
-  }
 }
 
 export interface PinResult {
@@ -116,8 +96,7 @@ export interface PinResult {
 }
 
 export interface PassClient {
-  /** Throws PassRefusal when the holder must act first. */
-  resolve(code: string, opts?: ResolveOptions): Promise<ResolveResult | null>;
+  resolve(code: string): Promise<ResolveResult | null>;
   verifyPin(household_id: string, pin: string): Promise<PinResult>;
   activity(household_id: string, actor: string, what: string, role?: string): Promise<void>;
   walletRefresh(household_id: string): Promise<void>;

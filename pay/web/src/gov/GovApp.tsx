@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { WorkspaceShell } from "@lantern/ui-kit";
 import {
-  GoabBadge, GoabButton, GoabFormItem, GoabInput,
+  GoabBadge, GoabButton, GoabCallout, GoabDropdown, GoabDropdownItem, GoabFormItem, GoabInput,
   GoabWorkSideMenu, GoabWorkSideMenuItem,
 } from "@abgov/react-components";
 import { api, ApiError, categoryLabel, fmt, newKey, parseDollars, time } from "../lib";
 import { Scanner } from "../Scanner";
-import { Notice } from "../Notice";
 
 type FeedItem = { redemption_id: string; kind?: "redemption" | "funding"; status: string; merchant_name: string; store: string; category: string; amount_cents: number; pass_ref: string; at: string; decline_reason?: string };
 type Summary = {
@@ -153,14 +152,14 @@ function GovLogin({ onDone }: { onDone: (o: string) => void }) {
     <form className="lp-stack lp-max" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
       <h1>Program officer sign in</h1>
       <p>After household support is allocated, follow its use: issued allowances, service spending, remaining support and provider payables. Scan events show where a service was used, not where a resident is now.</p>
-      <p>This companion ledger uses its own fictional records, separate from the dispatch portal demo. All funds and settlement are simulated; no real payments move.</p>
+      <p>Allowances funded by the government dispatch portal appear here with earlier demo records. All funds and settlement are simulated; no real payments move.</p>
       <GoabFormItem label="Your name">
         <GoabInput name="officer" value={name} onChange={(d) => setName(d.value)} width="100%" testId="gov-officer" autoComplete="name" />
       </GoabFormItem>
-      <GoabFormItem label="Passcode" helpText="Ask your demo host for the officer passcode.">
+      <GoabFormItem label="Passcode" helpText="Demo passcode: 1357 (simulated).">
         <GoabInput name="passcode" type="password" value={passcode} onChange={(d) => setPasscode(d.value)} width="12rem" testId="gov-passcode" onKeyPress={(d) => d.key === "Enter" && submit()} />
       </GoabFormItem>
-      {err && <Notice type="important" heading="Can't sign in yet" ariaLive="assertive">{err}</Notice>}
+      {err && <GoabCallout type="important" heading="Can't sign in yet" ariaLive="assertive">{err}</GoabCallout>}
       <div className="lp-actions"><GoabButton type="primary" onClick={submit} testId="gov-signin">Sign in</GoabButton></div>
     </form>
   );
@@ -176,7 +175,7 @@ function Totals({ s }: { s: Summary }) {
         <div className="lp-card"><h2>Voided</h2><p className="lp-big" data-testid="gov-voided">{fmt(s.voided_cents)}</p><p className="lp-help">Balance cancelled when an allowance is revoked</p></div>
       </div>
       <p className="lp-row" data-testid="gov-invariant">
-        <GoabBadge type={s.invariant_ok ? "success" : "emergency"} content={s.invariant_ok ? "Ledger balances" : "Ledger does not balance"} />
+        <GoabBadge type={s.invariant_ok ? "success" : "emergency"} content={s.invariant_ok ? "Ledger balances" : "Ledger does not balance"} icon />
         <span className="lp-money">Issued {fmt(s.issued_cents)} = redeemed {fmt(s.redeemed_cents)} + remaining {fmt(s.remaining_cents)} + voided {fmt(s.voided_cents)}</span>
       </p>
     </>
@@ -189,7 +188,7 @@ function Feed({ items, fresh, mode }: { items: FeedItem[]; fresh: Set<string>; m
     <section className="lp-section" aria-labelledby="feed-h">
       <div className="lp-row"><h2 id="feed-h">Live activity</h2><span className="lp-live" data-state={mode}>{mode === "live" ? "Live" : "Refreshing every 3 seconds"}</span></div>
       <p className="lp-help">Store, category and amount only. No baskets and no names. Passes are shown by the last 3 characters of a pseudonymous reference.</p>
-      <ul className="lp-feed" data-testid="gov-feed" tabIndex={0} aria-labelledby="feed-h" aria-live="polite" aria-relevant="additions">
+      <ul className="lp-feed" data-testid="gov-feed" aria-live="polite" aria-relevant="additions">
         {items.length === 0 && <li>No activity yet.</li>}
         {items.map((i) => (
           <li key={i.redemption_id + i.status} className={fresh.has(i.redemption_id + i.status) ? "lp-new" : ""} data-testid="gov-feed-item">
@@ -215,7 +214,7 @@ function Overview({ live }: { live: ReturnType<typeof useLive> }) {
     <>
       <h1>Evacuee allowances (simulated)</h1>
       <p>Allowances issued to evacuated households, spent at participating stores. No real money moves in this prototype.</p>
-      {err && <Notice type="important" heading="Couldn't refresh">{err}</Notice>}
+      {err && <GoabCallout type="important" heading="Couldn't refresh">{err}</GoabCallout>}
       {s && <Totals s={s} />}
       <div className="lp-grid-2">
         <Feed items={live.items} fresh={live.fresh} mode={live.mode} />
@@ -305,15 +304,15 @@ function Funds({ version }: { version: number }) {
       <p>Find a household's Lantern pass, check its balances, then add to an allowance. The change shows on the pass and at the till within seconds. Simulated funds only.</p>
       <section className="lp-stack lp-max" aria-labelledby="find-h">
         <h2 id="find-h">Find the pass</h2>
-        <GoabFormItem label="Pass code" helpText="Type the printed pass number (for example ABCD-2345) or the one-time code on the holder's phone, or scan it. A lookup does not use up the code.">
+        <GoabFormItem label="Pass code" helpText="Type the code under the QR on the pass (for example ABCD-2345), or scan it.">
           <GoabInput name="passcode-lookup" value={code} onChange={(d) => setCode(d.value)} width="100%" testId="gov-lookup-code" onKeyPress={(d) => d.key === "Enter" && find(String(d.value))} />
         </GoabFormItem>
         <div className="lp-row">
-          <button type="button" className="lp-primary" onClick={() => find(code)} disabled={busy || !code.trim()} data-testid="gov-lookup-submit">Find pass</button>
+          <GoabButton type="primary" onClick={() => find(code)} disabled={busy || !code.trim()} testId="gov-lookup-submit">Find pass</GoabButton>
           <GoabButton type="secondary" onClick={() => setScan((x) => !x)}>{scan ? "Stop camera" : "Scan with camera"}</GoabButton>
         </div>
         {scan && <Scanner onCode={find} />}
-        {err && <Notice type="important" heading="Pass not found" ariaLive="assertive">{err}</Notice>}
+        {err && <GoabCallout type="important" heading="Pass not found" ariaLive="assertive">{err}</GoabCallout>}
       </section>
 
       {lookup && (
@@ -332,26 +331,28 @@ function Funds({ version }: { version: number }) {
 
           <form className="lp-stack lp-max lp-section" onSubmit={(e) => { e.preventDefault(); fund(); }} noValidate aria-labelledby="add-h">
             <h2 id="add-h">Add funds</h2>
-            <div className="lp-field">
-              <label htmlFor="fund-category">Allowance</label>
-              <select id="fund-category" name="category" value={category} onChange={(e) => { setCategory(e.currentTarget.value); setDup(false); key.current = null; }} data-testid="gov-fund-category">
-                <option value="groceries">Groceries</option>
-                <option value="pharmacy">Pharmacy</option>
-                <option value="fuel">Fuel</option>
-              </select>
-            </div>
+            <GoabFormItem label="Allowance">
+              <GoabDropdown name="category" value={category} onChange={(d) => { setCategory(String(d.value ?? "groceries")); setDup(false); key.current = null; }} testId="gov-fund-category">
+                <GoabDropdownItem value="groceries" label="Groceries" />
+                <GoabDropdownItem value="pharmacy" label="Pharmacy" />
+                <GoabDropdownItem value="fuel" label="Fuel" />
+                <GoabDropdownItem value="lodging" label="Lodging" />
+                <GoabDropdownItem value="transport" label="Transport" />
+                <GoabDropdownItem value="pets" label="Pet support" />
+              </GoabDropdown>
+            </GoabFormItem>
             <GoabFormItem label="Amount to add" helpText="From $1.00 to $1,000.00 per top-up." error={amountErr || undefined}>
               <GoabInput name="amount" value={amount} onChange={(d) => { setAmount(d.value); setDup(false); key.current = null; }} leadingContent="$" width="12rem" testId="gov-fund-amount" />
             </GoabFormItem>
             <GoabFormItem label="Reason" requirement="optional" helpText="Recorded in the audit log. Do not include health or personal details.">
               <GoabInput name="reason" value={reason} onChange={(d) => setReason(d.value)} width="100%" testId="gov-fund-reason" maxLength={140} />
             </GoabFormItem>
-            {result && <Notice type={result.kind} heading={result.kind === "success" ? "Funds added (simulated)" : "Not added"} ariaLive="assertive" testId="gov-fund-result-callout"><p data-testid="gov-fund-result">{result.text}</p></Notice>}
+            {result && <GoabCallout type={result.kind} heading={result.kind === "success" ? "Funds added (simulated)" : "Not added"} ariaLive="assertive" testId="gov-fund-result-callout"><p data-testid="gov-fund-result">{result.text}</p></GoabCallout>}
             <div className="lp-row">
               {dup ? (
-                <button type="button" className="lp-primary" disabled={busy} onClick={() => fund(true)} data-testid="gov-fund-confirm-duplicate">Yes, add it again</button>
+                <GoabButton type="primary" disabled={busy} onClick={() => fund(true)} testId="gov-fund-confirm-duplicate">Yes, add it again</GoabButton>
               ) : (
-                <button type="submit" className="lp-primary" disabled={busy || !cents || !!amountErr} data-testid="gov-fund-submit">{busy ? "Adding…" : `Add ${cents && !amountErr ? fmt(cents) : "funds"}`}</button>
+                <GoabButton type="primary" disabled={busy || !cents || !!amountErr} onClick={() => fund()} testId="gov-fund-submit">{busy ? "Adding…" : `Add ${cents && !amountErr ? fmt(cents) : "funds"}`}</GoabButton>
               )}
             </div>
           </form>
@@ -386,7 +387,7 @@ function Allowances({ version }: { version: number }) {
     <>
       <h1>Allowances (simulated)</h1>
       <p>Every allowance, by pseudonymous pass reference. Revoking cancels the unspent balance; it is counted as voided so the ledger still balances.</p>
-      {err && <Notice type="important" heading="Couldn't refresh">{err}</Notice>}
+      {err && <GoabCallout type="important" heading="Couldn't refresh">{err}</GoabCallout>}
       <div className="lp-table-wrap">
         <table className="lp-table" data-testid="gov-allowances">
           <thead><tr><th scope="col">Pass</th><th scope="col">Category</th><th scope="col">Issued</th><th scope="col">Spent</th><th scope="col">Remaining</th><th scope="col">Voided</th><th scope="col">Status</th><th scope="col"><span className="lp-visually-hidden">Actions</span></th></tr></thead>
@@ -420,7 +421,7 @@ function Settlement({ version }: { version: number }) {
     <>
       <h1>Stores and settlement (simulated)</h1>
       <p>Group approved sales into one batch per store, approve it, then mark it paid. References are simulated. No real payments are made.</p>
-      {(err || msg) && <Notice type="information" heading="Settlement" ariaLive="polite">{err || msg}</Notice>}
+      {(err || msg) && <GoabCallout type="information" heading="Settlement" ariaLive="polite">{err || msg}</GoabCallout>}
       <div className="lp-row"><GoabButton type="primary" onClick={run} testId="gov-settle-run">Run settlement</GoabButton><a href="/api/gov/export.csv">Export all transactions (CSV)</a></div>
       <h2 className="lp-section">Batches</h2>
       <div className="lp-table-wrap">

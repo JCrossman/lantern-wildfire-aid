@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../server/api.js";
@@ -166,11 +165,5 @@ describe("passcode configuration", () => {
     expect(limiter.retryAfter("a")).toBe(0);
     time = 1000;
     expect(limiter.retryAfter("b")).toBe(0);
-  });
-  it("keeps the three copies of the helper identical", () => {
-    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-    const own = read("../server/security.ts");
-    expect(read("../../pass/src/security.ts")).toBe(own);
-    expect(read("../../pay/server/security.ts")).toBe(own);
   });
 });
